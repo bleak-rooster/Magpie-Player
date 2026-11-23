@@ -480,7 +480,10 @@ extension AppModel {
     /// The library said it is busy and its `Retry-After` hasn't passed.
     var isLibraryBusy: Bool {
         guard let until = librarySource.busyUntil else { return false }
-        return librarySource.now() < until
+        // Crash hunt R29X2 (hunt 4): more than the longest wait (900 s) left means the clock was set back: not busy,
+        // or every request would be refused unsent for as long as the clock moved.
+        let left = until.timeIntervalSince(librarySource.now())
+        return left > 0 && left <= 900
     }
 }
 
