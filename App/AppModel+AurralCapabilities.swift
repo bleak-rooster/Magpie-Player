@@ -39,4 +39,19 @@ extension AppModel {
 
     /// Whether Aurral has a download source set up (nil: it hasn't said; Add flow then doesn't warn).
     var aurralHasDownloader: Bool? { aurralSetUp ? discover.bootstrap?.hasDownloader : nil }
+
+    /// Round 29 A (owner, 2026-11-23, D352): which app contract the signed-in Aurral speaks, as last read (`.none`
+    /// before the first read, without Aurral, or on an Aurral Magpie can't vouch for). B reads it for its file-path
+    /// step, E1 for whether "Aurral only" can be chosen.
+    var aurralContract: AurralContract { aurralCapabilities.contract }
+
+    /// Round 29 A (D358): deleting one of the user's Aurral playlists keeps its songs in the library on Aurral 3
+    /// (3.0.1's static playlist delete releases the playlist's library songs without deleting their files), so the
+    /// chart flow's Remove and Delete playlist confirmations say so there; 2.13 keeps its own words.
+    var aurralPlaylistDeleteKeepsSongs: Bool { aurralContract == .v2_3x }
+
+    /// Round 29 A (D358): the chart flow Remove confirmation's message for this Aurral.
+    var chartFlowRemoveNote: String {
+        aurralPlaylistDeleteKeepsSongs ? AurralDeleteCopy.songsStay : DiscoverPagesCopy.removeFlowNote
+    }
 }

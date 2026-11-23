@@ -190,7 +190,7 @@ struct ChartFlowSheet: View {
                 }
                 .accessibilityIdentifier("chart-flow-remove-confirm")
             } message: {
-                Text(DiscoverPagesCopy.removeFlowNote)
+                Text(model.chartFlowRemoveNote)   // round 29 A (D358): Aurral 3 keeps the songs
             }
             .alert(message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
                 Button("OK", role: .cancel) {}

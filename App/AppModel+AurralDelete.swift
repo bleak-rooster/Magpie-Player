@@ -12,6 +12,8 @@ struct AurralItemToDelete: Sendable, Equatable {
     var id: String
     var name: String
     var kind: AurralItemKind
+    /// Round 29 A (owner, 2026-11-23, D358): a playlist's delete keeps its songs in the library (Aurral 3).
+    var songsStayInLibrary = false
 }
 
 /// Round 24 C (D212): a delete Aurral queued: what was asked, the Discover playlists that are its, and when.
@@ -74,7 +76,8 @@ extension AppModel {
               let flow = discover.playlists.first(where: { $0.playlist.id == playlistId })?.flow.nonEmpty,
               discover.removing[flow.id] == nil, let own = ownAurralItem(id: flow.id),
               own.item.ownerUserId != nil || own.item.ownerUsername != nil else { return nil }   // M8: never ownerless
-        return AurralItemToDelete(id: own.item.id, name: own.item.name, kind: own.kind)
+        return AurralItemToDelete(id: own.item.id, name: own.item.name, kind: own.kind,
+                                  songsStayInLibrary: own.kind == .playlist && aurralPlaylistDeleteKeepsSongs)   // D358
     }
 
     /// The delete under way for a Discover playlist, if any.
@@ -183,6 +186,14 @@ enum AurralDeleteCopy {
         case .flow: "Aurral stops making it and removes its songs from your Aurral library unless another playlist uses them. This can\u{2019}t be undone."
         case .playlist: "Aurral removes this playlist and the songs only it was keeping. This can\u{2019}t be undone."
         }
+    }
+    /// Round 29 A (owner, 2026-11-23, D358): Aurral 3.0.1's static playlist delete (`deleteStaticPlaylist`) releases
+    /// the playlist's library songs without deleting their files, so on Aurral 3 the chart flow's Remove and Delete
+    /// playlist say the songs stay (plan §8's words).
+    static let songsStay = "The playlist goes. Songs stay in your library."
+    /// The confirmation's message for `item` (Aurral 3's playlist: `songsStay`).
+    static func message(_ item: AurralItemToDelete) -> String {
+        item.songsStayInLibrary ? songsStay : message(item.kind)
     }
     // The confirmation button's word, never a request's verb (check-writes.sh allows this exact line only).
     static let confirm = "Delete"
