@@ -70,11 +70,18 @@ public enum AurralError: Error, Sendable, Equatable {
 ///   `POST …/:id/tracks/:jobId/research`, `GET /api/discover/playlists`, `GET …/:provider/:id`,
 ///   `POST …/:provider/:id/library` (provider `deezer`, `mix` or `discovery`, never `community`) and
 ///   `GET /api/discover/playlists/links`. 46 routes.
+/// - Round 29 E4 (owner, 2026-11-23, Q10; D393): getting music through Aurral 3 in Aurral only, each sent only while
+///   the bootstrap says contract 2: `POST /api/library/albums/request` (Get this album), `POST
+///   /api/library/downloads/track` (Get this song), `GET /api/library/albums/:id/status` (1–12 digits), `GET
+///   /api/requests` (the user's activity, no query), and only on the user's own requests `POST
+///   /api/playlists/jobs/:jobId/cancel` and `/retry` (supersedes round 24's "never retry or cancel" for these two) and
+///   `POST /api/library/albums/:id/cancel`. The writes are sent once, on the owner's tap
+///   (`AurralClient+Requests.swift`). 53 routes.
 /// Never `/api/settings` (every secret in clear), `/api/auth/api-key`, `/api/users`, `/api/discover/refresh` (admin),
-/// `/api/discover/blocked-tags`, `/api/library/artists` or `/api/library/downloads/*` (adds go through Lidarr), or
-/// `DELETE /api/library/tracks/*` (deletes Lidarr's file). Round 29 A (D355): nor Aurral 3's community playlists,
-/// friends, people, blends, pairing, sessions, members, plugins, MCP, play queue, radio, track and album requests,
-/// API keys or the JSON library list.
+/// `/api/discover/blocked-tags`, `/api/library/artists` (Aurral's artist add follows the admin's monitoring defaults:
+/// D395), any other `/api/library/downloads/*` or album route, or `DELETE /api/library/tracks/*` (deletes Lidarr's
+/// file). Round 29 A (D355): nor Aurral 3's community playlists, friends, people, blends, pairing, sessions, members,
+/// plugins (admin only, and it answers Lidarr's key: D392), MCP, play queue, radio, API keys or the JSON library list.
 public enum AurralRoute: CaseIterable, Sendable {
     case health, playlistsStatus, playlistsJobs, libraryLookup, startFlow, login, logout
     case bootstrap, authMe, recommendations, trending, trendingGenre, editorialShelf, editorialLinks, editorialPlaylist
@@ -85,6 +92,10 @@ public enum AurralRoute: CaseIterable, Sendable {
     case jobApprove, jobDeny
     case staticPlaylistCreate, staticPlaylistAppend, staticPlaylistRemoveSongs, staticPlaylistDelete, staticTrackResearch
     case browseShelf, browseDetail, browseAdd, browseLinks
+    // Round 29 E4
+    case aurralAlbumRequest, aurralTrackRequest, aurralAlbumStatus, aurralRequests, aurralJobCancel, aurralJobRetry
+    case aurralAlbumCancel
+    // Round 29 E4 end
 
     var method: String {
         switch self {
@@ -105,6 +116,12 @@ public enum AurralRoute: CaseIterable, Sendable {
         case .recipeFlowUpdate: Self.recipeFlowUpdateMethod
         case .recipeFlowDelete: Self.recipeFlowDeleteMethod
         case .jobApprove, .jobDeny: Self.heldSongMethod
+        case .aurralAlbumStatus, .aurralRequests: "GET"   // Round 29 E4 (D393)
+        case .aurralAlbumRequest: Self.albumRequestMethod
+        case .aurralTrackRequest: Self.trackRequestMethod
+        case .aurralJobCancel: Self.jobCancelMethod
+        case .aurralJobRetry: Self.jobRetryMethod
+        case .aurralAlbumCancel: Self.albumCancelMethod
         }
     }
 
@@ -115,6 +132,8 @@ public enum AurralRoute: CaseIterable, Sendable {
              .chartFlowAppend, .chartFlowRemoveSongs, .chartFlowDelete: .v1_213
         case .staticPlaylistCreate, .staticPlaylistAppend, .staticPlaylistRemoveSongs, .staticPlaylistDelete,
              .staticTrackResearch, .browseShelf, .browseDetail, .browseAdd, .browseLinks: .v2_3x
+        case .aurralAlbumRequest, .aurralTrackRequest, .aurralAlbumStatus, .aurralRequests, .aurralJobCancel,
+             .aurralJobRetry, .aurralAlbumCancel: .v2_3x   // Round 29 E4 (D393): Aurral 3 only
         default: nil
         }
     }
@@ -171,6 +190,18 @@ public enum AurralRoute: CaseIterable, Sendable {
     // G1 allowlist: aurral held songs (round 24 B, D209: approve or deny a song Aurral held for review, own items only,
     // on the owner's tap).
     static let heldSongMethod = "POST"
+    // Round 29 E4
+    // G1 allowlist: aurral requests (round 29 E4, D393: Get this album, Aurral 3 only, once on the owner's tap).
+    static let albumRequestMethod = "POST"
+    // G1 allowlist: aurral requests (Get this song).
+    static let trackRequestMethod = "POST"
+    // G1 allowlist: aurral requests (Stop a song the user asked for, after "Stop getting this song?").
+    static let jobCancelMethod = "POST"
+    // G1 allowlist: aurral requests (Try again on a song the user asked for that failed or was stopped).
+    static let jobRetryMethod = "POST"
+    // G1 allowlist: aurral requests (Stop an album the user asked for, after "Stop getting this album?").
+    static let albumCancelMethod = "POST"
+    // Round 29 E4 end
 
     /// `<sha256 hex>` or `<sha256 hex>.<ext>`, as Aurral's image proxy names its cached pictures.
     static func isImageProxyKey(_ s: Substring) -> Bool {
@@ -259,6 +290,15 @@ public enum AurralRoute: CaseIterable, Sendable {
         case 4 where rest[0] == "discover" && rest[1] == "playlists" && AurralSpelling.isBrowseId(provider: String(rest[2]), id: String(rest[3])): .browseDetail
         case 5 where rest[0] == "discover" && rest[1] == "playlists" && rest[2] == "deezer" && isDigits(rest[3], max: 20)
             && rest[4] == "library": .browseAdd
+        // Round 29 E4 (D393): getting music through Aurral 3 (Aurral only).
+        case 3 where rest == ["library", "albums", "request"]: .aurralAlbumRequest
+        case 3 where rest == ["library", "downloads", "track"]: .aurralTrackRequest
+        case 4 where rest[0] == "library" && rest[1] == "albums" && isDigits(rest[2], max: 12) && rest[3] == "status": .aurralAlbumStatus
+        case 1 where rest[0] == "requests": .aurralRequests
+        case 4 where rest[0] == "playlists" && rest[1] == "jobs" && isPlainId(rest[2]) && rest[3] == "cancel": .aurralJobCancel
+        case 4 where rest[0] == "playlists" && rest[1] == "jobs" && isPlainId(rest[2]) && rest[3] == "retry": .aurralJobRetry
+        case 4 where rest[0] == "library" && rest[1] == "albums" && isDigits(rest[2], max: 12) && rest[3] == "cancel": .aurralAlbumCancel
+        // Round 29 E4 end
         default: nil
         }
         guard let route, route.method == method else { return nil }

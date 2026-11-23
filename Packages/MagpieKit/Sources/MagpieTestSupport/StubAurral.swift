@@ -516,6 +516,8 @@ public final class StubAurral: HTTPTransport, @unchecked Sendable {
     private let state = OSAllocatedUnfairLock(initialState: State())
     /// Round 14: the Discover fixtures and their switches (StubAurral+Discover.swift).
     let discover = OSAllocatedUnfairLock(initialState: StubAurralDiscover())
+    /// Round 29 E4 (D393): getting music through Aurral 3 (StubAurral+Requests.swift).
+    let requestsStub = OSAllocatedUnfairLock(initialState: StubAurralRequests())
 
     public init(host: String = "aurral-stub") {
         self.host = host
@@ -692,7 +694,8 @@ public final class StubAurral: HTTPTransport, @unchecked Sendable {
         if path == "/api/health/bootstrap", method == "GET" {
             if let status = snapshot.bootstrapStatus { return answer(status, ["error": "Stub failure"]) }
             let caller = bearer.flatMap { b in state.withLock { $0.sessions[b] } }.flatMap { id in snapshot.users.first { $0.id == id } }
-            return answer(200, Self.bootstrapBody(snapshot, user: caller))
+            return answer(200, withSourceFlags(Self.bootstrapBody(snapshot, user: caller), signedIn: caller != nil,
+                                               contract: snapshot.contract))   // Round 29 E4 (D392)
         }
         // Round 14: the preview is open too (Aurral answers with a redirect to Deezer's CDN).
         if let preview = previewAnswer(method: method, path: path, url: url) { return preview }
@@ -752,6 +755,9 @@ public final class StubAurral: HTTPTransport, @unchecked Sendable {
             }
             return answer(200, ["success": true, "flowId": flowId, "queued": true, "operationId": "op-1"])
         default:
+            if let (status, body) = requestsAnswer(method: method, path: path, request: request, user: user) {   // Round 29 E4
+                return answer(status, body)
+            }
             if let (status, body) = chartFlowAnswer(method: method, path: path, request: request, user: user) {
                 return answer(status, body)
             }
@@ -894,7 +900,7 @@ public final class StubAurral: HTTPTransport, @unchecked Sendable {
                        "stats": ["total": s.jobs.count, "pending": 0, "downloading": 0, "blocked": 0,
                                  "done": s.jobs.count, "failed": 0],
                        "settings": ["concurrency": 3, "existingFileMode": "reuse"]],
-            "slskd": ["configured": true, "connected": true],
+            "slskd": ["configured": stubSlskdConfigured, "connected": stubSlskdConfigured],   // Round 29 E4 (D392)
             "flowStats": flowStats,
             "flows": s.flows.map { f in
                 var o: [String: Any] = ["id": f.id, "name": f.name, "ownerUserId": f.ownerUserId.map { $0 as Any } ?? NSNull(),

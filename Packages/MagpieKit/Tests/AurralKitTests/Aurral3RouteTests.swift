@@ -28,8 +28,9 @@ import Testing
         ("GET", "api/discover/editorial/links"),
     ]
 
-    @Test func allowList_is46Routes() {
-        #expect(AurralRoute.allCases.count == 46)
+    /// Round 29 E4 (D393): A's 46 and E4's seven (AurralRequestsTests pins the 53).
+    @Test func allowList_nineV2Spellings() {
+        #expect(AurralRoute.allCases.count == 46 + 7)
         for (method, path, route) in Self.v2Routes {
             #expect(AurralRoute.route(method: method, path: path) == route, "\(method) \(path)")
         }
@@ -46,16 +47,16 @@ import Testing
             ("POST", "api/playlists/static-playlists/pl-1/track-moves"), ("DELETE", "api/playlists/static-playlists/pl-1/tracks/j"),
             ("PUT", "api/playlists/static-playlists/pl-1/track-order"), ("GET", "api/playlists/static-playlists"),
             ("GET", "api/people"), ("POST", "api/auth/pair"), ("GET", "api/auth/sessions"), ("GET", "api/plugins"),
-            ("POST", "api/library/albums/request"), ("GET", "api/library/radio"), ("PUT", "api/play-queue"),
+            ("GET", "api/library/radio"), ("PUT", "api/play-queue"),   // E4 lifts POST api/library/albums/request (D393)
             ("GET", "api/library"), ("POST", "api/mcp"),
         ]
         for (method, path) in refused { #expect(!AurralRoute.isAllowed(method: method, path: path), "\(method) \(path)") }
     }
 
     /// The writes: round 14–24's eighteen and the six v2 spellings of the shared-playlist writes and Add flow.
-    @Test func theWritesAreExactlyTwentyFour() {
+    @Test func theWritesIncludeTheSixV2Spellings() {
         let writes = Set(AurralRoute.allCases.filter { $0.method != "GET" })
-        #expect(writes.count == 24)
+        #expect(writes.count == 24 + 5, "round 29 E4 adds five (D393)")
         #expect(writes.isSuperset(of: [.staticPlaylistCreate, .staticPlaylistAppend, .staticPlaylistRemoveSongs,
                                        .staticPlaylistDelete, .staticTrackResearch, .browseAdd]))
     }
