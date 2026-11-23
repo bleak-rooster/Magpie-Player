@@ -13,9 +13,15 @@ import MagpieCore
 /// Knowing them, a Navidrome playlist at `…/_playlists/<file>.m3u` is that item's copy (D361).
 public enum AurralPlaylistFiles {
     /// Aurral's `sanitizePlaylistFileName`: `<>:"/\|?*` → "_", surrounding white space trimmed.
+    /// Fix round 3 (m3): mapped over Unicode scalars, as JavaScript's `/[<>:"/\\|?*]/g` replaces code points: a forbidden
+    /// character followed by a combining mark is still replaced (a Swift `Character` would hide it).
     public static func sanitize(_ name: String) -> String {
-        String(name.map { "<>:\"/\\|?*".contains($0) ? "_" : $0 }).trimmingCharacters(in: .whitespacesAndNewlines)
+        var view = String.UnicodeScalarView()
+        for scalar in name.unicodeScalars { view.append(forbidden.contains(scalar) ? "_" : scalar) }
+        return String(view).trimmingCharacters(in: .whitespacesAndNewlines)
     }
+
+    private static let forbidden: Set<Unicode.Scalar> = ["<", ">", ":", "\"", "/", "\\", "|", "?", "*"]
 
     /// The most items named at once and the highest copy number tried (bounded: hostile lists stay cheap).
     static let maxItems = 5_000
@@ -109,12 +115,4 @@ public enum AurralPlaylistFiles {
 
     /// Aurral 2.13's flow folder.
     static let legacyFolder = "aurral-weekly-flow"
-
-    /// Aurral 3's app contract (D352's rule: `appVersion` ≥ 3.0 and `api.version` 2). Step 0 and the leftovers run only
-    /// there (2.13 unchanged). Round 29 A's `AurralCapabilities.contract` says the same once merged.
-    // R29 merge: use AurralCapabilities.contract
-    public static func isContract2(appVersion: String?, apiVersion: Int?) -> Bool {
-        guard apiVersion == 2, let version = AurralVersion.numbers(appVersion) else { return false }
-        return version >= (3, 0)
-    }
 }

@@ -67,22 +67,28 @@ extension AppModel {
         let items = (flows + others).filter { !$0.id.isEmpty }
         let jobsByItem = Dictionary(grouping: (allJobs ?? jobs).filter { $0.flowId != nil }, by: { $0.flowId ?? "" })
         let mine = Set(flows.map(\.id))
+        // Fix round 3 (m2b): every item's names folded once into one index, each candidate looked up once (linear).
+        let nameIndex = DiscoverRules.SameNameIndex(items: items)
         // Round 29 B end
         var kept = Self.keptFlowPlaylists(candidates) { candidate in
             let flowId = candidate.flow.id, id = candidate.playlist.id
             // Round 29 B fix round 2 (D182 amended)
-            var sameNamed = Set(items.filter { !DiscoverRules.flowPlaylists(flows: [$0], playlists: [candidate.playlist]).isEmpty }
-                .map(\.id))
+            var sameNamed = nameIndex.itemIds(named: candidate.playlist.name)
             if !flowId.isEmpty { sameNamed.insert(flowId) }
-            let flowJobs = sameNamed.sorted().flatMap { jobsByItem[$0] ?? [] }
             let runActive = sameNamed.contains { mine.contains($0) && isFlowRunActive($0) }
+            // Fix round 3 (m2a): the user's own same-named items' songs as before (recording id, else artist + title
+            // with the durations); another user's count only by recording id (a song in Aurral's copies or libraries
+            // is already Aurral's), so the user's own playlist sharing a title with someone's flow stays theirs.
+            let flowJobs = sameNamed.filter(mine.contains).sorted().flatMap { jobsByItem[$0] ?? [] }
+            let othersRecordings = Set(sameNamed.subtracting(mine).flatMap { jobsByItem[$0] ?? [] }.compactMap(\.trackMBID))
+            let othersSong = jobsRead && (entries[id] ?? []).contains { song in
+                song.recordingMBID.map(othersRecordings.contains) == true
+            }
             // Round 29 B end
             var told = DiscoverRules.isOwnersOwn(songs: entries[id], flowJobs: flowJobs,
                                                  jobsRead: jobsRead, runActive: runActive,
                                                  aurralSongIds: known, aurralLibraries: libraries)
-            // Proof of the user's own still needs songs listed for one of the user's own same-named items (another
-            // user's flow never proves it, as before).
-            if told == true, !sameNamed.contains(where: { mine.contains($0) && !(jobsByItem[$0] ?? []).isEmpty }) { told = nil }
+            if othersSong { told = false }   // Round 29 B: another user's flow's song by recording id: Aurral's
             let isOwn = told ?? (ownBefore.contains(id) && !before.contains(id))
             if isOwn { own.insert(id) }
             if told == false { found.insert(id) }

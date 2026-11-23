@@ -456,7 +456,10 @@ final class Aurral3Routing: HTTPTransport, @unchecked Sendable {
         let model = try await signedIn()
         defer { model.signOut() }
         let shown = try await rows(model)
-        #expect(Set(shown.map(\.key)) == ["item:flow-chill", "item:flow-focus", "item:sp-road"], "\(shown)")
+        // Fix round 3: with A's contract 2 capabilities, the user's own flows with no copy are Your flows' rows (round
+        // 16, never a second one here); the playlist is a row of its own (D271).
+        #expect(Set(shown.map(\.key)) == ["item:sp-road"], "\(shown)")
+        #expect(Set(model.unpublishedRecipeFlows.map(\.id)) == ["flow-chill", "flow-focus"])
         for row in model.discover.itemRows {
             #expect(model.discoverItemState(row.item, mine: row.mine).text == DiscoverPagesCopy.notReady)
             #expect(model.discoverItemHint(row.item, mine: row.mine) == nil)
@@ -494,8 +497,12 @@ final class Aurral3Routing: HTTPTransport, @unchecked Sendable {
     /// (the first listed keeps "Chill.m3u", the other gets "<user> - Chill.m3u"); whatever that order, jordan's row is
     /// jordan's copy and sam's is sam's ("sam" under it), and a file is never claimed or saved as proven for the other.
     @Test(arguments: [true, false]) func crossOwner_sameNameSameTime(_ samListedFirst: Bool) async throws {
+        // Fix round 3 (m2a): flow songs carry their MusicBrainz recording ids (Aurral tags what it fetches); another user's
+        // flow is matched by recording id only.
+        let recordings = ["Jordan One": "11111111-1111-4111-8111-111111111111", "Jordan Two": "22222222-2222-4222-8222-222222222222",
+                          "Sam One": "33333333-3333-4333-8333-333333333333", "Sam Two": "44444444-4444-4444-8444-444444444444"]
         func entry(_ id: String, _ title: String) -> DiscoverNavidrome.Entry {
-            DiscoverNavidrome.Entry(id: id, title: title, artist: "Low", duration: 200, mbid: nil, library: 2)
+            DiscoverNavidrome.Entry(id: id, title: title, artist: "Low", duration: 200, mbid: recordings[title], library: 2)
         }
         nav.songs = Dictionary(uniqueKeysWithValues: [entry("j1", "Jordan One"), entry("j2", "Jordan Two"),
                                                       entry("s1", "Sam One"), entry("s2", "Sam Two")].map { ($0.id, $0) })
@@ -509,8 +516,11 @@ final class Aurral3Routing: HTTPTransport, @unchecked Sendable {
         let jordans = StubAurral.Flow(id: "flow-j", name: "Chill", ownerUserId: 3)
         let sams = StubAurral.Flow(id: "flow-s", name: "Chill", ownerUserId: 2)
         aurral.setFlows(samListedFirst ? [sams, jordans] : [jordans, sams])
-        aurral.setJobs(["Jordan One", "Jordan Two"].map { .init(flowId: "flow-j", artistName: "Low", trackName: $0, durationMs: 200_000) }
-            + ["Sam One", "Sam Two"].map { .init(flowId: "flow-s", artistName: "Low", trackName: $0, durationMs: 200_000) })
+        aurral.setJobs(["Jordan One", "Jordan Two"].map {
+            .init(flowId: "flow-j", artistName: "Low", trackName: $0, trackMbid: recordings[$0], durationMs: 200_000)
+        } + ["Sam One", "Sam Two"].map {
+            .init(flowId: "flow-s", artistName: "Low", trackName: $0, trackMbid: recordings[$0], durationMs: 200_000)
+        })
         let model = try await signedIn()
         defer { model.signOut() }
         let scope = try #require(model.navidromeScope)
@@ -532,6 +542,38 @@ final class Aurral3Routing: HTTPTransport, @unchecked Sendable {
         let library = try await model.libraryPlaylists()
         #expect(!model.shownPlaylists(library, .all).map(\.id).contains("pl-s"), "never in jordan's Playlists")
         #expect(model.discoverLeftoverCount == 0)
+    }
+
+    /// Fix round 3 (m2a, D182 as amended): jordan's own Navidrome playlist "Chill" (made in Navidrome, from his main
+    /// library) shares one song's artist and title with sam's flow "Chill", but no recording id. Another user's flow counts
+    /// only by recording id, so it is still proven jordan's own: in his Playlists (All and Yours), never Discover's.
+    @Test func m2a_ownSameNamedSharingATitleStaysYours() async throws {
+        func entry(_ id: String, _ title: String, library: Int) -> DiscoverNavidrome.Entry {
+            DiscoverNavidrome.Entry(id: id, title: title, artist: "Low", duration: 200, mbid: nil, library: library)
+        }
+        nav.songs = Dictionary(uniqueKeysWithValues: [entry("j1", "Jordan One", library: 2), entry("j2", "Jordan Two", library: 2),
+                                                      entry("s1", "Sam One", library: 2), entry("s2", "Sam Two", library: 2),
+                                                      entry("m1", "Mine One", library: 1), entry("m2", "Sam One", library: 1)]
+            .map { ($0.id, $0) })
+        nav.lists = ["pl-j": ("Chill", ["j1", "j2"]), "pl-s": ("sam - Chill", ["s1", "s2"]), "pl-mine": ("Chill", ["m1", "m2"])]
+        natives = [NativeRow(id: "pl-j", name: "Chill", path: "/music/_playlists/Chill.m3u", sync: true),
+                   NativeRow(id: "pl-s", name: "sam - Chill", path: "/music/_playlists/sam - Chill.m3u", sync: true),
+                   NativeRow(id: "pl-mine", name: "Chill", path: "", sync: false)]
+        aurral.useAurral213()
+        aurral.addUser(id: 3, username: "jordan", password: Self.jordanPassword, role: "admin")
+        aurral.addUser(id: 2, username: "sam", password: "sam-pw")
+        aurral.setFlows([.init(id: "flow-j", name: "Chill", ownerUserId: 3), .init(id: "flow-s", name: "Chill", ownerUserId: 2)])
+        aurral.setJobs(["Jordan One", "Jordan Two"].map { .init(flowId: "flow-j", artistName: "Low", trackName: $0, durationMs: 200_000) }
+            + ["Sam One", "Sam Two"].map { .init(flowId: "flow-s", artistName: "Low", trackName: $0, durationMs: 200_000) })
+        let model = try await signedIn()
+        defer { model.signOut() }
+        await model.refreshDiscover(force: true)
+        let library = try await model.libraryPlaylists()
+        let all = Set(model.shownPlaylists(library, .all).map(\.id)), yours = Set(model.shownPlaylists(library, .yours).map(\.id))
+        #expect(all.contains("pl-mine") && yours.contains("pl-mine"), "all \(all), yours \(yours)")
+        #expect(!model.isDiscoverPlaylist(id: "pl-mine") && model.ownPlaylistIds.contains("pl-mine"))
+        #expect(!model.isDiscoverLeftover("pl-mine"))
+        #expect(model.isDiscoverPlaylist(id: "pl-s"), "sam's copy is still Aurral's")
     }
 
     /// M7: an old copy without a file that the signed-in Navidrome user owns (it may be their own playlist) stays hidden

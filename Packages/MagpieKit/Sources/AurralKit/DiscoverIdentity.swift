@@ -334,14 +334,14 @@ extension DiscoverIdentity {
         public static let none = FileEvidence()
     }
 
-    /// Fix round 1 (M5): step 0 only on Aurral 3's contract (D352's rule on the bootstrap); nil otherwise (2.13, a
-    /// contract 3, or before the bootstrap is read).
-    // R29 merge: use AurralCapabilities.contract
+    /// Fix round 1 (M5): step 0 only on Aurral 3's contract (`AurralCapabilities.contract == .v2_3x`, D352); nil
+    /// otherwise (2.13, a contract 3, or before the bootstrap is read).
     public static func fileEvidence(bootstrap: AurralBootstrap?, items: [AurralFlow], playlists: [Playlist],
-                                    paths: [String: String], exactNames: Bool) -> FileEvidence? {
-        guard let bootstrap, AurralPlaylistFiles.isContract2(appVersion: bootstrap.appVersion, apiVersion: bootstrap.apiVersion)
-        else { return nil }
-        return byFile(items: items, playlists: playlists, paths: paths, exactNames: exactNames)
+                                    paths: [String: String], exactNames: Bool,
+                                    alternativeOrder: [AurralFlow]? = nil) -> FileEvidence? {
+        guard bootstrap?.capabilities.contract == .v2_3x else { return nil }
+        return byFile(items: items, playlists: playlists, paths: paths, exactNames: exactNames,
+                      alternativeOrder: alternativeOrder)
     }
 
     /// Step 0 (D361, amends D203), run before `resolve`'s steps on an Aurral 3 read only. `playlists`: the Navidrome
@@ -360,7 +360,7 @@ extension DiscoverIdentity {
     ///   file, or 2.13's folder) is an old copy: Aurral's, never claimed, never a row (D362). A playlist at a current path
     ///   that no file name fits is neither: D203 decides it.
     public static func byFile(items: [AurralFlow], playlists: [Playlist], paths: [String: String],
-                              exactNames: Bool) -> FileEvidence {
+                              exactNames: Bool, alternativeOrder: [AurralFlow]? = nil) -> FileEvidence {
         func folded(_ name: String) -> String { name.precomposedStringWithCanonicalMapping.lowercased() }
         var seenItems = Set<String>()
         let items = items.filter { !$0.id.isEmpty && seenItems.insert($0.id).inserted }
@@ -373,14 +373,21 @@ extension DiscoverIdentity {
         }
         // Each item's possible files: its one name (an admin's view), else its own prefixed forms.
         var filesOf: [String: Set<String>] = [:]
+        var predicted = Set<String>()   // every file some order predicts: what "explained" means
         if exactNames {
-            for (item, name) in AurralPlaylistFiles.names(items: items) { filesOf[item] = [folded(name)] }
+            // Fix round 3 (m1): Aurral's order between the user's and other users' tied items isn't known, so the names
+            // are worked out for both (`alternativeOrder`: the other users' tied items first). Only an item whose file
+            // is the same both times may be claimed; every file either order predicts counts as explained.
+            let first = AurralPlaylistFiles.names(items: items)
+            let second = alternativeOrder.map { AurralPlaylistFiles.names(items: $0) } ?? first
+            predicted = Set(first.values.map(folded)).union(second.values.map(folded))
+            for (item, name) in first where second[item] == name { filesOf[item] = [folded(name)] }
         } else {
             for item in items.prefix(AurralPlaylistFiles.maxItems) {
                 filesOf[item.id] = Set(AurralPlaylistFiles.candidates(for: item, prefixedOnly: true).map(folded))
             }
+            predicted = Set(filesOf.values.flatMap { $0 })
         }
-        let predicted = Set(filesOf.values.flatMap { $0 })
         var pairs: [Pair] = []
         for (playlist, file) in current {
             for (item, files) in filesOf where files.contains(file) { pairs.append(Pair(item: item, playlist: playlist)) }

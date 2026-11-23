@@ -55,21 +55,23 @@ extension AppModel {
     func isDiscoverLeftover(_ playlistId: String) -> Bool { discoverLeftovers[playlistId] != nil }
 
     /// Whether the signed-in Aurral speaks app contract 2 (Aurral 3), as last read: nil before the bootstrap is read.
-    /// Round 29 A's `AurralCapabilities.contract` says the same once merged (D352's rule).
-    // R29 merge: use AurralCapabilities.contract
+    /// Round 29 A's `AurralCapabilities.contract` (D352).
     var discoverOnAurral3: Bool? {
         guard aurralSetUp, let bootstrap = discover.bootstrap else { return nil }
-        return AurralPlaylistFiles.isContract2(appVersion: bootstrap.appVersion, apiVersion: bootstrap.apiVersion)
+        return bootstrap.capabilities.contract == .v2_3x
     }
 
     /// Fix round 1 (I1 (a)): every Aurral item in Aurral's own order as far as the status Magpie keeps shows it: flows,
     /// then static playlists (`playlistManager._playlistEntities`), each kind in the order listed. The client keeps the
     /// user's own apart from other users' (`AurralStatus.scoped`), so within a kind the user's come before other users';
     /// where that guess and an equal `createdAt` meet, step 0's guard (D361) claims nothing rather than guess.
-    nonisolated static func aurralListedOrder(_ status: AurralStatus) -> [AurralFlow] {
+    /// Fix round 3 (m1): `othersFirst`: the other users' items first within each kind, the second order step 0 checks
+    /// every prediction against (an item is claimed only when both orders name the same file).
+    nonisolated static func aurralListedOrder(_ status: AurralStatus, othersFirst: Bool = false) -> [AurralFlow] {
         let othersFlows = status.othersPlaylists.filter { $0.recipe != nil }   // a recipe is decoded for flows only
         let othersStatic = status.othersPlaylists.filter { $0.recipe == nil }
-        return status.flows + othersFlows + status.sharedPlaylists + othersStatic
+        return othersFirst ? othersFlows + status.flows + othersStatic + status.sharedPlaylists
+            : status.flows + othersFlows + status.sharedPlaylists + othersStatic
     }
 
     /// One read of Navidrome's playlist paths: step 0's evidence, and the playlists listed without a file that the
@@ -83,7 +85,9 @@ extension AppModel {
     /// `items`: every Aurral item listed, in Aurral's order (`aurralListedOrder`); `named`: the Navidrome playlists named
     /// as one. Nil when there is nothing to go by (2.13; the bootstrap not read yet, when the saved claims (D204) and old
     /// copies stand in; Navidrome's native list unreadable). Nothing is sent for it but the one native read.
-    func readDiscoverFiles(items: [AurralFlow], named: [Playlist], scope: String) async -> DiscoverFileRead? {
+    /// `alternativeOrder`: the same items with other users' first (m1).
+    func readDiscoverFiles(items: [AurralFlow], alternativeOrder: [AurralFlow]? = nil, named: [Playlist],
+                           scope: String) async -> DiscoverFileRead? {
         guard let aurral3 = discoverOnAurral3 else { return nil }
         guard aurral3 else {
             appDefaults.removeObject(forKey: Self.discoverLeftoversKey(scope))   // 2.13: no old copies (D362 is v2 only)
@@ -101,7 +105,8 @@ extension AppModel {
         }.map(\.id))
         let exact = discover.bootstrap?.user?.isAdmin == true   // an admin is shown every user's items
         guard let evidence = DiscoverIdentity.fileEvidence(bootstrap: discover.bootstrap, items: items, playlists: named,
-                                                           paths: paths, exactNames: exact) else { return nil }
+                                                           paths: paths, exactNames: exact,
+                                                           alternativeOrder: alternativeOrder) else { return nil }
         return DiscoverFileRead(evidence: evidence, ownFileless: ownFileless)
     }
 

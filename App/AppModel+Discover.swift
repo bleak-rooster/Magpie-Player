@@ -244,8 +244,9 @@ extension AppModel {
         let candidates = DiscoverRules.flowPlaylists(flows: flows + others, playlists: all)
         // Round 29 B (D360, D361): on Aurral 3, each named playlist's file path (Navidrome's native list, read only), and
         // what it proves: step 0's claims and the old copies. An old copy saved before is never read for songs again (D362).
-        let files = await readDiscoverFiles(items: Self.aurralListedOrder(status), named: candidates.map(\.playlist),
-                                            scope: scope)
+        let files = await readDiscoverFiles(items: Self.aurralListedOrder(status),
+                                            alternativeOrder: Self.aurralListedOrder(status, othersFirst: true),
+                                            named: candidates.map(\.playlist), scope: scope)
         guard navidromeScope == scope, discover.connection?.account == account else { return }
         let savedLeftovers = discoverLeftoverIds
         // Round 29 B end

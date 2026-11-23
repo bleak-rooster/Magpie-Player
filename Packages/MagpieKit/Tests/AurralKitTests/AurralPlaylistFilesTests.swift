@@ -180,12 +180,10 @@ import Testing
         #expect(AurralPlaylistFiles.names(items: [first, second]) == ["a": "Chill", "b": "Chill (2)"])
     }
 
-    @Test func contract2_isAurral3WithApiVersion2() {
-        #expect(AurralPlaylistFiles.isContract2(appVersion: "3.0.1", apiVersion: 2))
-        #expect(AurralPlaylistFiles.isContract2(appVersion: "v3.1.0", apiVersion: 2))
-        #expect(!AurralPlaylistFiles.isContract2(appVersion: "2.13.0", apiVersion: 1))
-        #expect(!AurralPlaylistFiles.isContract2(appVersion: "2.13.0", apiVersion: 2))
-        #expect(!AurralPlaylistFiles.isContract2(appVersion: "3.0.1", apiVersion: 3))
-        #expect(!AurralPlaylistFiles.isContract2(appVersion: nil, apiVersion: 2))
+    /// Fix round 3 (m3): `sanitize` works on Unicode scalars, as JavaScript's regular expression does on code points: a
+    /// forbidden character with a combining mark after it is still replaced (Swift's characters would hide it).
+    @Test func sanitize_mapsScalarsLikeJavaScript() {
+        #expect(Array(AurralPlaylistFiles.sanitize("a<\u{301}b").unicodeScalars) == Array("a_\u{301}b".unicodeScalars))
+        #expect(Array(AurralPlaylistFiles.sanitize("x/\u{20DD}").unicodeScalars) == Array("x_\u{20DD}".unicodeScalars))
     }
 }

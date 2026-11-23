@@ -209,4 +209,79 @@ private let gym = item("flow-gym", "Gym", owner: 2, "sam", created: 300)
         #expect(files.claims == ["flow-chill": "p-new"])
         #expect(files.leftovers.isEmpty)
     }
+
+    // MARK: - Fix round 3
+
+    /// m1 (the reviewer's example): jordan's "Chill" (t0) and jordan's item literally named "sam - Chill" (t1), sam's
+    /// "Chill" (t1). Which of the two t1 items Aurral took first decides who gets "sam - Chill" and who "sam - Chill (2)";
+    /// Magpie can't know. Only an item whose predicted file is the same in both orders may be claimed: jordan's "Chill".
+    @Test func m1_tiedOrderAcrossOwnersNeverCrossClaims() {
+        let jordansChill = item("j-chill", "Chill", owner: 3, "jordan", created: 0)
+        let jordansLiteral = item("j-literal", "sam - Chill", owner: 3, "jordan", created: 1)
+        let samsChill = item("s-chill", "Chill", owner: 2, "sam", created: 1)
+        let playlists = [playlist("p-chill", "Chill"), playlist("p-sam", "sam - Chill"), playlist("p-sam2", "sam - Chill (2)")]
+        let paths = ["p-chill": "/music/_playlists/Chill.m3u", "p-sam": "/music/_playlists/sam - Chill.m3u",
+                     "p-sam2": "/music/_playlists/sam - Chill (2).m3u"]
+        for (order, alternative) in [([jordansChill, jordansLiteral, samsChill], [jordansChill, samsChill, jordansLiteral]),
+                                     ([jordansChill, samsChill, jordansLiteral], [jordansChill, jordansLiteral, samsChill])] {
+            let files = DiscoverIdentity.byFile(items: order, playlists: playlists, paths: paths, exactNames: true,
+                                                alternativeOrder: alternative)
+            #expect(files.claims == ["j-chill": "p-chill"], "\(files.claims)")
+        }
+    }
+
+    /// m2b: the same-named items of a playlist (D182 as amended) through one name index: the same answer as asking every
+    /// item one by one (the old `flowPlaylists`-per-item way), on a seeded fixture with prefixes, older forms, file-name
+    /// forms and copy numbers.
+    @Test func m2b_nameIndexMatchesThePerItemWay() {
+        var seed: UInt64 = 0x2029_0B03
+        func next(_ n: Int) -> Int {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            return Int((seed >> 33) % UInt64(n))
+        }
+        let names = ["Chill", "chill", "Focus", "Rock/Pop", "Caf\u{E9}", "Mix (2)", "Mix"]
+        let users = ["jordan", "sam", "alex"]
+        let items = (0..<60).map { item("i\($0)", names[next(names.count)], owner: next(3), users[next(3)], created: 0) }
+        func form(_ kind: Int, _ flow: AurralFlow) -> String {
+            switch kind {
+            case 0: return flow.name
+            case 1: return (flow.ownerUsername ?? "") + " - " + flow.name
+            case 2: return "[A] " + flow.name
+            case 3: return flow.name + " (3)"
+            case 4: return "Aurral Shared " + flow.name
+            case 5: return flow.name.replacingOccurrences(of: "/", with: "_")
+            default: return "Unrelated"
+            }
+        }
+        let index = DiscoverRules.SameNameIndex(items: items)
+        for n in 0..<60 {
+            let list = playlist("p\(n)", form(next(7), items[next(items.count)]))
+            let old = Set(items.filter { !DiscoverRules.flowPlaylists(flows: [$0], playlists: [list]).isEmpty }.map(\.id))
+            #expect(index.itemIds(named: list.name) == old, "\(list.name)")
+        }
+    }
+
+    /// m2b: 500 items × 500 playlists fold each name a bounded number of times per item and per playlist (linear), never
+    /// once per pair. Counted through the injected fold, not timed.
+    @Test func m2b_fiveHundredSquaredIsLinear() {
+        final class Counter: @unchecked Sendable { var calls = 0 }
+        let counter = Counter()
+        let fold: (String) -> String = { counter.calls += 1; return DiscoverRules.normalised($0) }
+        let items = (0..<500).map { item("i\($0)", "Flow \($0)", owner: $0 % 7, "user\($0 % 7)", created: 0) }
+        let index = DiscoverRules.SameNameIndex(items: items, normalise: fold)
+        var hits = 0
+        for n in 0..<500 { hits += index.itemIds(named: "Flow \(n) (2)", normalise: fold).count }
+        #expect(hits == 500)
+        #expect(counter.calls <= 500 * 20 + 500 * 4, "\(counter.calls) folds")
+    }
+
+    /// m1: with no tie across owners the two orders agree and every item is claimed.
+    @Test func m1_ordersAgreeClaimEverything() {
+        let jordans = item("j", "Chill", owner: 3, "jordan", created: 0)
+        let sams = item("s", "Chill", owner: 2, "sam", created: 5)
+        let files = DiscoverIdentity.byFile(items: [jordans, sams], playlists: [playlist("p1", "Chill"), playlist("p2", "sam - Chill")],
+                                            paths: ["p1": "/music/_playlists/Chill.m3u", "p2": "/music/_playlists/sam - Chill.m3u"],
+                                            exactNames: true, alternativeOrder: [sams, jordans])
+        #expect(files.claims == ["j": "p1", "s": "p2"])
+    }
 }
