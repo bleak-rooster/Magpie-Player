@@ -99,6 +99,9 @@ services:
       - ./data/music:/music:ro
       - ./data/downloads:/downloads
 
+  # Round 29 D (D375): Aurral 3 for AurralLibraryIT lives in dev/docker-compose.aurral3.yml (scripts/it.sh --aurral3),
+  # so this file needs none of its settings.
+
 volumes:
   navidrome_data:
   lidarr_config:

@@ -1354,6 +1354,130 @@ if [ -z "${G1_SRC:-}" ]; then
     esac
   done
 fi
+# Round 29 D — Aurral library (owner, 2026-11-23; D369–D374). Its own block, apart from the Aurral JSON API block above.
+if [ -z "${G1_SRC:-}" ]; then
+  # In Aurral only, Magpie's Subsonic client talks to Aurral 3's `/rest`. Every method it may send is one
+  # `AurralLibraryMethod` case (24 reads, 6 writes), pinned whole with the allow-list's body; every `/rest` URL is built
+  # on one of the pinned lines below, each behind the allow-list in Aurral; `subsonic(_:)`, `streamURL` and
+  # `coverArtURL` refuse before a URL exists; Aurral's refusals never re-sign in; no product code builds a `p` or `apiKey`
+  # item; edits and deletes take only a `shared:` id; every native method refuses first; the picture rebuild and the
+  # cover's redirect rule are pinned whole; `sig` is redacted.
+  nk="Packages/MagpieKit/Sources/NavidromeKit"
+  lm="$nk/AurralLibraryMethod.swift" nc="$nk/NavidromeClient.swift" lf="$nk/LibraryFlavour.swift" la="$nk/LibraryArtOrigin.swift"
+  d29_block() {   # $1 file, $2 a declaration: its body up to the closing brace at the same indentation
+    awk -v decl="$2" 'index($0, decl) && !on { on = 1; match($0, /^ */); ind = RLENGTH; next }
+                      on { match($0, /^ */); if (RLENGTH == ind && $0 ~ /^ *}$/) exit; print }' "$1"
+  }
+  d29_same() {   # $1 what, $2 have, $3 want
+    [ "$2" = "$3" ] || { echo "G1: $1 changed (D374): $(diff <(printf '%s\n' "$3") <(printf '%s\n' "$2") | grep -E '^[<>]' | head -2 | tr '\n' ' ')" >&2; bad=1; }
+  }
+  d29_same "$lm: AurralLibraryMethod's cases" "$(grep -E '^    case [a-z]' "$lm")" \
+'    case ping, getUser, getMusicFolders, getScanStatus, getOpenSubsonicExtensions, getArtists, getArtist, getArtistInfo2
+    case getAlbum, getAlbumList2, getSong, getRandomSongs, getGenres, getSongsByGenre, search3, getPlaylists, getPlaylist
+    case getStarred2, getTopSongs, getSimilarSongs2, getLyricsBySongId, getCoverArt, stream, download
+    case scrobble, star, unstar, createPlaylist, updatePlaylist, deletePlaylist'
+  d29_same "$lm: AurralLibraryMethod.allows" "$(d29_block "$lm" 'public static func allows(method: String, query: [URLQueryItem]) -> Bool {')" \
+'        guard let known = AurralLibraryMethod(rawValue: method) else { return false }
+        guard !query.contains(where: { refusedNames.contains($0.name.lowercased()) }) else { return false }
+        guard query.allSatisfy({ !idNames.contains($0.name) || ($0.value ?? "").utf8.count <= maxIdBytes }) else { return false }
+        switch known {
+        case .deletePlaylist: return onlyStaticPlaylist(query, named: "id")
+        case .updatePlaylist: return onlyStaticPlaylist(query, named: "playlistId")
+        default: return true
+        }'
+  d29_same "$lm: the edit and delete id rule" "$(d29_block "$lm" 'private static func onlyStaticPlaylist(_ query: [URLQueryItem], named name: String) -> Bool {')" \
+'        let ids = query.filter { $0.name == "id" || $0.name == "playlistId" }
+        guard ids.count == 1, ids[0].name == name, let id = ids[0].value else { return false }
+        return id.hasPrefix(editablePrefix) && id.count > editablePrefix.count'
+  for want in '    static let refusedNames: Set<String> = ["p", "apikey"]' \
+              '    static let idNames: Set<String> = ["id", "albumId", "artistId", "songId", "songIdToAdd", "playlistId"]' \
+              '    static let editablePrefix = "shared:"' '    public static let maxIdBytes = 1_024'; do
+    [ "$(grep -cxF -- "$want" "$lm")" = 1 ] || { echo "G1: $lm: the allow-list changed (not exactly once: $want)" >&2; bad=1; }
+  done
+  # The `/rest` URL builders in NavidromeKit, exactly these lines; the Aurral ones each behind the allow-list.
+  d29_same "a /rest URL built in NavidromeKit off its pinned lines" \
+    "$(grep -rnE --include='*.swift' 'path: "rest/' "$nk" | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' | sed -E 's/^([^:]+):[0-9]+:[[:space:]]*/\1|/' | sort)" \
+    "$(printf '%s\n' \
+      "$nc|guard let url = endpoint.url(candidate, path: \"rest/ping\", query: [" \
+      "$nc|return endpoint.url(base, path: \"rest/\\(method)\", query: auth + extra)" \
+      "$lf|guard let url = endpoint.url(base, path: \"rest/\\(method)\", query: query) else { throw URLError(.badURL) }" \
+      "$la|return ServerEndpoint(bases: [base]).url(base, path: \"rest/artistImage\"," | sort)"
+  for want in '        if flavour.isAurral, !AurralLibraryMethod.allows(method: method, query: auth + extra) { return nil }' \
+              '        if flavour.isAurral, !AurralLibraryMethod.allows(method: method, query: extra) { throw NavidromeError.notOnThisServer }' \
+              '        }, isExpired: aurral ? { _, _ in false } : Self.subsonicAuthFailure)' \
+              '        if flavour.isAurral { return try await performAurralConnect() }   // Round 29 D (D369): no auth/login' \
+              '        if flavour.isAurral { throw NavidromeError.notOnThisServer }'; do
+    [ "$(grep -cxF -- "$want" "$nc")" = 1 ] || { echo "G1: $nc: the Aurral refusal changed (not exactly once: $want)" >&2; bad=1; }
+  done
+  [ "$(grep -cE 'clientName: clientName, flavour: flavour\)$' "$nc")" = 3 ] ||
+    { echo "G1: $nc: a /rest URL (subsonic, stream, cover) built without the flavour's allow-list" >&2; bad=1; }
+  # Aurral's connect builds its URLs only through `aurralConnectURL` (its one `endpoint.url`), behind the allow-list.
+  [ "$(grep -cxF -- '        guard AurralLibraryMethod.allows(method: method, query: query) else { throw NavidromeError.notOnThisServer }' "$lf")" = 1 ] &&
+    [ "$(grep -cE 'endpoint\.url\(' "$lf")" = 1 ] && [ "$(grep -cE 'aurralConnectURL\(' "$lf")" = 3 ] ||
+    { echo "G1: $lf: Aurral's connect builds a URL off the allow-list" >&2; bad=1; }
+  # Never a `p` or `apiKey` item in product code (the stub for tests aside); in NavidromeKit only the refusal names them.
+  if grep -rniE --include='*.swift' 'URLQueryItem\([[:space:]]*name:[[:space:]]*"(p|apikey)"' "${product[@]}" |
+       grep -v '^Packages/MagpieKit/Sources/MagpieTestSupport/' | grep -q .; then
+    echo "G1: a p (password) or apiKey query item is built in product code (D370)" >&2; bad=1
+  fi
+  if grep -rniE --include='*.swift' '"(p|apikey)"' "$nk" | sed -E 's/^([^:]+):[0-9]+:/\1|/' |
+       grep -vxF "$lm|    static let refusedNames: Set<String> = [\"p\", \"apikey\"]" | grep -q .; then
+    echo "G1: NavidromeKit names a p (password) or apiKey parameter outside the allow-list's refusal (D370)" >&2; bad=1
+  fi
+  # Every native method refuses first in Aurral (D369): the line after each signature is the refusal.
+  for sig in 'public func startScan(target: String?) async throws {' 'public func startScan(targets: [String]) async throws {' \
+             'libraries: LibraryFilter = .scoped) async throws -> (songs: [Song], total: Int) {' \
+             'public func songTitle(at offset: Int) async throws -> SongTitleRow {' \
+             'public func songs(inLibrary libraryId: Int, pageSize: Int = 500, maxPages: Int = 200) async throws -> LibrarySongs {' \
+             'public func songs(recordingMBID: MBID, excludingLibrary: Int?) async throws -> [Song] {' \
+             'public func songs(recordingMBID: MBID, inLibrary libraryId: Int, under folder: String) async throws -> [Song] {' \
+             '-> [(song: Song, path: String)] {' 'private func recordingRows(_ recording: MBID) async throws -> [NativeSong] {' \
+             'public func allArtists(pageSize: Int = 500, maxPages: Int = 200) async throws -> [Artist] {' \
+             'public func albumsPage(_ query: GenreAlbumQuery, genreIds: [String], start: Int, end: Int) async throws -> GenreAlbumPage {' \
+             'public func genreIds() async throws -> [String: String] {' 'public func libraries() async throws -> [NavidromeLibrary] {' \
+             'private func starredIds(_ path: String) async throws -> Set<String> {' \
+             'func native(_ path: String, _ query: [URLQueryItem]) async throws -> (Data, HTTPURLResponse) {'; do
+    next=$(awk -v s="$sig" 'found { print; exit } index($0, s) { found = 1 }' "$nc")
+    [ "$next" = '        try refuseNative()' ] || { echo "G1: $nc: a native method no longer refuses first in Aurral: $sig" >&2; bad=1; }
+  done
+  # The picture rebuild and the cover's redirect rule (D373), whole.
+  d29_same "$la: LibraryArtOrigin.rebuild" "$(d29_block "$la" 'public static func rebuild(_ raw: String, on base: URL) -> URL? {')" \
+'        guard let parts = URLComponents(string: raw), parts.user == nil, parts.password == nil, parts.fragment == nil,
+              !RefusedMediaHosts.refuses(base) else { return nil }
+        if let scheme = parts.scheme?.lowercased() {
+            guard scheme == "http" || scheme == "https", let host = parts.host, !host.isEmpty,
+                  !RefusedMediaHosts.refuses(host: host) else { return nil }
+        } else if parts.host != nil {
+            return nil   // `//host/…`: a host without a scheme
+        }
+        let basePath = URLComponents(url: base, resolvingAgainstBaseURL: false)?.path ?? ""
+        let trimmed = basePath.hasSuffix("/") ? String(basePath.dropLast()) : basePath
+        guard parts.path == artistImagePath || (!trimmed.isEmpty && parts.path == trimmed + artistImagePath) else { return nil }
+        let items = parts.queryItems ?? []
+        guard items.count == 2, Set(items.map(\.name)) == ["id", "sig"],
+              let id = items.first(where: { $0.name == "id" })?.value, !id.isEmpty, LibraryIds.fits(id),
+              let sig = items.first(where: { $0.name == "sig" })?.value, !sig.isEmpty, sig.utf8.count <= maxSigBytes
+        else { return nil }
+        return ServerEndpoint(bases: [base]).url(base, path: "rest/artistImage",
+                                                 query: [URLQueryItem(name: "id", value: id), URLQueryItem(name: "sig", value: sig)])'
+  d29_same "$la: LibraryArtRedirects.allows (the cover's redirect rule)" "$(d29_block "$la" 'public static func allows(from base: URL, to target: URL) -> Bool {')" \
+'        guard target.user == nil, target.password == nil else { return false }
+        guard !RefusedMediaHosts.refuses(base), !RefusedMediaHosts.refuses(target) else { return false }
+        return SameOriginRedirects.allows(from: base, to: target)'
+  for want in '            guard LibraryArtRedirects.allows(from: base, to: target) else { throw Refused() }' \
+              '            request.httpShouldHandleCookies = false' \
+              '            let (data, response) = try await transport.send(request, maxBytes: maxBytes)' \
+              '            if let landed = response.url, !LibraryArtRedirects.allows(from: base, to: landed) { throw Refused() }' \
+              '        for _ in 0...maxHops {' '    public static let maxHops = 3'; do
+    [ "$(grep -cxF -- "$want" "$la")" = 1 ] || { echo "G1: $la: the cover fetch's safety changed (not exactly once: $want)" >&2; bad=1; }
+  done
+  [ "$(grep -cE 'transport\.send\(' "$la")" = 1 ] || { echo "G1: $la: a cover sent other than through its one checked send" >&2; bad=1; }
+  if grep -nE 'Authorization|Bearer|Cookie"|X-ND' "$la" | grep -vE '^[0-9]+:[[:space:]]*//' | grep -q .; then
+    echo "G1: $la: the cover fetch names a login or a cookie" >&2; bad=1
+  fi
+  grep -qF '    static let queryKeys: Set<String> = ["u", "t", "s", "p", "apikey", "token", "password", "sig"]' \
+       Packages/MagpieKit/Sources/MagpieCore/Redactor.swift || { echo "G1: Redactor.swift: sig is no longer redacted (D373)" >&2; bad=1; }
+fi
 if [ -z "${G1_SRC:-}" ]; then
   # Round 12 security L1: the pins above match exact spellings. The gate lower-cases and fully decodes the path, so
   # every `gate.send(` is also checked normalised: lower case, `%XX` and `\u{X}` decoded, leading `/` and `api/v1/`

@@ -6,6 +6,8 @@ import Foundation
 public enum SubsonicPing {
     /// Error codes a Subsonic server gives an unauthenticated ping: 10 missing parameter (Navidrome 0.64 answers
     /// a ping without `u` this way), 40–44 authentication. Anything else is not taken as a server.
+    /// Round 29 D (D369): Aurral 3.0.1's `/rest/ping` without `u` answers the same (`failed`, version 1.16.1, code 10,
+    /// HTTP 200), so Aurral's connect probes with this test unchanged.
     static let authErrorCodes: Set<Int> = [10, 40, 41, 42, 43, 44]
 
     private struct Envelope: Decodable {

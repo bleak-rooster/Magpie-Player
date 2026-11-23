@@ -3,7 +3,8 @@ import Foundation
 /// Strips credentials from anything that might be logged (spec §5).
 public enum Redactor {
     public static let mask = "•••"
-    static let queryKeys: Set<String> = ["u", "t", "s", "p", "apikey", "token", "password"]
+    /// Round 29 D (D373): `sig`, Aurral 3's signed artist picture link (`/rest/artistImage?id=…&sig=…`).
+    static let queryKeys: Set<String> = ["u", "t", "s", "p", "apikey", "token", "password", "sig"]
     static let headerKeys: Set<String> = ["x-api-key", "x-nd-authorization", "authorization"]
 
     public static func sanitize(_ url: URL) -> String {

@@ -1,0 +1,56 @@
+# Round 29 D (owner, 2026-11-23; D375): Aurral 3, for AurralLibraryIT only. DEV ONLY.
+#
+#   dev/bootstrap.sh --aurral3   start it and create the dev admin (writes dev/.env.local)
+#   scripts/it.sh --aurral3      start it and run AurralLibraryIT
+#
+# Its own compose project (`magpie-aurral3`), so the default dev stack needs none of its settings and
+# `dev/reset.sh` never touches it (`docker compose -f dev/docker-compose.aurral3.yml down --volumes` resets it).
+#
+# Aurral sits on an INTERNAL network: no route to the internet or to any real server. The image must already be on
+# this machine and is named by digest (MAGPIE_AURRAL3_IMAGE=ghcr.io/lklynet/aurral@sha256:…, kept in dev/.env.local;
+# compose refuses to start without it and never pulls). Aurral keeps its own defaults: port 3001 (v3.0.1 `Dockerfile`
+# `EXPOSE 3001`, `backend/server.ts:35`) and its data in `/config` (`backend/config/data-dir.ts`). The dev library is
+# mounted read-only at /music/library (onboarding adds it as a read-only folder). The host reaches Aurral only
+# through aurral3-door, a TCP relay on 127.0.0.1:4535 (a container on an internal network can't publish a port); the
+# relay only forwards inbound connections to Aurral.
+name: magpie-aurral3
+
+services:
+  aurral3:
+    profiles: ["aurral3"]
+    image: "${MAGPIE_AURRAL3_IMAGE:?set to an image pinned by @sha256 digest}"
+    pull_policy: never
+    container_name: magpie-aurral3
+    restart: "no"
+    networks: [aurral3_internal]
+    environment:
+      TZ: "${TZ:-Etc/UTC}"
+    volumes:
+      - aurral3_config:/config
+      - ./data/music/library:/music/library:ro
+
+  aurral3-door:
+    profiles: ["aurral3"]
+    image: node:22-alpine
+    pull_policy: never
+    container_name: magpie-aurral3-door
+    restart: "no"
+    networks: [aurral3_internal, aurral3_door]
+    ports:
+      - "127.0.0.1:4535:4535"                 # always localhost: test-only, never MAGPIE_BIND
+    command:
+      - node
+      - -e
+      - >-
+        const net = require("net");
+        net.createServer((c) => { const u = net.connect(3001, "aurral3");
+        c.pipe(u); u.pipe(c); u.on("error", () => c.destroy()); c.on("error", () => u.destroy()); })
+        .listen(4535, "0.0.0.0");
+
+networks:
+  aurral3_internal:
+    internal: true                            # Aurral 3 never reaches the internet
+  aurral3_door: {}
+
+volumes:
+  aurral3_config:

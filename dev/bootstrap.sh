@@ -2,6 +2,7 @@
 # Bring up and configure the Magpie dev stack. Safe to re-run (every step checks before it creates).
 #
 #   dev/bootstrap.sh
+#   dev/bootstrap.sh --aurral3   Round 29 D (D375): only Aurral 3 for AurralLibraryIT (dev/docker-compose.aurral3.yml)
 #
 # Writes credentials to dev/.env.local (gitignored, chmod 600). Prints a summary at the end.
 set -euo pipefail
@@ -34,6 +35,14 @@ LIDARR_URL=$LD
 LIDARR_API_KEY=${LIDARR_API_KEY:-}
 LIDARR_UI_USER=${LIDARR_UI_USER:-admin}
 LIDARR_UI_PASSWORD=${LIDARR_UI_PASSWORD:-$NAVIDROME_ADMIN_PASSWORD}
+# Round 29 D (D375): the Aurral 3 dev container's image (the official public image for v3.0.1, pinned by digest; pulled
+# from ghcr.io/lklynet/aurral:3.0.1, the registry the Aurral repo's docker-compose.yml names) and its dev admin. Written
+# to dev/.env.local only once `--aurral3` has run.
+AURRAL3_PINNED_IMAGE=ghcr.io/lklynet/aurral@sha256:dfca50e61cfdea54506c9836431a3c6b526873e0650f4a348a4a032a1324b7dc
+AURRAL3_URL=http://127.0.0.1:4535
+MAGPIE_AURRAL3_IMAGE=${MAGPIE_AURRAL3_IMAGE:-}
+AURRAL3_ADMIN_USER=${AURRAL3_ADMIN_USER:-jordan}
+AURRAL3_ADMIN_PASSWORD=${AURRAL3_ADMIN_PASSWORD:-}
 
 write_env() {
   umask 077
@@ -51,9 +60,55 @@ LIDARR_API_KEY=$LIDARR_API_KEY
 LIDARR_UI_USER=$LIDARR_UI_USER
 LIDARR_UI_PASSWORD=$LIDARR_UI_PASSWORD
 EOF
+  if [[ -n "$AURRAL3_ADMIN_PASSWORD" ]]; then
+    printf 'AURRAL3_URL=%s\nMAGPIE_AURRAL3_IMAGE=%s\nAURRAL3_ADMIN_USER=%s\nAURRAL3_ADMIN_PASSWORD=%s\n' \
+      "$AURRAL3_URL" "$MAGPIE_AURRAL3_IMAGE" "$AURRAL3_ADMIN_USER" "$AURRAL3_ADMIN_PASSWORD" >> "$ENV_FILE"
+  fi
   chmod 600 "$ENV_FILE"
 }
 write_env   # persist generated passwords before anything can use them
+
+# ------------------------------------------------------------------ Aurral 3 (round 29 D, --aurral3 only)
+# The dev admin is made by Aurral 3.0.1's first-run route, `POST /api/onboarding/complete` (backend/routes/onboarding.ts:
+# open until onboarding completes, then 403; with `authPassword` and no users yet it creates the admin through
+# `userOps.createUser(..., "admin", ..., authPassword)`, which also saves the Subsonic password `/rest` checks tokens
+# against, db/helpers/users.ts:205–226; `existingMusic` read-in-place adds the dev library as a read-only folder).
+# Aurral runs on an internal network (no route out); the password goes on stdin, never in a process's arguments.
+if [[ "${1:-}" == "--aurral3" ]]; then
+  A3_COMPOSE=(docker compose -f "$DEV_DIR/docker-compose.aurral3.yml" --profile aurral3)
+  say "Aurral 3 (dev container, internal network)"
+  [[ -n "$(find "$DEV_DIR/data/music/library" -type f \( -name '*.mp3' -o -name '*.flac' -o -name '*.m4a' \) 2>/dev/null | head -1)" ]] ||
+    "$DEV_DIR/fixtures/make-library.sh"
+  MAGPIE_AURRAL3_IMAGE=${MAGPIE_AURRAL3_IMAGE:-$AURRAL3_PINNED_IMAGE}
+  [[ "$MAGPIE_AURRAL3_IMAGE" == *@sha256:* ]] || die "MAGPIE_AURRAL3_IMAGE must be pinned by @sha256 digest"
+  if ! docker image inspect "$MAGPIE_AURRAL3_IMAGE" >/dev/null 2>&1; then
+    docker pull "$MAGPIE_AURRAL3_IMAGE" >/dev/null || die "couldn't pull $MAGPIE_AURRAL3_IMAGE"
+  fi
+  docker image inspect node:22-alpine >/dev/null 2>&1 || docker pull node:22-alpine >/dev/null || die "couldn't pull node:22-alpine"
+  export MAGPIE_AURRAL3_IMAGE
+  AURRAL3_ADMIN_PASSWORD=${AURRAL3_ADMIN_PASSWORD:-$(genpw)}
+  write_env   # the password is kept before Aurral ever sees it
+  "${A3_COMPOSE[@]}" up -d >/dev/null
+  wait_a3() { local i; for ((i = 0; i < 120; i++)); do curl -fsS -o /dev/null "$AURRAL3_URL/api/health" 2>/dev/null && return 0; sleep 1; done; return 1; }
+  wait_a3 || die "Aurral 3 did not answer at $AURRAL3_URL/api/health within 120 s (docker logs magpie-aurral3)"
+  ok "Aurral 3 answers ($(curl -fsS "$AURRAL3_URL/api/health" | jq -r '.appVersion // .version // "?"'))"
+  export AURRAL3_ADMIN_USER AURRAL3_ADMIN_PASSWORD
+  code=$(jq -nc '{authUser: env.AURRAL3_ADMIN_USER, authPassword: env.AURRAL3_ADMIN_PASSWORD,
+                  existingMusic: {path: "/music/library", mode: "read-in-place"}}' |
+         curl -sS -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data @- "$AURRAL3_URL/api/onboarding/complete")
+  case "$code" in
+    200) ok "onboarding done: admin $AURRAL3_ADMIN_USER, /music/library read in place" ;;
+    403) ok "onboarding was already done" ;;
+    *) die "Aurral 3 onboarding answered $code" ;;
+  esac
+  code=$(jq -nc '{username: env.AURRAL3_ADMIN_USER, password: env.AURRAL3_ADMIN_PASSWORD}' |
+         curl -sS -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data @- "$AURRAL3_URL/api/auth/login")
+  [[ "$code" == 200 ]] || die "can't sign in to Aurral 3 as $AURRAL3_ADMIN_USER (answered $code). If its volume predates this .env.local: docker compose -f dev/docker-compose.aurral3.yml down --volumes"
+  ok "signed in as $AURRAL3_ADMIN_USER (Aurral saved the Subsonic password)"
+  printf '\n\033[1mAurral 3 dev container is up\033[0m\n  %s (relay on 127.0.0.1; Aurral on an internal network)   admin: %s\n  Image: %s   Credentials: dev/.env.local\n  Next: scripts/it.sh --aurral3\n' \
+    "$AURRAL3_URL" "$AURRAL3_ADMIN_USER" "$MAGPIE_AURRAL3_IMAGE"
+  exit 0
+fi
 
 # ------------------------------------------------------------------ fixtures + stack
 say "Fixture library"

@@ -708,5 +708,32 @@ for entry in "${r_inplace[@]}"; do
 done
 planted+=("${r_inplace[@]}")
 
+# Round 29 D (D369–D374): the Aurral library's bypasses, planted where they would really go: `setRating` added to the
+# allow-list, a `p` item, an `apiKey` item, a cross-origin cover redirect followed, a `flow:` id accepted by
+# `deletePlaylist`, the native-method refusal dropped for `startScan`.
+d29_inplace=(
+  "Packages/MagpieKit/Sources/NavidromeKit/AurralLibraryMethod.swift|sed|s/^    case scrobble, star, unstar,/    case scrobble, setRating, star, unstar,/"
+  "Packages/MagpieKit/Sources/NavidromeKit/SubsonicAuth.swift|append|extension SubsonicAuth { static func planted(_ pw: String) -> URLQueryItem { URLQueryItem(name: \"p\", value: pw) } }"
+  "Packages/MagpieKit/Sources/NavidromeKit/LibraryFlavour.swift|append|extension LibraryFlavour { static func planted(_ k: String) -> URLQueryItem { URLQueryItem(name: \"apiKey\", value: k) } }"
+  "Packages/MagpieKit/Sources/NavidromeKit/LibraryArtOrigin.swift|sed|s/^        return SameOriginRedirects.allows(from: base, to: target)$/        return true/"
+  "Packages/MagpieKit/Sources/NavidromeKit/AurralLibraryMethod.swift|sed|s/^        case .deletePlaylist: return onlyStaticPlaylist(query, named: \"id\")$/        case .deletePlaylist: return true/"
+  "Packages/MagpieKit/Sources/NavidromeKit/NavidromeClient.swift|sed|/public func startScan(targets: \[String\]) async throws {/{n;d;}"
+)
+for entry in "${d29_inplace[@]}"; do
+  rel="${entry%%|*}" rest="${entry#*|}"
+  mode="${rest%%|*}" text="${rest#*|}"
+  file="$work/$rel"
+  cp "$file" "$file.orig"
+  if [ "$mode" = append ]; then printf '%b\n' "$text" >> "$file"; else sed -i '' "$text" "$file"; fi
+  if cmp -s "$file.orig" "$file"; then echo "selftest: the plant didn't apply: $entry" >&2; failed=1
+  elif out=$("$work/scripts/check-writes.sh" 2>&1); then
+    echo "selftest: NOT caught: $entry" >&2; failed=1
+  elif ! grep -qE 'G1:' <<< "$out"; then
+    echo "selftest: failed without a G1 reason: $entry" >&2; failed=1
+  fi
+  cp "$file.orig" "$file"; rm -f "$file.orig"
+done
+planted+=("${d29_inplace[@]}")
+
 [ "$failed" = 0 ] || exit 1
 echo "check-writes selftest: all ${#planted[@]} planted violations and ${#weakened[@]} allow-list weakenings caught; the clean tree passes"

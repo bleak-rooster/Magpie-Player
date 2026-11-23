@@ -23,10 +23,21 @@ public actor NavidromeClient {
     private static let scanDebounce: TimeInterval = 10
     private static let log = Log.logger("navidrome")
 
+    /// Round 29 D (owner, 2026-11-23): Navidrome, or Aurral 3's `/rest` (D369). Fixed for the client's life.
+    public nonisolated let flavour: LibraryFlavour
+
+    /// Round 29 D (D369, D370): with `.aurral`, `credentials` is not used: the flavour's Aurral username and password
+    /// are the ones the Subsonic token is derived from.
     public init(endpoint: ServerEndpoint, credentials: NavidromeCredentials, transport: HTTPTransport,
-                clientName: String = "Magpie", now: @escaping @Sendable () -> Date = { Date() }) {
+                clientName: String = "Magpie", flavour: LibraryFlavour = .navidrome,
+                now: @escaping @Sendable () -> Date = { Date() }) {
+        self.flavour = flavour
         self.endpoint = endpoint
-        self.credentials = credentials
+        if case .aurral(let username, let password) = flavour {
+            self.credentials = NavidromeCredentials(username: username, password: password)
+        } else {
+            self.credentials = credentials
+        }
         self.transport = transport
         self.clientName = clientName
         self.now = now
@@ -41,7 +52,11 @@ public actor NavidromeClient {
 
     /// Round 28 O1 fix round 1 (security L2): the login URL on the first address, the one a reconnect's client (made
     /// with the address that answered first) signs in at; the app's offline gate lets exactly that one out.
-    public nonisolated var firstLoginURL: URL? { endpoint.bases.first.flatMap { endpoint.url($0, path: "auth/login") } }
+    /// Round 29 D fix round 1 (M2): nil in Aurral, which has no `auth/login` (its connect is `rest/` GETs only).
+    public nonisolated var firstLoginURL: URL? {
+        guard !flavour.isAurral else { return nil }
+        return endpoint.bases.first.flatMap { endpoint.url($0, path: "auth/login") }
+    }
 
     /// Picks the first base answering `/rest/ping` with a Subsonic answer, then logs in. Concurrent callers share one login.
     public func connect() async throws -> LoginResult {
@@ -70,6 +85,7 @@ public actor NavidromeClient {
     }
 
     private func performLogin(reprobe: Bool) async throws -> Session {
+        if flavour.isAurral { return try await performAurralConnect() }   // Round 29 D (D369): no auth/login
         var base = session.withLock { $0.base }
         if reprobe || base == nil {
             let transport = self.transport
@@ -119,6 +135,18 @@ public actor NavidromeClient {
         }
     }
 
+    /// Round 29 D (D369, D370): Aurral's connect (`aurralConnect`, LibraryFlavour.swift), kept as the session.
+    private func performAurralConnect() async throws -> Session {
+        let (base, login) = try await Self.aurralConnect(endpoint: endpoint, transport: transport, credentials: credentials,
+                                                         clientName: clientName, now: now)
+        return session.withLock { s in
+            s.base = base
+            s.login = login
+            s.generation += 1
+            return s
+        }
+    }
+
     // MARK: - Request plumbing
 
     /// Sends with the current session; on an auth failure re-logs in (single-flight) and retries once.
@@ -146,27 +174,36 @@ public actor NavidromeClient {
 
     private nonisolated func subsonicURL(_ method: String, _ s: Session, _ extra: [URLQueryItem]) -> URL? {
         Self.subsonicURL(endpoint: endpoint, session: s, method: method, extra: extra,
-                         password: credentials.password, clientName: clientName)
+                         password: credentials.password, clientName: clientName, flavour: flavour)
     }
 
     private static func subsonicURL(endpoint: ServerEndpoint, session s: Session, method: String,
-                                    extra: [URLQueryItem], password: String, clientName: String) -> URL? {
+                                    extra: [URLQueryItem], password: String, clientName: String,
+                                    flavour: LibraryFlavour) -> URL? {
         let base = s.base ?? endpoint.bases[0]
         let auth = s.login.map { SubsonicAuth.queryItems(login: $0, password: password, clientName: clientName) } ?? []
+        // Round 29 D (D374): in Aurral, a method or item off the allow-list never becomes a URL.
+        if flavour.isAurral, !AurralLibraryMethod.allows(method: method, query: auth + extra) { return nil }
         return endpoint.url(base, path: "rest/\(method)", query: auth + extra)
     }
 
-    private func subsonic(_ method: String, _ extra: [URLQueryItem] = []) async throws -> SubsonicBody {
+    /// Internal (not private) since round 29 D so the allow-list's refusals are tested on the client itself.
+    func subsonic(_ method: String, _ extra: [URLQueryItem] = []) async throws -> SubsonicBody {
+        // Round 29 D (D374): refused before a session or a URL; Aurral's refusals of the session never re-sign in (D370).
+        if flavour.isAurral, !AurralLibraryMethod.allows(method: method, query: extra) { throw NavidromeError.notOnThisServer }
+        let aurral = flavour.isAurral
         let (data, response) = try await authorized({ s in
             guard let url = self.subsonicURL(method, s, extra) else { throw URLError(.badURL) }
             return URLRequest(url: url)
-        }, isExpired: Self.subsonicAuthFailure)
+        }, isExpired: aurral ? { _, _ in false } : Self.subsonicAuthFailure)
+        if aurral, response.statusCode == 429 { throw NavidromeError.busy(retryAfter: Self.retryAfter(response, now: now())) }
         guard (200..<300).contains(response.statusCode) else {
             throw Self.failure(status: response.statusCode, data, refusals: [401])
         }
         let body = try Self.decode(SubsonicEnvelope.self, data).response
         if body.status != "ok" {
             let error = body.error
+            if aurral { throw Self.aurralFailure(code: error?.code, message: error?.message) }
             if error?.code == 40 || error?.code == 44 { throw NavidromeError.badCredentials }
             throw NavidromeError.api(code: error?.code ?? 0, message: error?.message ?? "")
         }
@@ -175,7 +212,7 @@ public actor NavidromeClient {
 
     /// A body that isn't JSON at all (a proxy's HTML sign-in page, a captive portal, nothing) is
     /// `unexpectedResponse`; JSON in a shape Magpie can't read is `unexpectedData`.
-    private static func decode<T: Decodable>(_ type: T.Type, _ data: Data) throws -> T {
+    static func decode<T: Decodable>(_ type: T.Type, _ data: Data) throws -> T {
         do { return try JSONDecoder().decode(T.self, from: data) } catch is DecodingError {
             let first = data.first { !$0.isASCIIWhitespace }
             throw first == UInt8(ascii: "{") || first == UInt8(ascii: "[")
@@ -234,10 +271,23 @@ public actor NavidromeClient {
     public nonisolated var libraryScope: [Int]? { scope.withLock { $0 } }
 
     /// `musicFolderId=<id>` for each scoped library, for a Subsonic list call; nothing when unscoped.
-    private var folderItem: [URLQueryItem] { (libraryScope ?? []).map { int("musicFolderId", $0) } }
+    /// Round 29 D (D369): nothing in Aurral (one library: a scope is never sent).
+    private var folderItem: [URLQueryItem] { flavour.isAurral ? [] : (libraryScope ?? []).map { int("musicFolderId", $0) } }
 
     /// `library_id=<id>` for each scoped library, for a native list call; nothing when unscoped.
     private var libraryItem: [URLQueryItem] { (libraryScope ?? []).map { int("library_id", $0) } }
+
+    /// Round 29 D (D369): Aurral's `/rest` has no native API. Every native method asks this first, so in Aurral it
+    /// throws before a session or a request is made.
+    private nonisolated func refuseNative() throws {
+        if flavour.isAurral { throw NavidromeError.notOnThisServer }
+    }
+
+    /// Round 29 D (D369): rows whose id is over 1,024 bytes dropped in Aurral (`LibraryIds`); Navidrome's as read.
+    private nonisolated func kept(_ songs: [Song]) -> [Song] { flavour.isAurral ? LibraryIds.songs(songs) : songs }
+    private nonisolated func kept(_ albums: [Album]) -> [Album] { flavour.isAurral ? LibraryIds.albums(albums) : albums }
+    private nonisolated func kept(_ artists: [Artist]) -> [Artist] { flavour.isAurral ? LibraryIds.artists(artists) : artists }
+    private nonisolated func kept(_ lists: [Playlist]) -> [Playlist] { flavour.isAurral ? LibraryIds.playlists(lists) : lists }
 
     /// The music folders (libraries) any account may read, unlike `libraries()`.
     public func musicFolders() async throws -> [MusicFolder] {
@@ -259,7 +309,7 @@ public actor NavidromeClient {
     /// `getAlbumList2` with `filter` (the list type and its arguments) and a clamped page.
     private func albumList2(_ filter: [URLQueryItem], size: Int, offset: Int) async throws -> [Album] {
         let body = try await subsonic("getAlbumList2", filter + page("size", size, offset) + folderItem)
-        return (body.albumList2?.album ?? []).map { Mapping.album($0) }
+        return kept((body.albumList2?.album ?? []).map { Mapping.album($0) })
     }
 
     /// A page's size and offset, never fewer than one item or before the start.
@@ -271,7 +321,7 @@ public actor NavidromeClient {
     public func songs(genre: String, count: Int, offset: Int) async throws -> [Song] {
         let body = try await subsonic("getSongsByGenre", [URLQueryItem(name: "genre", value: genre)] + page("count", count, offset)
                                       + folderItem)
-        return (body.songsByGenre?.song ?? []).map(Mapping.song)
+        return kept((body.songsByGenre?.song ?? []).map(Mapping.song))
     }
 
     /// Every genre the server lists. A row with no name is dropped; missing counts read as 0 and the genre is marked
@@ -288,10 +338,10 @@ public actor NavidromeClient {
     /// starred in the scoped library is kept.
     public func starred() async throws -> Starred {
         let body = try await subsonic("getStarred2", folderItem)
-        var starred = Starred(songs: (body.starred2?.song ?? []).map(Mapping.song),
-                              albums: (body.starred2?.album ?? []).map { Mapping.album($0) },
-                              artists: (body.starred2?.artist ?? []).map(Mapping.artist))
-        guard libraryScope != nil else { return starred }
+        var starred = Starred(songs: kept((body.starred2?.song ?? []).map(Mapping.song)),
+                              albums: kept((body.starred2?.album ?? []).map { Mapping.album($0) }),
+                              artists: kept((body.starred2?.artist ?? []).map(Mapping.artist)))
+        guard libraryScope != nil, !flavour.isAurral else { return starred }   // Round 29 D: Aurral is unscoped
         let songs = try await starredIds("api/song")
         let albums = try await starredIds("api/album")
         let artists = try await starredIds("api/artist")
@@ -305,6 +355,7 @@ public actor NavidromeClient {
 
     /// The ids the native API lists as starred in the scoped library (at most 5,000).
     private func starredIds(_ path: String) async throws -> Set<String> {
+        try refuseNative()
         let query = [URLQueryItem(name: "starred", value: "true"), int("_start", 0), int("_end", 5000)] + libraryItem
         let (data, _) = try await native(path, query)
         return Set(try Self.decode([IdRow].self, data).map(\.id))
@@ -313,14 +364,18 @@ public actor NavidromeClient {
     public func album(id: String) async throws -> Album {
         let body = try await subsonic("getAlbum", [URLQueryItem(name: "id", value: id)])
         guard let album = body.album else { throw NavidromeError.api(code: 70, message: "album missing from response") }
-        return Mapping.album(album, withSongs: true)
+        let mapped = Mapping.album(album, withSongs: true)
+        guard flavour.isAurral else { return mapped }
+        guard let fits = LibraryIds.album(mapped) else { throw NavidromeError.unexpectedData }   // Round 29 D (D369)
+        return fits
     }
 
     /// One song by id (a request that just became Ready, D6).
     public func song(id: String) async throws -> Song {
         let body = try await subsonic("getSong", [URLQueryItem(name: "id", value: id)])
         guard let song = body.song else { throw NavidromeError.api(code: 70, message: "song missing from response") }
-        return Mapping.song(song)
+        guard let fits = kept([Mapping.song(song)]).first else { throw NavidromeError.unexpectedData }   // Round 29 D (D369)
+        return fits
     }
 
     /// One song with what Now Playing's Song info shows (round 11 R9). No path.
@@ -332,24 +387,26 @@ public actor NavidromeClient {
 
     public func artists() async throws -> [Artist] {
         let body = try await subsonic("getArtists", folderItem)
-        return (body.artists?.index ?? []).flatMap { $0.artist ?? [] }.map(Mapping.artist)
+        return kept((body.artists?.index ?? []).flatMap { $0.artist ?? [] }.map(Mapping.artist))
     }
 
     public func artist(id: String) async throws -> (Artist, [Album]) {
         let body = try await subsonic("getArtist", [URLQueryItem(name: "id", value: id)])
         guard let artist = body.artist else { throw NavidromeError.api(code: 70, message: "artist missing from response") }
-        return (Mapping.artist(artist), (artist.album ?? []).map { Mapping.album($0) })
+        guard let fits = kept([Mapping.artist(artist)]).first else { throw NavidromeError.unexpectedData }   // Round 29 D (D369)
+        return (fits, kept((artist.album ?? []).map { Mapping.album($0) }))
     }
 
     public func playlists() async throws -> [Playlist] {
         let body = try await subsonic("getPlaylists")
-        return (body.playlists?.playlist ?? []).map(Mapping.playlist)
+        return kept((body.playlists?.playlist ?? []).map(Mapping.playlist))
     }
 
     public func playlist(id: String) async throws -> (Playlist, [Song]) {
         let body = try await subsonic("getPlaylist", [URLQueryItem(name: "id", value: id)])
         guard let playlist = body.playlist else { throw NavidromeError.api(code: 70, message: "playlist missing from response") }
-        return (Mapping.playlist(playlist), (playlist.entry ?? []).map(Mapping.song))
+        guard let fits = kept([Mapping.playlist(playlist)]).first else { throw NavidromeError.unexpectedData }   // Round 29 D (D369)
+        return (fits, kept((playlist.entry ?? []).map(Mapping.song)))
     }
 
     /// `search3`, in the scoped library (Y3's folder). Offsets page one section (round 12, Y1); a zero offset is left out.
@@ -363,15 +420,15 @@ public actor NavidromeClient {
         }
         let body = try await subsonic("search3", items + folderItem)
         let r = body.searchResult3
-        return LibrarySearchResult(songs: (r?.song ?? []).map(Mapping.song),
-                                   albums: (r?.album ?? []).map { Mapping.album($0) },
-                                   artists: (r?.artist ?? []).map(Mapping.artist))
+        return LibrarySearchResult(songs: kept((r?.song ?? []).map(Mapping.song)),
+                                   albums: kept((r?.album ?? []).map { Mapping.album($0) }),
+                                   artists: kept((r?.artist ?? []).map(Mapping.artist)))
     }
 
     /// `size` random songs (at most 500, the server's cap) from the scoped library.
     public func randomSongs(size: Int) async throws -> [Song] {
         let body = try await subsonic("getRandomSongs", [int("size", min(500, max(1, size)))] + folderItem)
-        return (body.randomSongs?.song ?? []).map(Mapping.song)
+        return kept((body.randomSongs?.song ?? []).map(Mapping.song))
     }
 
     public func extensions() async throws -> Set<String> {
@@ -391,7 +448,7 @@ public actor NavidromeClient {
     /// May be empty: needs the server's Last.fm agent.
     public func topSongs(artistName: String) async throws -> [Song] {
         let body = try await subsonic("getTopSongs", [URLQueryItem(name: "artist", value: artistName)])
-        return (body.topSongs?.song ?? []).map(Mapping.song)
+        return kept((body.topSongs?.song ?? []).map(Mapping.song))
     }
 
     /// Round 27 P (owner, 2026-11-14): songs like `id` (a song, album or artist) for Automix, `getSimilarSongs2`
@@ -401,7 +458,7 @@ public actor NavidromeClient {
         let n = min(max(count, 1), 500)
         let body = try await subsonic("getSimilarSongs2", [URLQueryItem(name: "id", value: id),
                                                            URLQueryItem(name: "count", value: String(n))])
-        return (body.similarSongs2?.song ?? []).map(Mapping.song)
+        return kept((body.similarSongs2?.song ?? []).map(Mapping.song))
     }
 
     // MARK: - URLs (usable from any context; auth comes from the latest session)
@@ -420,14 +477,14 @@ public actor NavidromeClient {
         // the same way (`TranscodeIT.mp3OfAVBRFileEndsAtItsLength`), a song ending early. Only the original keeps it.
         if format == nil || format == "raw" { extra.append(URLQueryItem(name: "estimateContentLength", value: "true")) }
         return Self.subsonicURL(endpoint: endpoint, session: session.withLock { $0 }, method: "stream",
-                                extra: extra, password: credentials.password, clientName: clientName)
+                                extra: extra, password: credentials.password, clientName: clientName, flavour: flavour)
     }
 
     /// Nil when no URL can be built on the active address (QC); the art is skipped.
     public nonisolated func coverArtURL(id: String, size: Int) -> URL? {
         Self.subsonicURL(endpoint: endpoint, session: session.withLock { $0 }, method: "getCoverArt",
                          extra: [URLQueryItem(name: "id", value: id), URLQueryItem(name: "size", value: String(size))],
-                         password: credentials.password, clientName: clientName)
+                         password: credentials.password, clientName: clientName, flavour: flavour)
     }
 
     // MARK: - Writes
@@ -478,7 +535,7 @@ public actor NavidromeClient {
     public func createPlaylist(name: String, songIds: [String]) async throws -> Playlist? {
         let body = try await subsonic("createPlaylist", [URLQueryItem(name: "name", value: name)]
                                       + songIds.map { URLQueryItem(name: "songId", value: $0) })
-        return body.playlist.map(Mapping.playlist)
+        return body.playlist.map(Mapping.playlist).flatMap { kept([$0]).first }
     }
 
     /// Renames (`name` non-nil), appends `adding` (repeats allowed) and removes the songs at `removingIndexes`
@@ -498,12 +555,14 @@ public actor NavidromeClient {
     /// Quick scan (`fullScan=false`). `target` is `<libraryId>:<path relative to that library>`.
     /// At most one scan per target per 10 s; a debounced call returns without contacting the server.
     public func startScan(target: String?) async throws {
+        try refuseNative()
         try await startScan(targets: target.map { [$0] } ?? [])
     }
 
     /// One quick scan of several targets (A12; Keep scans the folder a find left and the one it moved to).
     /// Empty: the whole library. Debounced per set of targets like `startScan(target:)`.
     public func startScan(targets: [String]) async throws {
+        try refuseNative()
         let key = targets.joined(separator: "\u{1F}")
         let t = now()
         if let last = lastScan[key], t.timeIntervalSince(last) < Self.scanDebounce { return }
@@ -542,6 +601,7 @@ public actor NavidromeClient {
     /// Songs flagged `missing` are skipped.
     public func songsPage(start: Int, end: Int, sort: String = "id",
                           libraries: LibraryFilter = .scoped) async throws -> (songs: [Song], total: Int) {
+        try refuseNative()
         let query = [int("_start", start), int("_end", end),
                      URLQueryItem(name: "_sort", value: sort), URLQueryItem(name: "_order", value: "ASC")]
             + items(libraries)
@@ -557,6 +617,7 @@ public actor NavidromeClient {
     /// The title at `offset` of the whole library in title order (nil past the end), and the song count: the A–Z
     /// index's seek (P2). Missing files count: they hold their place in the server's order.
     public func songTitle(at offset: Int) async throws -> SongTitleRow {
+        try refuseNative()
         let query = [int("_start", offset), int("_end", offset + 1),
                      URLQueryItem(name: "_sort", value: "title"), URLQueryItem(name: "_order", value: "ASC")] + libraryItem
         let (data, response) = try await native("api/song", query)
@@ -579,6 +640,7 @@ public actor NavidromeClient {
     /// another library are dropped too, in case a server ignores the filter; at most `maxPages` pages (100,000
     /// songs by default), and `complete` says whether that was all (security FM2: never a silent cap).
     public func songs(inLibrary libraryId: Int, pageSize: Int = 500, maxPages: Int = 200) async throws -> LibrarySongs {
+        try refuseNative()
         var songs: [Song] = [], seen = Set<String>(), start = 0
         for _ in 0..<maxPages {
             let query = [int("library_id", libraryId), int("_start", start), int("_end", start + pageSize),
@@ -599,13 +661,15 @@ public actor NavidromeClient {
     /// Songs with this MusicBrainz recording id (`/api/song?mbz_recording_id=`, verified on 0.64.2), outside
     /// `excludingLibrary`. Exact id matches only; missing rows dropped.
     public func songs(recordingMBID: MBID, excludingLibrary: Int?) async throws -> [Song] {
-        try await recordingRows(recordingMBID).filter { excludingLibrary == nil || $0.libraryId != excludingLibrary }
+        try refuseNative()
+        return try await recordingRows(recordingMBID).filter { excludingLibrary == nil || $0.libraryId != excludingLibrary }
             .map(Mapping.song)
     }
 
     /// Keep (A3): the recording's songs in library `libraryId` under `folder` (relative to that library, compared
     /// component by component), i.e. where a kept find moved, never the owner's own copy on another release.
     public func songs(recordingMBID: MBID, inLibrary libraryId: Int, under folder: String) async throws -> [Song] {
+        try refuseNative()
         // Split and compared on bytes (security FL1): a combining mark after `/` can't hide a component.
         let components = { (p: String) in p.utf8.split(separator: UInt8(ascii: "/")).map(Array.init) }
         let prefix = components(folder)
@@ -623,6 +687,7 @@ public actor NavidromeClient {
     /// no MusicBrainz tags, by Lidarr's file path or by title + artist + duration; never outside the artist's folder.
     public func songs(titled title: String, inLibrary libraryId: Int, under folder: String) async throws
         -> [(song: Song, path: String)] {
+        try refuseNative()
         let components = { (p: String) in p.utf8.split(separator: UInt8(ascii: "/")).map(Array.init) }
         let prefix = components(folder)
         guard !prefix.isEmpty, !title.isEmpty else { return [] }
@@ -637,6 +702,7 @@ public actor NavidromeClient {
     }
 
     private func recordingRows(_ recording: MBID) async throws -> [NativeSong] {
+        try refuseNative()
         let query = [URLQueryItem(name: "mbz_recording_id", value: recording.rawValue), int("_start", 0), int("_end", 50),
                      URLQueryItem(name: "_sort", value: "id"), URLQueryItem(name: "_order", value: "ASC")]
         let (data, _) = try await native("api/song", query)
@@ -648,6 +714,7 @@ public actor NavidromeClient {
     /// name, via `/api/artist` without a role filter, a page at a time up to `maxPages`. Rows flagged `missing` (no
     /// files left) are skipped. On the dev Navidrome 0.64.2, `role=albumartist` gives what `getArtists` gives.
     public func allArtists(pageSize: Int = 500, maxPages: Int = 200) async throws -> [Artist] {
+        try refuseNative()
         var artists: [Artist] = [], seen = Set<String>(), start = 0
         for _ in 0..<maxPages {
             let query = [int("_start", start), int("_end", start + pageSize),
@@ -669,6 +736,7 @@ public actor NavidromeClient {
     /// libraries; `end` is exclusive. Albums flagged `missing` are left out. Verified on the dev Navidrome 0.64.2:
     /// repeated `genre_id` is "any of", the six sort keys, and `random` with a `seed` is the same order every page.
     public func albumsPage(_ query: GenreAlbumQuery, genreIds: [String], start: Int, end: Int) async throws -> GenreAlbumPage {
+        try refuseNative()
         let (sort, order): (String, String?) = switch query.sort {
         case .name: ("name", "ASC")
         case .artist: ("artist", "ASC")
@@ -698,6 +766,7 @@ public actor NavidromeClient {
 
     /// Round 15 C4: every genre's native id by name (`/api/genre`, at most 5,000), for `albumsPage`.
     public func genreIds() async throws -> [String: String] {
+        try refuseNative()
         let query = [int("_start", 0), int("_end", 5000), URLQueryItem(name: "_sort", value: "name"),
                      URLQueryItem(name: "_order", value: "ASC")]
         let (data, _) = try await native("api/genre", query)
@@ -711,6 +780,7 @@ public actor NavidromeClient {
     /// The library folders and their paths as Navidrome sees them (`/api/library`; B6, G2). Some versions
     /// answer 403 to non-admin accounts (`NavidromeError.http(status: 403)`).
     public func libraries() async throws -> [NavidromeLibrary] {
+        try refuseNative()
         let (data, _) = try await native("api/library", [])
         return try Self.decode([NativeLibrary].self, data).map { NavidromeLibrary(id: $0.id, name: $0.name ?? "", path: $0.path) }
     }
@@ -718,6 +788,7 @@ public actor NavidromeClient {
     /// A GET on the native API with the session's JWT; keeps a refreshed token. Throws for a non-2xx answer.
     /// Round 29 B (D360): internal, for `nativePlaylists()` in its own file (a marked overlap with round 29 D).
     func native(_ path: String, _ query: [URLQueryItem]) async throws -> (Data, HTTPURLResponse) {
+        try refuseNative()
         let (data, response) = try await authorized({ s in
             guard let url = self.endpoint.url(s.base ?? self.endpoint.bases[0], path: path, query: query) else {
                 throw URLError(.badURL)

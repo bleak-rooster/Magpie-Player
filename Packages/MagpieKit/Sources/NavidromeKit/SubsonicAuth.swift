@@ -35,6 +35,13 @@ public enum NavidromeError: Error, Equatable, Sendable {
     case unexpectedResponse
     /// The server answered JSON, but not in a shape Magpie reads (e.g. a field changed in a newer version).
     case unexpectedData
+    /// Round 29 D (owner, 2026-11-23, D369, D374): the library server has no such call (a native Navidrome API on
+    /// Aurral), or Aurral's allow-list refused it (a method off `AurralLibraryMethod`, a flow's id to edit or delete, an
+    /// id over 1,024 bytes). Thrown before anything is sent; callers hide the control or fall back.
+    case notOnThisServer
+    /// Round 29 D (D372): Aurral answered 429 (5,000 requests per 15 minutes per address). An answer, never
+    /// "unreachable" (D325): wait `retryAfter` seconds (1…900). Only `.aurral` throws it; Navidrome's 429 stays `http`.
+    case busy(retryAfter: Int)
 }
 
 /// Subsonic token auth: `u, t, s, v, c, f`. The password is never sent.
@@ -51,6 +58,8 @@ enum SubsonicAuth {
     }
 
     /// Uses the server-issued token/salt from login; falls back to `md5(password + salt)` when absent.
+    /// Round 29 D (D370): an Aurral session carries no token, so every Aurral URL gets a fresh 12-character salt and
+    /// its own token; never `p`, never `apiKey`.
     static func queryItems(login: LoginResult, password: String, clientName: String) -> [URLQueryItem] {
         var token = login.subsonicToken
         var salt = login.subsonicSalt
