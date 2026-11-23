@@ -70,11 +70,19 @@ struct MadeForYouView: View {
         case .notYet(let recording):
             // R17: one already asked for opens its request, or is the library song once Ready.
             NotYetSongLink(recording: recording, play: { model.play([$0], startAt: 0) }) {
+                // Round 29 E4
+                if model.isAurralOnly {   // controller ruling (option A, D391): never Try in Aurral only
+                    AurralNotYetSongRow(song: Song(id: "notyet-\(index)", title: recording.title, artist: recording.artist,
+                                                   album: recording.releaseTitle ?? "", duration: recording.duration ?? 0),
+                                        recording: recording)
+                } else {
+                // Round 29 E4 end
                 SongRow(song: Song(id: "notyet-\(index)", title: recording.title, artist: recording.artist,
                                    album: recording.releaseTitle ?? "", duration: recording.duration ?? 0),
                         state: RequestCopy.rowState(for: recording, in: model.requests),
                         tryTitle: RequestCopy.tryTitle(model.tryAvailability),
                         onTry: { trying = TryTarget(recording: recording) })
+                }   // Round 29 E4
             }
                 .accessibilityIdentifier("made-for-you-notyet-\(index)")
         }

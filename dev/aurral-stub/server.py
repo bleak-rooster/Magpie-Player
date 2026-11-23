@@ -340,6 +340,61 @@ def app_version(scenario):
     return "2.10.0" if scenario == "aurral210" else "3.0.1" if V3 else "2.13.0"
 
 
+# Round 29 E4 fix round 1 (task I4, D393, D394): with AURRAL_STUB_VERSION=3, the least of Aurral 3 that Aurral only
+# needs for the Get this album UI test: an empty library on `/rest` (OpenSubsonic token auth, u + md5(password + salt))
+# and the album request, its status and the user's activity. Dev and tests only.
+SUBSONIC_EMPTY = {
+    "getMusicFolders": {"musicFolders": {"musicFolder": [{"id": 1, "name": "Music"}]}},
+    "getOpenSubsonicExtensions": {"openSubsonicExtensions": []},
+    "getArtists": {"artists": {"ignoredArticles": "", "index": []}},
+    "getIndexes": {"indexes": {"ignoredArticles": "", "index": []}},
+    "getAlbumList2": {"albumList2": {"album": []}},
+    "getAlbumList": {"albumList": {"album": []}},
+    "getPlaylists": {"playlists": {"playlist": []}},
+    "getStarred2": {"starred2": {}},
+    "getGenres": {"genres": {"genre": []}},
+    "getRandomSongs": {"randomSongs": {"song": []}},
+    "search3": {"searchResult3": {}},
+    "getScanStatus": {"scanStatus": {"scanning": False, "count": 0}},
+}
+
+
+def subsonic_answer(method_name, query):
+    """`/rest/<method>`: None for a refused login (Subsonic error 40), else the body."""
+    salt, token = query.get("s", ""), query.get("t", "")
+    ok = (query.get("u", "").lower() == USERNAME and salt and
+          token == hashlib.md5((PASSWORD + salt).encode()).hexdigest())
+    head = {"status": "ok", "version": "1.16.1", "type": "aurral", "serverVersion": "3.0.1", "openSubsonic": True}
+    if not ok:
+        return {"subsonic-response": {**head, "status": "failed",
+                                      "error": {"code": 40, "message": "Wrong username or password"}}}
+    name = method_name[:-5] if method_name.endswith(".view") else method_name
+    if name == "getUser":
+        head["user"] = {"username": USERNAME, "adminRole": True, "playlistRole": True, "streamRole": True,
+                        "downloadRole": True, "folder": [1]}
+    else:
+        head.update(SUBSONIC_EMPTY.get(name, {}))
+    return {"subsonic-response": head}
+
+
+def requests_answer(method, parts, body):
+    """Get this album (always a new album here), its status, and the activity: what the UI test reads."""
+    if method == "POST" and parts == ["api", "library", "albums", "request"]:
+        if not all(isinstance(body.get(k), str) and body.get(k) for k in ("albumMbid", "albumName", "artistMbid", "artistName")):
+            return 400, {"error": "albumMbid, albumName, artistMbid, and artistName are required"}
+        status = {"status": "queued", "counts": {"total": 2, "available": 0, "pending": 2}, "recovery": None}
+        return 201, {"success": True, "createdArtist": False, "createdAlbum": True, "queued": True, "status": "queued",
+                     "album": {"id": 7, "albumName": body["albumName"]}, "jobIds": ["job-a1", "job-a2"],
+                     "albumStatus": status}
+    if method == "GET" and len(parts) == 5 and parts[1:3] == ["library", "albums"] and parts[4] == "status":
+        if parts[3] != "7":
+            return 404, {"error": "Album was not found in the library"}
+        return 200, {"status": "downloading", "counts": {"total": 2, "available": 1, "downloading": 1}, "recovery": None}
+    if method == "GET" and parts == ["api", "requests"]:
+        return 200, []
+    return None
+
+
 def bootstrap_body(scenario, user):
     body = {"status": "ok", "authRequired": True, "onboardingRequired": False, "timestamp": "2026-11-04T00:00:00.000Z",
             "appVersion": app_version(scenario)}
@@ -595,6 +650,8 @@ class Handler(BaseHTTPRequestHandler):
             with LOCK:
                 STATE["sessions"][token] = scenario
             return self.reply(200, {"token": token, "expiresAt": int((time.time() + 30 * 86400) * 1000), "user": user})
+        if V3 and method == "GET" and len(parts) == 2 and parts[0] == "rest":   # round 29 E4 fix round 1 (I4)
+            return self.reply(200, subsonic_answer(parts[1], query))
         auth = self.headers.get("Authorization", "")
         token = auth[7:] if auth.startswith("Bearer ") else None
         with LOCK:
@@ -642,6 +699,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, {"url": f"/api/image-proxy/{key}.png"})
         if method == "GET" and path == "/api/auth/me":
             return self.reply(200, {"user": user, "expiresAt": None})
+        if V3:   # round 29 E4 fix round 1 (I4)
+            answer = requests_answer(method, parts, body)
+            if answer is not None:
+                return self.reply(*answer)
         flow_reads = (method == "GET" and path in ("/api/playlists/status", "/api/playlists/jobs"))
         if flow_reads and scenario != "aurral210" and not may_access_flows(scenario):
             return self.reply(403, {"error": "Forbidden", "message": "Missing permission: accessFlow"})

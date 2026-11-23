@@ -119,7 +119,7 @@ struct LibraryView: View {
     /// "2 on their way" while requests are in progress (and releases Bring in more is bringing in: they share the
     /// limit of five, FL4).
     private var requestsDetail: String? {
-        let n = model.onTheirWay
+        let n = model.isAurralOnly ? model.aurralOnTheirWay : model.onTheirWay   // Round 29 E4 (D394)
         return n == 0 ? nil : "\(n) on \(n == 1 ? "its" : "their") way"
     }
 

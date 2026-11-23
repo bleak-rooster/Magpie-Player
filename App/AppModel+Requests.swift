@@ -17,11 +17,14 @@ enum TryAvailability: Equatable {
     case noRoot
     /// Task 14: the server can't be reached, or Offline mode is On.
     case offline
+    /// Round 29 E4 controller ruling (option A, D391): the library plays from Aurral only; nothing goes to Lidarr.
+    case aurralOnly
 
     var message: String? {
         switch self {
         case .available: nil
         case .offline: AppModel.offlineCopy
+        case .aurralOnly: "Use Get this song instead."   // fix round 1 (I2)
         case .noLidarr: "Bringing songs home isn't set up yet. Set it up in Settings."
         case .addressNotAllowed:
             "Bringing songs home is waiting for your OK on an unencrypted address. Choose \u{201C}Allow This Address\u{201D} in Settings."
@@ -335,6 +338,7 @@ extension AppModel {
 
     var tryAvailability: TryAvailability {
         guard !isOffline else { return .offline }
+        guard !isAurralOnly else { return .aurralOnly }   // Round 29 E4 controller ruling (option A, D391)
         guard lidarr != nil else { return .noLidarr }
         guard !lidarrAwaitingConsent else { return .addressNotAllowed }   // no client yet: Try would fail with notSetUp
         guard changesAllowed else { return .changesOff }
@@ -346,6 +350,7 @@ extension AppModel {
     /// Final fix 2 B-M2: Home's "Finish setting up" card, while something is left: Try doesn't work yet, or Finds
     /// is on but half set up (or needs set-up run again). Finds off is a choice, not a step left.
     var showsFinishSettingUp: Bool {
+        guard !isAurralOnly else { return false }   // Round 29 E4 (D391): Lidarr's set-up steps aside in Aurral only
         guard case .available = tryAvailability else { return true }
         return findsStatus == .notFinished || findsStatus == .needsSetUpAgain
     }

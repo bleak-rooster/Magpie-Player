@@ -53,7 +53,13 @@ import Testing
         ("POST", "api/playlists/jobs/job-1/approve", .jobApprove),
         ("POST", "api/playlists/jobs/job-1/deny", .jobDeny),
         // Round 29 A (D354): Aurral 3's spellings of nine of them (each sent only on contract 2).
-    ] + Aurral3RouteTests.v2Routes
+    ] + Aurral3RouteTests.v2Routes + [
+        // Round 29 E4 (D393): getting music through Aurral 3 (contract 2 only).
+        ("POST", "api/library/albums/request", .aurralAlbumRequest), ("POST", "api/library/downloads/track", .aurralTrackRequest),
+        ("GET", "api/library/albums/7/status", .aurralAlbumStatus), ("GET", "api/requests", .aurralRequests),
+        ("POST", "api/playlists/jobs/job-1/cancel", .aurralJobCancel), ("POST", "api/playlists/jobs/job-1/retry", .aurralJobRetry),
+        ("POST", "api/library/albums/7/cancel", .aurralAlbumCancel),
+    ]
 
     @Test func theExactAllowedCalls() {
         for (method, path, route) in Self.allowed {
@@ -80,7 +86,10 @@ import Testing
                                 .jobApprove, .jobDeny,
                                 // Round 29 A (D354): the same writes spelled for Aurral 3 (24 in all).
                                 .staticPlaylistCreate, .staticPlaylistAppend, .staticPlaylistRemoveSongs,
-                                .staticPlaylistDelete, .staticTrackResearch, .browseAdd])
+                                .staticPlaylistDelete, .staticTrackResearch, .browseAdd,
+                                // Round 29 E4 (D393): Get this album and song, a song's stop and try again, an album's
+                                // stop (29 in all).
+                                .aurralAlbumRequest, .aurralTrackRequest, .aurralJobCancel, .aurralJobRetry, .aurralAlbumCancel])
     }
 
     @Test func bannedAndTwistedCallsAreRefused() async throws {
@@ -92,13 +101,14 @@ import Testing
             ("POST", "api/discover/feedback/restore"), ("POST", "api/discover/preferences"), ("GET", "api/discover/preferences"),
             ("PUT", "api/discover/spotify-import"), ("GET", "api/discover/status"), ("GET", "api/discover/tags"),
             // Adds and downloads Magpie leaves to Lidarr (D: downloads go through Lidarr).
-            ("POST", "api/library/artists"), ("POST", "api/library/albums"), ("POST", "api/library/albums/request"),
-            ("POST", "api/library/downloads/track"), ("POST", "api/library/downloads/album"), ("GET", "api/library/downloads"),
+            // Round 29 E4 (D393): the album and song requests are allowed on Aurral 3 only (AurralRequestsTests).
+            ("POST", "api/library/artists"), ("POST", "api/library/albums"),
+            ("POST", "api/library/downloads/album"), ("GET", "api/library/downloads"),
             ("PUT", "api/playlists/shared-playlists/pl-1"), ("POST", "api/playlists/shared-playlists/pl-1/sync"),
             ("GET", "api/playlists/flows"), ("POST", "api/playlists/flows/flow-1"), ("PATCH", "api/playlists/flows/flow-1"),
             ("POST", "api/playlists/flows/flow-1/static-playlist"), ("POST", "api/playlists/flows/flow-1/enabled"),
             ("POST", "api/playlists/flows/flow-1/tracks/job-1/research"),   // 2.13: synced playlists use shared-playlists
-            ("GET", "api/playlists/flows/flow-1/lidarr-import-list"), ("POST", "api/playlists/jobs/job-1/retry"),
+            ("GET", "api/playlists/flows/flow-1/lidarr-import-list"),
             ("GET", "api/playlists/jobs/job-1/files"), ("DELETE", "api/playlists/jobs/all"),
             ("GET", "api/settings"), ("GET", "api/users"), ("GET", "api/auth/api-key"), ("POST", "api/auth/reauth"),
             ("GET", "api/search/library"), ("GET", "api/search/link"), ("GET", "api/artists/\(Self.mbid)/similar"),

@@ -324,6 +324,10 @@ import Testing
     typealias Check = @MainActor (AppModel, AurralOnlyFixture, Cell) async throws -> Void
 
     static var checks: [(name: String, check: Check)] {
+        e1Checks + e4Checks   // Round 29 E4 (plan §7.2): getting music (AurralRequestsAppTests.swift)
+    }
+
+    static var e1Checks: [(name: String, check: Check)] {
         [("choice rows", { model, _, cell in
             let choice = try #require(model.libraryChoice, "\(cell)")
             #expect(choice.current == .aurralOnly && choice.aurralOnly == .selectable, "\(cell)")

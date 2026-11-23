@@ -19,7 +19,8 @@ struct OutsideSongMenu: View {
     init(song: OutsideSong) { self.song = song }
     init(song: AurralSong, onItsWay: Bool = false) { self.song = OutsideSong(song); self.onItsWay = onItsWay }
 
-    @MainActor static func isAvailable(_ model: AppModel) -> Bool { model.outsideSongMenuAvailable }
+    /// Round 29 E4 (D394): in Aurral only the menu holds Get this song instead.
+    @MainActor static func isAvailable(_ model: AppModel) -> Bool { model.outsideSongMenuAvailable || model.aurralGettingShown }
 
     /// What the menu holds (round 27 D2 fix round 1: pinned by tests).
     enum Item: Equatable { case status, retry, tryIt, addToLibrary, addArtist, onItsWay, save }
@@ -31,7 +32,9 @@ struct OutsideSongMenu: View {
     }
 
     var body: some View {
-        if model.outsideSongMenuAvailable, onItsWay {
+        if model.isAurralOnly {   // Round 29 E4 (D394)
+            AurralSongMenuItems(song: song)
+        } else if model.outsideSongMenuAvailable, onItsWay {
             Label(ChartFlowRowCopy.onItsWay, systemImage: ChartFlowRowCopy.onItsWaySymbol)
                 .accessibilityIdentifier("song-menu-on-its-way")
             Button { model.askToSave(song) } label: {

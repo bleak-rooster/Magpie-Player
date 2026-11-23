@@ -78,7 +78,7 @@ struct DiscoverArtistsView: View {
     var body: some View {
         NavigationStack(path: $path) {
             List {
-                if model.lidarr == nil {
+                if model.lidarr == nil, !model.isAurralOnly {   // Round 29 E4 (D395): no Add artist in Aurral only
                     Text("Set up adding music in Settings \u{203A} Lidarr to add these artists.")
                         .font(.footnote).foregroundStyle(themed.palette.ink2Color)
                 }

@@ -57,7 +57,8 @@ struct OutsideAlbumView: View {
                     .accessibilityIdentifier("outside-album-request")
                 } else {
                     StatusLine(.notYet)
-                    if model.phase == .loaded, model.canTryAlbum, let target = model.tryTarget {
+                    // Round 29 E4 controller ruling (option A, D391): never Try this album in Aurral only.
+                    if model.phase == .loaded, model.canTryAlbum, !app.isAurralOnly, let target = model.tryTarget {
                         // Y7: the page's one action, in the same bar as Play on an album page.
                         ActionBar(insetsMargins: false) {
                             // Round 15 C3 (owner item 6): a trial (Keep or Reject), or into the library for good.
@@ -76,6 +77,7 @@ struct OutsideAlbumView: View {
                         }
                     }
                 }
+                AurralGetAlbumLine(album: album)   // Round 29 E4 (D394): Aurral only; nothing otherwise
                 if let presentation = model.lidarrLine.presentation, model.phase != .offline {
                     ArtistLidarrLine(line: model.lidarrLine, presentation: presentation,
                                      addTitle: NewMusicCopy.addTitle(album.artist))
@@ -135,6 +137,9 @@ struct OutsideAlbumView: View {
                 .buttonStyle(.plain)
                 .padding(.horizontal, Tokens.Spacing.margin)
             }
+        case .tryIt where app.isAurralOnly:   // Round 29 E4 controller ruling (option A, D391): Get this song, never Try
+            AurralNotYetSongRow(song: Song(id: "outside-\(index)", title: track.title, artist: track.artist, album: album.title,
+                                           duration: track.duration ?? 0), recording: track)
         case .tryIt:
             let song = Song(id: "outside-\(index)", title: track.title, artist: track.artist, album: album.title,
                             duration: track.duration ?? 0)

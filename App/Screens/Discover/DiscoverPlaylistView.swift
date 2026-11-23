@@ -243,7 +243,7 @@ struct DiscoverPlaylistView: View {
                 .contextMenu {
                     SongQueueMenuItems(song: entry.song)
                     SongDownloadMenuItem(song: entry.song, removing: $removing)
-                    if !entry.inYourLibrary, model.lidarr != nil {
+                    if !entry.inYourLibrary, model.lidarrInUse {   // Round 29 E4 (D395): no Add artist in Aurral only
                         Button {
                             adder.add(model.discoverArtist(for: entry.original, flowId: liveFlow(page)?.id), model: model)
                         } label: {

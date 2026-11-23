@@ -26,12 +26,12 @@ final class LogSink: @unchecked Sendable {
             ("GET", "api/settings"), ("GET", "api/settings/playback"), ("GET", "api/auth/api-key"),
             ("POST", "api/auth/api-key"), ("POST", "api/discover/refresh"),
             ("DELETE", "api/library/tracks/12"), ("GET", "api/library/tracks/12"), ("POST", "api/library/artists"),
-            ("POST", "api/library/downloads/track"), ("GET", "api/health/live"),
+            ("GET", "api/health/live"),   // round 29 E4: the song request is Aurral 3 only (AurralRequestsTests)
             ("GET", "api/playlists/worker/settings"),
             ("POST", "api/playlists/flows/flow-1/enabled"), ("POST", "api/playlists/flows/flow-1/tracks/job-1/research"),
             ("GET", "api/playlists/flows/flow-1/lidarr-import-list"), ("POST", "api/playlists/reset"),
             ("POST", "api/playlists/research-missing"), ("DELETE", "api/playlists/shared-playlists/p/tracks/j"),
-            ("GET", "api/requests"), ("GET", "rest/getPlaylists"),
+            ("GET", "rest/getPlaylists"),   // round 29 E4: api/requests is Aurral 3 only (AurralRequestsTests)
             // The allowed ones, with the wrong verb or a twisted path.
             ("POST", "api/health"), ("DELETE", "api/playlists/status"), ("PUT", "api/playlists/jobs"),
             ("GET", "api/playlists/start/flow-1"), ("DELETE", "api/playlists/start/flow-1"),

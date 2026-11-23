@@ -24,8 +24,12 @@ struct RequestsSettingsView: View {
             if model.isOffline {
                 Section { OfflineNotice() }   // just above the Lidarr sections it disables
             }
-            Group { lidarrSections }.disabled(model.isOffline)
-            if model.lidarr != nil {
+            if model.lidarrStepsAside {   // Round 29 E4 (D391): Lidarr's page steps aside in Aurral only
+                StepsAsideNotice(service: .lidarr)
+            } else {
+                Group { lidarrSections }.disabled(model.isOffline)
+            }
+            if model.lidarrInUse {   // Round 29 E4 (D391): was `lidarr != nil`
                 NewMusicDefaultsSection()   // R18 + R20
                 ForEach(Self.pageLinks, id: \.self) { page in
                     Section { pageLink(page) }

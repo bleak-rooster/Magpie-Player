@@ -359,10 +359,16 @@ struct SearchContent: View {
         }) {
             // R15: the release's cover from outside, never cached.
             OutsideArtwork(model.outsideArt, key: .cover(releaseGroup: nil, release: recording.releaseMBID)) { art in
+                // Round 29 E4
+                if app.isAurralOnly {   // controller ruling (option A, D391): never Try in Aurral only
+                    AurralNotYetSongRow(song: song, recording: recording, artwork: art, detail: detail, label: label)
+                } else {
+                // Round 29 E4 end
                 SongRow(song: song, state: RequestCopy.rowState(for: recording, in: app.requests), artwork: art,
                         detail: detail, label: label,   // Round 28 S (D338)
                         tryTitle: RequestCopy.tryTitle(app.tryAvailability),
                         onTry: { trying = TryTarget(recording: recording) })
+                }   // Round 29 E4
             }
             .searchRowProbe("search-notyet-song-\(index)", detail: detail, label: label)
         }

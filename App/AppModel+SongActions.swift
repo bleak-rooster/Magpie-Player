@@ -182,7 +182,7 @@ extension AppModel {
     // MARK: - Availability (owner answer 9)
 
     /// The outside songs' ⋯ menu: only with Lidarr (Finds and Add need it). Navidrome only, or with Aurral alone: hidden.
-    var outsideSongMenuAvailable: Bool { lidarr != nil && session != nil && !hidesFindsAndTries }   // Round 29 E2 (D387)
+    var outsideSongMenuAvailable: Bool { lidarrInUse && session != nil && !hidesFindsAndTries }   // Round 29 E2 (D387), E4 (D391)
 
     /// Decision 4: "Just this song" only when the fast single-song fetch (Tubifarry) was detected.
     var justThisSongAvailable: Bool { lidarrStatus?.tubifarry == true }

@@ -104,14 +104,14 @@ struct ArtistLidarrPresentation: Equatable {
     }
 
     var presentation: ArtistLidarrPresentation? {
-        guard model.lidarr != nil else { return nil }   // without Lidarr nothing is shown
+        guard model.lidarrInUse else { return nil }   // without Lidarr nothing is shown; Round 29 E4 (D395): nor in Aurral only
         return ArtistLidarrPresentation.make(state, offline: model.isOffline, changesAllowed: model.changesAllowed,
                                              canAdd: model.canAddArtists, justAdded: justAdded, permanent: permanent)
     }
 
     /// Reads Lidarr, unless offline (no request then) or there's no Lidarr. A failed read shows no line.
     func refresh() async {
-        guard model.lidarr != nil, !model.isOffline else { return }
+        guard model.lidarrInUse, !model.isOffline else { return }   // Round 29 E4 (D391)
         do {
             let fresh = try await model.artistLidarrState(name: name, mbid: mbid ?? resolvedMBID)
             state = fresh

@@ -282,7 +282,7 @@ extension AppModel {
     func libraryRows(carPlay: Bool) -> [LibraryRow] {
         // Round 15 C3 (D147): library trials show in Finds, so Finds shows with them even without a Finds folder.
         preferences.layout.visibleLibraryRows(offline: isOffline, findsSetUp: findsSetup?.library != nil || !libraryTrials.isEmpty,
-                                              lidarrConnected: lidarr != nil, carPlay: carPlay,
+                                              lidarrConnected: lidarrInUse || isAurralOnly, carPlay: carPlay,   // Round 29 E4 (D394)
                                               discoverSetUp: aurralSetUp,   // Y6
                                               trendingSetUp: aurralFeeds?.can.trending ?? false,   // round 14 A4
                                               recommendedSetUp: aurralFeeds?.can.recommendations ?? false,

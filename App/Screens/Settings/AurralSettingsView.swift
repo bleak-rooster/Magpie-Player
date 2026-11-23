@@ -44,6 +44,11 @@ struct AurralSettingsView: View {
             if model.discover.connection != nil, !signsInAgain {
                 placementSection
             }
+            // Round 29 E4 (D392, D395): Getting new music (Aurral only): where it comes from, or why it can't yet.
+            if model.discover.connection != nil, !signsInAgain {
+                AurralGettingSection()
+            }
+            // Round 29 E4 end
             if let connection = model.discover.connection, !signsInAgain {
                 Group { connectedRest(connection) }
                     .disabled(model.isOffline)

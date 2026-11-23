@@ -789,5 +789,34 @@ for entry in "${e3_inplace[@]}"; do
 done
 planted+=("${e3_inplace[@]}")
 
+# Round 29 E4 (owner, 2026-11-23, Q10; D392, D393): a second album-request send; an extra key in either request's body;
+# a read of Aurral's plugin list; Aurral's artist add; a stop sent without the own-request check (from elsewhere, and
+# with the check taken off); a 54th route.
+e4_inplace=(
+  "Packages/MagpieKit/Sources/AurralKit/AurralClient+Requests.swift|append|extension AurralClient { func plantedAsk(_ b: Data) async throws { _ = try await ok(method: AurralRoute.albumRequestMethod, path: \"api/library/albums/request\", body: b) } }"
+  "Packages/MagpieKit/Sources/AurralKit/AurralRequestModels.swift|sed|s/^                               \"artistName\": artist\])$/                               \"artistName\": artist, \"releaseMbid\": \"\"])/"
+  "Packages/MagpieKit/Sources/AurralKit/AurralRequestModels.swift|append|extension AurralSongAsk { var plantedBody: [String: Any] { var o: [String: Any] = [:]; o[\"releaseMbid\"] = \"x\"; return o } }"
+  "App/AppModel+AurralSources.swift|append|extension AppModel { func plantedPlugins() async throws { _ = try await aurralClient?.ok(method: \"GET\", path: \"api/plugins\") } }"
+  "Packages/MagpieKit/Sources/AurralKit/AurralClient+Requests.swift|append|extension AurralClient { func plantedArtist(_ b: Data) async throws { _ = try await ok(method: AurralRoute.albumRequestMethod, path: \"api/library/artists\", body: b) } }"
+  "App/AppModel+AurralRequests.swift|append|extension AppModel { func plantedStop() async throws { _ = try await aurralClient?.stopSong(jobId: \"job-1\") } }"
+  "App/AppModel+AurralRequests.swift|sed|s/^        guard canStopAurralRequest(item), let client = aurralClient, !aurralGetting.sending.contains(item.id) else { return nil }$/        guard let client = aurralClient else { return nil }/"
+  "Packages/MagpieKit/Sources/AurralKit/AurralClient.swift|sed|s/^        case 1 where rest\[0\] == \"requests\": .aurralRequests$/        case 1 where rest[0] == \"requests\": .aurralRequests\n        case 2 where rest == [\"requests\", \"page\"]: .aurralRequests/"
+)
+for entry in "${e4_inplace[@]}"; do
+  rel="${entry%%|*}" rest="${entry#*|}"
+  mode="${rest%%|*}" text="${rest#*|}"
+  file="$work/$rel"
+  cp "$file" "$file.orig"
+  if [ "$mode" = append ]; then printf '%s\n' "$text" >> "$file"; else sed -i '' "$text" "$file"; fi
+  if cmp -s "$file.orig" "$file"; then echo "selftest: the plant didn't apply: $entry" >&2; failed=1
+  elif out=$("$work/scripts/check-writes.sh" 2>&1); then
+    echo "selftest: NOT caught: $entry" >&2; failed=1
+  elif ! grep -qE 'G1:' <<< "$out"; then
+    echo "selftest: failed without a G1 reason: $entry" >&2; failed=1
+  fi
+  cp "$file.orig" "$file"; rm -f "$file.orig"
+done
+planted+=("${e4_inplace[@]}")
+
 [ "$failed" = 0 ] || exit 1
 echo "check-writes selftest: all ${#planted[@]} planted violations and ${#weakened[@]} allow-list weakenings caught; the clean tree passes"

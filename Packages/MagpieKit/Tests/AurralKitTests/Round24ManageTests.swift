@@ -95,8 +95,14 @@ import Testing
         #expect(stub.requests.isEmpty)
     }
 
+    /// Round 29 E4 (D393) supersedes D207 for `jobs/:id/retry` and `/cancel`: POST only, Aurral 3 only (the own-request
+    /// check is the app's); everything else stays refused.
     @Test func routes_noRetryNoCancel() async throws {
-        let refused = ["api/playlists/jobs/job-1/retry", "api/playlists/jobs/job-1/cancel", "api/playlists/research-missing",
+        for path in ["api/playlists/jobs/job-1/retry", "api/playlists/jobs/job-1/cancel"] {
+            #expect(!AurralRoute.isAllowed(method: "POST", path: path, contract: .v1_213), "POST \(path) on 2.13")
+            for method in ["GET", "PUT", "DELETE"] { #expect(!AurralRoute.isAllowed(method: method, path: path), "\(method) \(path)") }
+        }
+        let refused = ["api/playlists/research-missing",
                        "api/playlists/jobs/job-1/manual-search", "api/playlists/jobs/job-1/manual-search/select",
                        "api/playlists/jobs/job-1/manual-search/sources", "api/playlists/jobs/job-1/files"]
         for path in refused {
@@ -105,8 +111,8 @@ import Testing
             }
         }
         let writes = AurralRoute.allCases.filter { $0.method != "GET" }
-        #expect(writes.count == 24, "round 16's sixteen writes plus approve and deny, and round 29 A's six v3 spellings")
-        #expect(AurralRoute.allCases.count == 46)
+        #expect(writes.count == 29, "round 16's sixteen writes plus approve and deny, round 29 A's six v3 spellings and E4's five")
+        #expect(AurralRoute.allCases.count == 53)
     }
 
     // MARK: - Delete (D208)

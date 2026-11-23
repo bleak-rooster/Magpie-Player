@@ -52,6 +52,11 @@
 #       D208) they are sent only from AurralKit/AurralClient+Manage.swift. Pinned below.
 #   Packages/MagpieKit/Sources/MagpieTestSupport/StubAurral.swift  G1 allowlist: stub aurral held songs
 #       The in-process stub names the verb it answers for approve and deny (POST only); it sends nothing.
+#   Packages/MagpieKit/Sources/AurralKit/AurralClient.swift  G1 allowlist: aurral requests
+#       Round 29 E4 (D393): in Aurral only, Aurral 3's album request (`POST /api/library/albums/request`), song request
+#       (`POST /api/library/downloads/track`), a song's stop and try again (`POST /api/playlists/jobs/:id/cancel`,
+#       `/retry`) and an album's stop (`POST /api/library/albums/:id/cancel`), each once on the owner's tap (stop and try
+#       again only on the user's own requests), sent only from AurralKit/AurralClient+Requests.swift. Pinned below.
 #   Packages/MagpieKit/Tests/RequestsTests/FindsIT.swift  G1 allowlist: devLidarr
 #       Raw requests to the dev Lidarr for IT set-up and clean-up (manual import, removing the test artist), after
 #       TryDevStack verified the host is local and the dev marker matches (G0). Never product code.
@@ -103,6 +108,7 @@ allow=(
   "Packages/MagpieKit/Sources/MagpieTestSupport/StubAurral.swift|G1 allowlist: stub aurral recipe flows"
   "Packages/MagpieKit/Sources/AurralKit/AurralClient.swift|G1 allowlist: aurral held songs"
   "Packages/MagpieKit/Sources/MagpieTestSupport/StubAurral.swift|G1 allowlist: stub aurral held songs"
+  "Packages/MagpieKit/Sources/AurralKit/AurralClient.swift|G1 allowlist: aurral requests"
   "Tests/MagpieUITests/ChartFlowUITests.swift|G1 allowlist: stub reset"
   "Packages/MagpieKit/Tests/MagpieCoreTests/HTTPTransportTests.swift|RedirectStub"
   "Packages/MagpieKit/Tests/MagpieCoreTests/SharedLoginTransportTests.swift|auth/login"
@@ -764,8 +770,97 @@ if [ -z "${G1_SRC:-}" ]; then
               'token: nil, body: body, contract: .none, transport: transport, log: log)'; do
     grep -qF -- "$want" "$aurral" || { echo "G1: $aurral: the Aurral allow-list changed (missing: $want)" >&2; bad=1; }
   done
-  # Round 29 A (D354): 46 routes (round 24's 37 and Aurral 3's nine spellings).
-  [ "$(grep -cE 'case [0-9] where' "$aurral")" = 46 ] || { echo "G1: $aurral: the Aurral allow-list isn't exactly 46 routes" >&2; bad=1; }
+  # Round 29 A (D354): 46 routes (round 24's 37 and Aurral 3's nine spellings). Round 29 E4 (D393): and E4's seven, 53.
+  [ "$(grep -cE 'case [0-9] where' "$aurral")" = 53 ] || { echo "G1: $aurral: the Aurral allow-list isn't exactly 53 routes" >&2; bad=1; }
+  # Round 29 E4 (owner, 2026-11-23, Q10; D392, D393): getting music through Aurral 3, in Aurral only. The seven case
+  # lines and the five write verbs exactly; each write sent once, from exactly its line in AurralClient+Requests.swift,
+  # with exactly its body; the album and song requests asked only from AppModel+AurralRequests.swift; a song's stop and
+  # try again and an album's stop sent only behind the own-request check there. Aurral's plugin list, settings,
+  # read-only folders and artist add stay banned (below).
+  aurral_requests="Packages/MagpieKit/Sources/AurralKit/AurralClient+Requests.swift"
+  aurral_request_models="Packages/MagpieKit/Sources/AurralKit/AurralRequestModels.swift"
+  e4_app="App/AppModel+AurralRequests.swift"
+  for want in 'case 3 where rest == ["library", "albums", "request"]: .aurralAlbumRequest' \
+              'case 3 where rest == ["library", "downloads", "track"]: .aurralTrackRequest' \
+              'case 4 where rest[0] == "library" && rest[1] == "albums" && isDigits(rest[2], max: 12) && rest[3] == "status": .aurralAlbumStatus' \
+              'case 1 where rest[0] == "requests": .aurralRequests' \
+              'case 4 where rest[0] == "playlists" && rest[1] == "jobs" && isPlainId(rest[2]) && rest[3] == "cancel": .aurralJobCancel' \
+              'case 4 where rest[0] == "playlists" && rest[1] == "jobs" && isPlainId(rest[2]) && rest[3] == "retry": .aurralJobRetry' \
+              'case 4 where rest[0] == "library" && rest[1] == "albums" && isDigits(rest[2], max: 12) && rest[3] == "cancel": .aurralAlbumCancel' \
+              'static let albumRequestMethod = "POST"' 'static let trackRequestMethod = "POST"' 'static let jobCancelMethod = "POST"' \
+              'static let jobRetryMethod = "POST"' 'static let albumCancelMethod = "POST"'; do
+    grep -qF -- "$want" "$aurral" || { echo "G1: $aurral: the Aurral request routes changed (missing: $want)" >&2; bad=1; }
+  done
+  for verb in albumRequestMethod trackRequestMethod jobCancelMethod jobRetryMethod albumCancelMethod; do
+    sends=$(grep -rnF --include='*.swift' "AurralRoute.$verb" "${product[@]}" | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' || true)
+    { [ "$(printf '%s\n' "$sends" | grep -c .)" = 1 ] && [ "${sends%%:*}" = "$aurral_requests" ]; } ||
+      { echo "G1: the Aurral request write $verb isn't exactly one send in $aurral_requests" >&2; bad=1; }
+  done
+  for want in 'return try AurralAlbumAsked.decode(try await ok(method: AurralRoute.albumRequestMethod, path: "api/library/albums/request", body: body))' \
+              'return try AurralSongAsked.decode(try await ok(method: AurralRoute.trackRequestMethod, path: "api/library/downloads/track", body: body))' \
+              'return try AurralAlbumProgress.decode(try await ok(method: "GET", path: "api/library/albums/" + albumId + "/status"))' \
+              'try AurralActivity.decodeList(try await ok(method: "GET", path: "api/requests"))' \
+              'return try await Self.control { _ = try await ok(method: AurralRoute.jobCancelMethod, path: "api/playlists/jobs/" + jobId + "/cancel") }' \
+              'return try await Self.control { _ = try await ok(method: AurralRoute.jobRetryMethod, path: "api/playlists/jobs/" + jobId + "/retry") }' \
+              'return try await Self.control { _ = try await ok(method: AurralRoute.albumCancelMethod, path: "api/library/albums/" + albumId + "/cancel") }' \
+              'guard let body = ask.body else { throw AurralError.forbidden("album request: names") }' \
+              'guard let body = ask.body else { throw AurralError.forbidden("track request: names") }' \
+              'guard AurralRoute.isDigits(Substring(albumId), max: 12) else { throw AurralError.forbidden("album status \(albumId.count) chars") }' \
+              'guard AurralRoute.isPlainId(Substring(jobId)) else { throw AurralError.forbidden("stop \(jobId.count) chars") }' \
+              'guard AurralRoute.isPlainId(Substring(jobId)) else { throw AurralError.forbidden("try again \(jobId.count) chars") }' \
+              'guard AurralRoute.isDigits(Substring(albumId), max: 12) else { throw AurralError.forbidden("stop album \(albumId.count) chars") }'; do
+    grep -qF -- "$want" "$aurral_requests" || { echo "G1: $aurral_requests: an Aurral request changed (missing: $want)" >&2; bad=1; }
+  done
+  [ "$(grep -cE 'await ok\(' "$aurral_requests")" = 9 ] ||
+    { echo "G1: $aurral_requests: not exactly the nine request calls (five writes, four reads)" >&2; bad=1; }
+  # The bodies: the album request exactly {albumMbid, albumName, artistMbid, artistName}; the song request
+  # {artistName, trackName} and only these five optional keys; sorted keys, names bounded.
+  for want in 'return AurralAsk.json(["albumMbid": albumMbid.rawValue, "albumName": album, "artistMbid": artistMbid.rawValue,' \
+              '                               "artistName": artist])' \
+              'var o: [String: Any] = ["artistName": artist, "trackName": track]' \
+              'if let album = albumName.flatMap(AurralAsk.name) { o["albumName"] = album }' \
+              'if let artistMbid { o["artistMbid"] = artistMbid.rawValue }' \
+              'if let albumMbid { o["albumMbid"] = albumMbid.rawValue }' \
+              'if let trackMbid { o["trackMbid"] = trackMbid.rawValue }' \
+              'if let durationMs, (1...86_400_000).contains(durationMs) { o["durationMs"] = durationMs }' \
+              'try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys, .withoutEscapingSlashes])' \
+              'static let maxNameBytes = 500' \
+              'return trimmed.isEmpty || trimmed.utf8.count > maxNameBytes ? nil : trimmed'; do
+    grep -qF -- "$want" "$aurral_request_models" || { echo "G1: $aurral_request_models: a request body changed (missing: $want)" >&2; bad=1; }
+  done
+  [ "$(grep -cE 'o\["[A-Za-z]+"\] =' "$aurral_request_models")" = 5 ] && [ "$(grep -cF 'AurralAsk.json(' "$aurral_request_models")" = 2 ] ||
+    { echo "G1: $aurral_request_models: a request body gained a key" >&2; bad=1; }
+  for f in $(grep -rlE --include='*.swift' '\.(askForAlbum|askForSong|stopSong|trySongAgain|stopAlbum)\(' "${product[@]}" | sort -u || true); do
+    [ "$f" = "$e4_app" ] || { echo "G1: Aurral's requests asked for outside $e4_app: $f" >&2; bad=1; }
+  done
+  for call in askForAlbum askForSong stopSong trySongAgain stopAlbum; do
+    [ "$(grep -cE "\.$call\(" "$e4_app")" = 1 ] || { echo "G1: $e4_app: Aurral's $call isn't exactly one call" >&2; bad=1; }
+  done
+  e4_block() {   # the body of `<decl> {` in file $2 up to its closing brace at the same indentation
+    awk -v decl="$1" 'index($0, decl) && !on { on = 1; match($0, /^ */); ind = RLENGTH; next }
+                      on { match($0, /^ */); if (RLENGTH == ind && $0 ~ /^ *}$/) exit; print }' "$2"
+  }
+  want_stop_head='        guard canStopAurralRequest(item), let client = aurralClient, !aurralGetting.sending.contains(item.id) else { return nil }'
+  want_retry_head='        guard canTryAurralRequestAgain(item), let client = aurralClient, let job = item.jobId,'
+  stop_body=$(e4_block 'func stopAurralRequest(_ item: AurralActivity) async -> String? {' "$e4_app")
+  retry_body=$(e4_block 'func tryAurralRequestAgain(_ item: AurralActivity) async -> String? {' "$e4_app")
+  { [ "$(printf '%s\n' "$stop_body" | head -1)" = "$want_stop_head" ] && printf '%s\n' "$stop_body" | grep -qF '.stopSong(' &&
+    printf '%s\n' "$stop_body" | grep -qF '.stopAlbum('; } ||
+    { echo "G1: $e4_app: a stop isn't sent only behind the own-request check" >&2; bad=1; }
+  { [ "$(printf '%s\n' "$retry_body" | head -1)" = "$want_retry_head" ] && printf '%s\n' "$retry_body" | grep -qF '.trySongAgain('; } ||
+    { echo "G1: $e4_app: a try again isn't sent only behind the own-request check" >&2; bad=1; }
+  for want in 'guard !isOffline, isAurralOnly, aurralRequestState(item) == .onTheWay, isOwnAurralRequest(item) else { return false }' \
+              'guard !isOffline, isAurralOnly, !item.isAlbum, item.jobId != nil, isOwnAurralRequest(item) else { return false }'; do
+    grep -qF -- "$want" "$e4_app" || { echo "G1: $e4_app: the own-request check changed (missing: $want)" >&2; bad=1; }
+  done
+  # The activity is named only in the request client.
+  for f in $(grep -rlE --include='*.swift' '"api/requests' "${product[@]}" | sort -u || true); do
+    case "$f" in
+      "$aurral_requests"|Packages/MagpieKit/Sources/MagpieTestSupport/*) ;;
+      *) grep -nE '"api/requests' "$f" | grep -vE '^[0-9]+:[[:space:]]*//' | grep -q . &&
+           { echo "G1: Aurral's activity named outside $aurral_requests: $f" >&2; bad=1; } ;;
+    esac
+  done
   # Fix M1: the verb, token and query-name switches are pinned whole (each read GET, only the seven writes POST, only
   # health, login and the preview without the token, the six routes with queries and exactly their names), and the
   # trackResearch route's continuation line too.
@@ -791,6 +886,12 @@ if [ -z "${G1_SRC:-}" ]; then
         case .recipeFlowUpdate: Self.recipeFlowUpdateMethod
         case .recipeFlowDelete: Self.recipeFlowDeleteMethod
         case .jobApprove, .jobDeny: Self.heldSongMethod
+        case .aurralAlbumStatus, .aurralRequests: "GET"   // Round 29 E4 (D393)
+        case .aurralAlbumRequest: Self.albumRequestMethod
+        case .aurralTrackRequest: Self.trackRequestMethod
+        case .aurralJobCancel: Self.jobCancelMethod
+        case .aurralJobRetry: Self.jobRetryMethod
+        case .aurralAlbumCancel: Self.albumCancelMethod
         }'
   want_authorised='        switch self {
         case .health, .login, .deezerPreview, .imageProxyFile: false
@@ -813,6 +914,8 @@ if [ -z "${G1_SRC:-}" ]; then
              .chartFlowAppend, .chartFlowRemoveSongs, .chartFlowDelete: .v1_213
         case .staticPlaylistCreate, .staticPlaylistAppend, .staticPlaylistRemoveSongs, .staticPlaylistDelete,
              .staticTrackResearch, .browseShelf, .browseDetail, .browseAdd, .browseLinks: .v2_3x
+        case .aurralAlbumRequest, .aurralTrackRequest, .aurralAlbumStatus, .aurralRequests, .aurralJobCancel,
+             .aurralJobRetry, .aurralAlbumCancel: .v2_3x   // Round 29 E4 (D393): Aurral 3 only
         default: nil
         }'
   want_contract_check='        guard let spelling = route(method: method, path: path)?.spelling else { return isAllowed(method: method, path: path) }
@@ -1042,13 +1145,18 @@ if [ -z "${G1_SRC:-}" ]; then
   if grep -nE 'body:' "$aurral_manage" | grep -vE '^[0-9]+:[[:space:]]*//' | grep -q .; then
     echo "G1: $aurral_manage: a manage write carries a body" >&2; bad=1
   fi
+  # Round 29 E4 (D393): a song's stop and try again and an album's stop only on their three pinned lines in AurralClient+Requests.swift.
   if grep -rnE --include='*.swift' 'jobs/[^"]*"[^"]*"/(retry|cancel)|"/(retry|cancel)"|manual-search|research-missing' "${product[@]}" |
-       grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' | grep -v '^Packages/MagpieKit/Sources/MagpieTestSupport/' | grep -q .; then
+       grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' | grep -v '^Packages/MagpieKit/Sources/MagpieTestSupport/' |
+       grep -vxF -e "$aurral_requests:$(grep -nF 'path: "api/playlists/jobs/" + jobId + "/cancel") }' "$aurral_requests" | head -1)" \
+                  -e "$aurral_requests:$(grep -nF 'path: "api/playlists/jobs/" + jobId + "/retry") }' "$aurral_requests" | head -1)" \
+                  -e "$aurral_requests:$(grep -nF 'path: "api/library/albums/" + albumId + "/cancel") }' "$aurral_requests" | head -1)" |
+       grep -q .; then
     echo "G1: Aurral's retry, cancel, manual search or research-missing is named in product code" >&2; bad=1
   fi
   for f in $(grep -rlE --include='*.swift' 'api/playlists/jobs' "${product[@]}" | sort -u || true); do
     case "$f" in
-      "$aurral"|"$aurral_discover"|"$aurral_manage"|Packages/MagpieKit/Sources/MagpieTestSupport/*) ;;
+      "$aurral"|"$aurral_discover"|"$aurral_manage"|"$aurral_requests"|Packages/MagpieKit/Sources/MagpieTestSupport/*) ;;
       *) grep -nE 'api/playlists/jobs' "$f" | grep -vE '^[0-9]+:[[:space:]]*(//|/\*|\*)' | grep -q . &&
            { echo "G1: an Aurral jobs route named outside the Aurral client: $f" >&2; bad=1; } ;;
     esac
@@ -1165,8 +1273,15 @@ if [ -z "${G1_SRC:-}" ]; then
   fi
   # Nobody names Aurral's settings, key, users, admin Discover, blocked-tags, add, download or track-delete routes (the
   # stub for tests aside).
+  # Round 29 E4 (D393): the album and song requests and an album's status and stop, only on their pinned lines in
+  # AurralClient+Requests.swift (`api/library/artists`, every other album and download route stay banned).
+  e4_library_lines=$(grep -nE '"api/library/(albums/request|downloads/track|albums/)"' "$aurral_requests" |
+                     grep -E 'path: "api/library/albums/request", body: body\)\)$|path: "api/library/downloads/track", body: body\)\)$|path: "api/library/albums/" \+ albumId \+ "/(status|cancel)"\)' |
+                     sed "s|^|$aurral_requests:|" || true)
+  [ "$(printf '%s\n' "$e4_library_lines" | grep -c .)" = 4 ] || { echo "G1: $aurral_requests: the album and song request lines changed" >&2; bad=1; }
   if grep -rnE --include='*.swift' 'api/settings|api/auth/api-key|api/auth/oidc|api/users|api/discover/refresh|api/discover/clear|blocked-tags|api/library/tracks|api/library/artists|api/library/albums|api/library/downloads|lidarr-import-list' \
-       "${product[@]}" | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' | grep -v '^Packages/MagpieKit/Sources/MagpieTestSupport/' | grep -q .; then
+       "${product[@]}" | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' | grep -v '^Packages/MagpieKit/Sources/MagpieTestSupport/' |
+       grep -vxF -f <(printf '%s\n' "$e4_library_lines" | grep . || echo '#none#') | grep -q .; then
     echo "G1: a forbidden Aurral route is named in product code" >&2; bad=1
   fi
   # Round 29 A (owner, 2026-11-23, D355): Aurral 3's routes Magpie doesn't use are banned too: community playlists and
@@ -1176,7 +1291,9 @@ if [ -z "${G1_SRC:-}" ]; then
   # a bare segment, and the members key only where the status reads it. Fix round 1 (security L1): case-insensitive
   # (Aurral's router matches `api/MCP` too), and friends added. A bare `api/requests` is not banned: Aurral 3 has none
   # Magpie avoids, and build 32's E4 will name it legitimately.
-  aurral3_banned='community|hub-link|people|friends|blends?|pairing-codes|auth/pair|auth/sessions|members|plugins|mcp|play-queue|library/radio|library/downloads/track|library/albums/request|users/me/api-key'
+  # Round 29 E4 (D393): the album and song requests are lifted off this list (pinned above, Aurral 3 only); every
+  # other album or download route, the plugin list (it answers Lidarr's key, D392) and the rest stay banned.
+  aurral3_banned='community|hub-link|people|friends|blends?|pairing-codes|auth/pair|auth/sessions|members|plugins|mcp|play-queue|library/radio|users/me/api-key'
   if grep -rniE --include='*.swift' "\"[^\"]*api/[^\"]*($aurral3_banned)([/?\"]|[^\"]*\")" "${product[@]}" |
        grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' | grep -v '^Packages/MagpieKit/Sources/MagpieTestSupport/' | grep -q .; then
     echo "G1: a banned Aurral 3 route is named in product code" >&2; bad=1
