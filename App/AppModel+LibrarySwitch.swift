@@ -177,8 +177,10 @@ extension AppModel {
     func finishLibrarySwitch(_ journal: LibrarySwitchJournal) async throws {
         // Fix round 2 (m1): an account switch whose new sign-in never landed (killed before it) deletes nothing: the
         // journal goes and the library opens as saved. If the journal can't be removed, the next launch checks again.
+        // Crash hunt R29X2 (hunt 1): a launch before first unlock read no Aurral account; the Keychain is asked again
+        // (unlocked by now), or the landed switch would be taken for one that never signed in.
         if journal.isAccountSwitch == true,
-           discover.connection.map(Self.aurralAccountKey) != journal.aurralAccount {
+           (discover.connection ?? discover.store.load()).map(Self.aurralAccountKey) != journal.aurralAccount {
             Log.logger("library").info("account switch never signed in; nothing deleted")
             try? librarySource.journal.clear()
             librarySource.finishingSwitch = false
