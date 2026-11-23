@@ -117,6 +117,16 @@ extension AppModel {
         aurralGetting.own = saved
     }
 
+    /// Fix round 2: signing out of Aurral (or forgetting it) forgets the requests this phone sent for that account and
+    /// when it last saw Lidarr there; nothing is sent. Signing in again starts with nothing of its own.
+    func forgetAurralRequests() {
+        if let key = aurralOwnKey { appDefaults.removeObject(forKey: key) }
+        if let connection = discover.connection {
+            appDefaults.removeObject(forKey: Self.aurralLidarrSeenKeyPrefix + Self.aurralAccountKey(connection))
+        }
+        aurralGetting.resetAccount()
+    }
+
     private func saveAurralOwn(_ change: (inout AurralOwnRequests) -> Void) {
         syncAurralOwn()
         change(&aurralGetting.own)

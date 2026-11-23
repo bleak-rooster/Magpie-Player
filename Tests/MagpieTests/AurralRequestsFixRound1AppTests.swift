@@ -179,6 +179,21 @@ import Testing
         #expect(!f.transport.navidrome.requests.contains { $0.url?.port == 8686 }, "forgetting sends nothing")
     }
 
+    // MARK: - Fix round 2: signing out of Aurral forgets what this phone asked it for
+
+    @Test func signOut_forgetsTheRequestsSentFromHere() async throws {
+        let model = try await f.aurralOnly()
+        _ = await model.getAurralAlbum(Self.album)
+        let connection = try #require(model.discover.connection)
+        let key = AppModel.aurralOwnRequestsKeyPrefix + AppModel.aurralAccountKey(connection)
+        #expect(f.defaults.data(forKey: key) != nil)
+        model.signOut()
+        #expect(f.defaults.data(forKey: key) == nil, "a sign-out keeps no list of this account's requests")
+        let again = try await f.aurralOnly()
+        defer { again.signOut() }
+        #expect(again.aurralAlbumControl(Self.album) == .offer)
+    }
+
     // MARK: - Fix round 2 (R1)
 
     /// After a relaunch an album's Try again reaches only that album's own songs: one own album plus one own failed song
