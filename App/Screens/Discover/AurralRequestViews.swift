@@ -161,6 +161,7 @@ struct AurralRequestsView: View {
 
     private func follow() async {
         model.syncAurralOwn()   // fix round 1 (M2)
+        model.installUITestOutsideCatalogIfAsked()   // fix round 1 (I4): UI tests only
         while !Task.isCancelled {
             await model.loadAurralActivity()
             do { try await Task.sleep(for: AppModel.aurralActivityPollInterval) } catch { return }

@@ -2,6 +2,7 @@ import AurralKit
 import Foundation
 import MagpieCore
 import Observation
+import Search
 
 /// Round 29 E4 (owner, 2026-11-23, Q10, Q11; D391, D392): in Aurral only, getting music is always asked of Aurral, which
 /// hands albums to Lidarr through its plugin when that is set up and uses its own sources (Soulseek, Usenet, torrents…)
@@ -75,6 +76,7 @@ extension AppModel {
     /// yes; otherwise, in Aurral only, Soulseek's status in Aurral's playlist status (read leniently); else unknown, so a
     /// "no" never outlives the next bootstrap.
     func noteAurralSourceSignals(_ signals: AurralSourceSignals) async {
+        installUITestOutsideCatalogIfAsked()   // fix round 1 (I4): UI tests only
         let at = discover.now()
         guard !signals.anySource else { return noteAurralSources(.yes, at: at) }
         if isAurralOnly, !isOffline, let client = aurralClient, (try? await client.soulseekConfigured()) == true {
@@ -91,6 +93,16 @@ extension AppModel {
 
     /// Download songs answered 409: Aurral has no download source (D392).
     func noteAurralHasNoSource() { noteAurralSources(.no) }
+
+    /// Fix round 1 (task I4), UI tests only (`-MagpieUITesting YES -MagpieUITestNoMusicBrainz YES`, Aurral only on a
+    /// loopback Aurral): the outside pages read no tracklist, so the Get this album UI test never reaches MusicBrainz
+    /// (tests never reach the public internet). A production launch never passes these arguments.
+    func installUITestOutsideCatalogIfAsked() {
+        guard appDefaults.string(forKey: "MagpieUITesting") == "YES", appDefaults.bool(forKey: "MagpieUITestNoMusicBrainz"),
+              isAurralOnly, let host = discover.connection?.base.host()?.lowercased(), ["127.0.0.1", "localhost"].contains(host)
+        else { return }
+        outsideCatalogStore = OutsideCatalog(releaseGroups: { _ in [] }, releases: { _ in [] })
+    }
 
     // MARK: - Albums come through Lidarr (D392)
 
