@@ -17,11 +17,14 @@ enum TryAvailability: Equatable {
     case noRoot
     /// Task 14: the server can't be reached, or Offline mode is On.
     case offline
+    /// Round 29 E4 controller ruling (option A, D391): the library plays from Aurral only; nothing goes to Lidarr.
+    case aurralOnly
 
     var message: String? {
         switch self {
         case .available: nil
         case .offline: AppModel.offlineCopy
+        case .aurralOnly: "Use Get this song while your library plays from Aurral only."
         case .noLidarr: "Bringing songs home isn't set up yet. Set it up in Settings."
         case .addressNotAllowed:
             "Bringing songs home is waiting for your OK on an unencrypted address. Choose \u{201C}Allow This Address\u{201D} in Settings."
@@ -332,6 +335,7 @@ extension AppModel {
 
     var tryAvailability: TryAvailability {
         guard !isOffline else { return .offline }
+        guard !isAurralOnly else { return .aurralOnly }   // Round 29 E4 controller ruling (option A, D391)
         guard lidarr != nil else { return .noLidarr }
         guard !lidarrAwaitingConsent else { return .addressNotAllowed }   // no client yet: Try would fail with notSetUp
         guard changesAllowed else { return .changesOff }

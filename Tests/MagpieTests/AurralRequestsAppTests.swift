@@ -65,6 +65,35 @@ import Testing
         #expect(lidarrOrSlskdAsked.isEmpty, "Lidarr and slskd heard nothing: \(lidarrOrSlskdAsked.compactMap(\.url?.path))")
     }
 
+    /// Controller ruling (2026-11-24, option A; D391): in Aurral only, Try is unavailable and every Try, Add to library
+    /// and Add artist path (Search's and Made for you's not-yet rows, the outside album page and its tracks, the ⋯ menus)
+    /// sends nothing to Lidarr or slskd, even with both saved; Get this song takes their place.
+    @Test func ruling_tryNeverReachesLidarrOrSlskd() async throws {
+        try f.lidarrStore.save(Self.lidarr)
+        let model = try await f.aurralOnly()
+        defer { model.signOut() }
+        model.slskd = Self.slskd
+        #expect(model.tryAvailability == .aurralOnly && model.tryAvailability.message != nil)
+        #expect(!model.showsFinishSettingUp)
+        let recording = ExternalRecording(recordingMBID: MBID("0383dadf-2a4e-4d10-a46a-e9e041da8eb3"), title: "Low Tide",
+                                          artist: "Jordan & the Hum", source: .lidarr)
+        await #expect(throws: (any Error).self) { _ = try await model.tryRecording(recording) }
+        await model.tryOutside(Self.song)
+        await model.tryOutsideAlbum(OutsideAlbumRef(Self.album))
+        await model.addToLibrary(Self.song)
+        await model.addAlbumToLibrary(OutsideAlbumRef(Self.album))
+        await model.addArtist(of: Self.song)
+        #expect(lidarrOrSlskdAsked.isEmpty, "Lidarr and slskd heard nothing")
+        #expect(model.aurralGettingShown, "Get this song is offered in their place")
+    }
+
+    @Test func navidromeMode_tryUnchanged() async throws {
+        try f.lidarrStore.save(Self.lidarr)
+        let model = try await f.navidromeWithAurral()
+        defer { model.signOut() }
+        #expect(model.tryAvailability != .aurralOnly)
+    }
+
     @Test func navidromeMode_lidarrUnchanged() async throws {
         try f.lidarrStore.save(Self.lidarr)
         let model = try await f.navidromeWithAurral()
@@ -342,6 +371,13 @@ extension AurralOnlyMatrix {
                 model.aurralGetting.sourcesReadAt = nil
             }
             #expect(!model.lidarrInUse && model.lidarrClient == nil && model.slskdAccess == nil, "\(cell)")
+            // Controller ruling (option A): Try is never available and its every path sends nothing to Lidarr or slskd.
+            #expect(model.tryAvailability == (model.isOffline ? .offline : .aurralOnly), "\(cell)")
+            await model.tryOutside(AurralRequestsAppTests.song)
+            await model.tryOutsideAlbum(OutsideAlbumRef(album))
+            await model.addToLibrary(AurralRequestsAppTests.song)
+            await model.addAlbumToLibrary(OutsideAlbumRef(album))
+            await model.addArtist(of: AurralRequestsAppTests.song)
             #expect(!model.outsideSongMenuAvailable && model.libraryActions == .hidden, "\(cell): no Try or Add")
             #expect(model.libraryRows.contains(.requests) == !model.isOffline, "\(cell): Requests is Aurral's online")
             await model.refreshSlskdState()

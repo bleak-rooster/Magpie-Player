@@ -231,3 +231,41 @@ struct StepsAsideNotice: View {
         }
     }
 }
+
+/// Round 29 E4 controller ruling (2026-11-24, option A; D391, D394): a song not in the library, on a row that offers Try
+/// outside Aurral only (Search's not-yet songs, Made for you's, an outside album's tracks). In Aurral only Try never shows
+/// (nothing is sent to Lidarr): the row offers Get this song where Aurral can get music, and otherwise says only that the
+/// song isn't in the library, with no button.
+struct AurralNotYetSongRow: View {
+    @Environment(AppModel.self) private var model
+    let song: Song
+    let recording: ExternalRecording
+    var artwork: Image? = nil
+    var detail: String? = nil
+    var label: String? = nil
+    private let themed = Themed()
+
+    var body: some View {
+        if model.aurralGettingShown, !model.isOffline {
+            SongRow(song: song, state: .notYet, artwork: artwork, detail: detail, label: label,
+                    tryTitle: AurralRequestCopy.getSong,
+                    onTry: { Task { await model.getAurralSong(OutsideSong(recording)) } })
+                .accessibilityIdentifier("aurral-notyet-get-song")
+        } else {
+            HStack(spacing: Tokens.Spacing.m) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(song.title).font(.body)
+                    Text(detail ?? song.artist).font(.subheadline).foregroundStyle(themed.palette.ink2Color)
+                }
+                Spacer(minLength: 0)
+                Label(RowState.notYet.statusText, systemImage: RowState.notYet.statusSymbol ?? "record.circle")
+                    .font(.footnote).foregroundStyle(themed.palette.ink2Color)
+            }
+            .padding(.horizontal, Tokens.Spacing.margin)
+            .frame(minHeight: Tokens.minHitSize)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel((label ?? "\(song.title), \(song.artist)") + ", " + RowState.notYet.statusText)
+            .accessibilityIdentifier("aurral-notyet-plain")
+        }
+    }
+}
