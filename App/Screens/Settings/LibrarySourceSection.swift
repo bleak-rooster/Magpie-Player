@@ -160,10 +160,13 @@ struct LibrarySourceSection: View {
                 Text(LibrarySourceCopy.rowTitle)
             } footer: {
                 // Round 29 E2 fix round 1 (M1, D386): E1's line, then, in Aurral only, "Aurral keeps one library."
+                // Round 29 P (E2 m1): no lines, no footer block (never an empty one).
                 let lines = model.librarySourceFooterLines
-                VStack(alignment: .leading, spacing: 4) {
-                    if let first = lines.first { Text(first).accessibilityIdentifier("library-source-footer") }
-                    if lines.count > 1 { Text(lines[1]).accessibilityIdentifier("library-source-one-library") }
+                if !lines.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        if let first = lines.first { Text(first).accessibilityIdentifier("library-source-footer") }
+                        if lines.count > 1 { Text(lines[1]).accessibilityIdentifier("library-source-one-library") }
+                    }
                 }
                 // Round 29 E2 end
             }

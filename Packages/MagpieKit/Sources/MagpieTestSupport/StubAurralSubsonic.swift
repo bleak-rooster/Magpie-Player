@@ -196,7 +196,11 @@ public final class StubAurralSubsonic: HTTPTransport, @unchecked Sendable {
             }
             return Self.ok(url, ["song": song(row)])
         case "search3":
-            return Self.ok(url, ["searchResult3": ["song": snapshot.songs.map(song)]])
+            // Round 29 P (D386): a page from `songOffset`, at most `songCount` (every song when not asked), as Aurral pages.
+            let offset = items.first { $0.name == "songOffset" }?.value.flatMap { Int($0) } ?? 0
+            let count = items.first { $0.name == "songCount" }?.value.flatMap { Int($0) } ?? snapshot.songs.count
+            let page = snapshot.songs.dropFirst(max(0, offset)).prefix(max(0, count))
+            return Self.ok(url, ["searchResult3": ["song": page.map(song)]])
         case "getPlaylists":
             let visible = snapshot.playlists.filter { user.admin || $0.owner == user.username }
             return Self.ok(url, ["playlists": ["playlist": visible.map { playlist($0, entries: false) }]])
