@@ -300,6 +300,7 @@ extension AppModel {
             throw AurralError.notFound
         } catch {
             noteAurralError(error)
+            await noteAurralChanged(error)   // round 29 A fix round 2 (m1): kept, and the bootstrap read again
             throw error
         }
         flow.count = tracks.count
@@ -317,6 +318,7 @@ extension AppModel {
         let client = try chartFlowClient()
         do { try await client.deleteChartFlow(playlistId: flow.playlistId) } catch {
             noteAurralError(error)
+            await noteAurralChanged(error)   // round 29 A fix round 2 (m1)
             throw error
         }
         aurralFeeds.forgetChartFlow(chart.key, removed: true)

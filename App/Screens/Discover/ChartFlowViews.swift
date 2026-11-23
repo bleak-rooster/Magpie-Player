@@ -149,7 +149,7 @@ struct ChartFlowSheet: View {
                 } footer: {
                     VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
                         Text(DiscoverPagesCopy.flowNote(chartName, count))
-                        Text(DiscoverPagesCopy.editFlowNote)   // M7: Not for me songs are skipped; I2: what goes
+                        Text(model.chartFlowEditNote)   // round 29 A fix round 1 (M4); M7: Not for me songs are skipped; I2: what goes
                     }
                 }
                 if let flow {
@@ -190,7 +190,7 @@ struct ChartFlowSheet: View {
                 }
                 .accessibilityIdentifier("chart-flow-remove-confirm")
             } message: {
-                Text(DiscoverPagesCopy.removeFlowNote)
+                Text(model.chartFlowRemoveNote)   // round 29 A (D358): Aurral 3 keeps the songs
             }
             .alert(message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
                 Button("OK", role: .cancel) {}

@@ -52,6 +52,11 @@ planted=(
   'aurral.ok(method: "GET", path: "api/playlists/flows/" + id + "/tracks")'
   'aurral.ok(method: "GET", path: "api/playlists/shared-playlists/" + id + "/sync")'
   'aurral.ok(method: AurralRoute.discoverWriteMethod, path: "api/discover/feedback/reset")'
+  # Round 29 A (D353, D355): an Aurral 3 spelling outside AurralSpelling; the play queue; a plugin's action.
+  'aurral.ok(method: "GET", path: "api/discover/playlists/deezer/" + id)'
+  'aurral.ok(method: AurralRoute.chartFlowCreateMethod, path: "api/playlists/static-playlists")'
+  'aurral.ok(method: "GET", path: "api/play-queue")'
+  'aurral.ok(method: m, path: "api/plugins/" + id + "/actions/" + action)'
   # Round 14 A7: a Deezer or Apple host anywhere in product code, a second image-proxy send.
   'URLSession.shared.data(from: URL(string: "https://cdnt-preview.dzcdn.net/a.mp3")!)'
   'URLSession.shared.data(from: URL(string: "https://e-cdns-images.DZCDN.net/images/cover/1/1.jpg")!)'
@@ -141,6 +146,9 @@ placed=(
   "$rq_src/MonitoringChange.swift|let write = gate.send // _ = try await gate.performOwned(intentId: job.id, step: .profile)"
   "$rq_src/RequestRunner+NotForMe.swift|_ = try await lidarrWrite(\"DELETE\", \"artist/1?deleteFiles=true\") // gate.send(\""
   "App/AppModel+Monitoring.swift|try Data().write(to: URL(fileURLWithPath: ledger.monitoringBookKey))"
+  # Round 29 A fix round 1 (security L1): Aurral 3's banned routes in another case, and its friends, inside AurralKit.
+  "Packages/MagpieKit/Sources/AurralKit/AurralClient+Discover.swift|_ = try await ok(method: \"GET\", path: \"api/MCP\")"
+  "Packages/MagpieKit/Sources/AurralKit/AurralClient+Discover.swift|_ = try await ok(method: \"GET\", path: \"api/friends\")"
   "App/AppModel+Monitoring.swift|let book = try JSONDecoder().decode(MonitoringBook.self, from: data)"
   # R24H fix round 3 N1: a confined send split across lines (V1), a gate kept under another name (V2), `gate` and
   # `.send(` on two lines (V4); H-M2: the reviewer's probe writing the book beside the ledger.
@@ -190,11 +198,11 @@ planted+=("${whole_files[@]}")
 aurral_src="$work/Packages/MagpieKit/Sources/AurralKit/AurralClient.swift"
 cp "$aurral_src" "$work/AurralClient.orig"
 weakened=(
-  's/             .deezerPreview, .imageProxyFile: "GET"/             .deezerPreview: "GET"\n        case .imageProxyFile: Self.startMethod/'
+  's/             .deezerPreview, .imageProxyFile, .browseShelf, .browseDetail, .browseLinks: "GET"/             .deezerPreview, .browseShelf, .browseDetail, .browseLinks: "GET"\n        case .imageProxyFile: Self.startMethod/'
   's/        case .health, .login, .deezerPreview, .imageProxyFile: false/        case .health, .login, .deezerPreview, .imageProxyFile, .imageProxy: false/'
   's/        case 2 where rest\[0\] == "image-proxy" \&\& isImageProxyKey(rest\[1\]): .imageProxyFile/        case 2 where rest[0] == "image-proxy": .imageProxyFile/'
   's/        case .deezerPreview: \["download"\]/        case .deezerPreview: ["download", "url"]/'
-  's/        case .editorialAdd, .discoverFeedback, .flowDownload, .trackResearch: Self.discoverWriteMethod/        case .editorialAdd, .discoverFeedback, .flowDownload, .trackResearch, .trending: Self.discoverWriteMethod/'
+  's/        case .editorialAdd, .discoverFeedback, .flowDownload, .trackResearch, .browseAdd, .staticTrackResearch: Self.discoverWriteMethod/        case .editorialAdd, .discoverFeedback, .flowDownload, .trackResearch, .browseAdd, .staticTrackResearch, .trending: Self.discoverWriteMethod/'
   's/        case .recommendations: \["limit", "offset"\]/        case .recommendations: ["limit", "offset", "refresh"]/'
   's/        case .artistPreview: \["artistName"\]/        case .artistPreview: ["artistName"]\n        case .trending: ["download"]/'
   's/        case .health, .login, .deezerPreview, .imageProxyFile: false/        case .health, .login, .deezerPreview, .imageProxyFile, .bootstrap: false/'
@@ -204,6 +212,11 @@ weakened=(
   's/ \&\& isPlainId(rest\[2\]) \&\& rest\[3\] == "approve": .jobApprove/ \&\& rest[3] == "approve": .jobApprove/'
   's/ \&\& isPlainId(rest\[2\]) \&\& rest\[3\] == "deny": .jobDeny/ \&\& rest[3] == "deny": .jobDeny/'
   's/        case .jobApprove, .jobDeny: Self.heldSongMethod/        case .jobApprove, .jobDeny: Self.heldSongMethod\n        case .playlistJobsById: Self.heldSongMethod/'
+  # Round 29 A (D354): an extra route; the contract guard removed from the send; a renamed route spelled for both
+  # contracts.
+  's/        case 3 where rest == \["discover", "playlists", "links"\]: .browseLinks/        case 3 where rest == ["discover", "playlists", "links"]: .browseLinks\n        case 3 where rest == ["discover", "playlists", "community"]: .browseShelf/'
+  '/              AurralRoute.isAllowed(method: method, path: path, contract: contract),/d'
+  's/             .staticTrackResearch, .browseShelf, .browseDetail, .browseAdd, .browseLinks: .v2_3x/             .staticTrackResearch, .browseDetail, .browseAdd, .browseLinks: .v2_3x/'
 )
 for w in "${weakened[@]}"; do
   cp "$work/AurralClient.orig" "$aurral_src"
@@ -218,6 +231,31 @@ for w in "${weakened[@]}"; do
   fi
 done
 cp "$work/AurralClient.orig" "$aurral_src"
+
+# Round 29 A (D353, D355): AurralSpelling weakened: community as a provider, the static spelling given to 2.13, a v2
+# path for 2.13's shelf, and a helper added outside the pinned body.
+spelling_src="$work/Packages/MagpieKit/Sources/AurralKit/AurralSpelling.swift"
+cp "$spelling_src" "$work/AurralSpelling.orig"
+spelling_weakened=(
+  's/    public static let browseProviders = \["deezer", "mix", "discovery"\]/    public static let browseProviders = ["deezer", "mix", "discovery", "community"]/'
+  's/        contract == .v2_3x ? "static-playlists" : "shared-playlists"/        contract == .v2_3x ? "static-playlists" : "static-playlists"/'
+  's/        contract == .v2_3x ? "api\/discover\/playlists" : "api\/discover\/editorial"/        "api\/discover\/playlists"/'
+  's/^}$/}\npublic func community() -> String { "community" }/'
+)
+for w in "${spelling_weakened[@]}"; do
+  cp "$work/AurralSpelling.orig" "$spelling_src"
+  sed -i '' "$w" "$spelling_src"
+  if cmp -s "$work/AurralSpelling.orig" "$spelling_src"; then
+    echo "selftest: the weakening didn't apply: $w" >&2; failed=1; continue
+  fi
+  if out=$("$work/scripts/check-writes.sh" 2>&1); then
+    echo "selftest: NOT caught: $w" >&2; failed=1
+  elif ! grep -qE 'G1:' <<< "$out"; then
+    echo "selftest: failed without a G1 reason: $w" >&2; failed=1
+  fi
+done
+cp "$work/AurralSpelling.orig" "$spelling_src"
+weakened+=("${spelling_weakened[@]}")
 
 # A7 fix round 1: the one refused-host list weakened (a host dropped, a host named on another line, subdomains let
 # through), outside art's refusal dropped, and a Deezer host named in another MagpieCore file.

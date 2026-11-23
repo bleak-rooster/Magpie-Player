@@ -271,6 +271,9 @@ enum DiscoverPagesCopy {
     static let removeFlowNote = "The playlist goes. Songs this flow downloaded are deleted unless another of your playlists uses them, even if you starred them. Songs you already had stay."
     static let couldntCreateFlow = "Couldn\u{2019}t create the flow"
     static let editFlowNote = "A flow can hold fewer songs than this: it skips songs you marked Not for me. Fewer songs: the ones that drop out are deleted unless another of your playlists uses them."
+    /// Round 29 A fix round 1 (task M4, D358): on Aurral 3 songs that drop out of a chart flow stay in the library
+    /// (3.0.1's track removal keeps library files).
+    static let editFlowNoteSongsStay = "A flow can hold fewer songs than this: it skips songs you marked Not for me. Fewer songs: the ones that drop out stay in your library."
     static func pinnedNote(_ chart: String) -> String {
         "Trending now opens on \(chart) wherever you are. Choose Automatic in Settings to follow your phone\u{2019}s region again."
     }

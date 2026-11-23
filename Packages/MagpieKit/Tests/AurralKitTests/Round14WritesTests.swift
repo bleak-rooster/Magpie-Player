@@ -38,7 +38,7 @@ import Testing
     /// as `notPermitted` (fix M2), never as "signed out".
     @Test func addFlowWithoutPermissionIsRefused() async throws {
         stub.addUser(id: 2, username: "kid", password: "pw", role: "user")
-        let kid = AurralClient(base: stub.base, session: AurralSession(username: "kid", password: "pw", login: nil), transport: stub)
+        let kid = AurralClient(base: stub.base, session: AurralSession(username: "kid", password: "pw", login: nil, contract: .v1_213), transport: stub)
         #expect(try await kid.me().canAddFlow == false)
         await #expect(throws: AurralError.notPermitted) { _ = try await kid.addEditorialPlaylist("908622995") }
         await #expect(throws: AurralError.notPermitted) { _ = try await kid.downloadFlow("flow-1") }

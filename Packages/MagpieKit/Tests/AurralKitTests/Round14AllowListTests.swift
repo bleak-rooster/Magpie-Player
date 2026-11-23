@@ -52,7 +52,8 @@ import Testing
         // the user's own flows and shared playlists).
         ("POST", "api/playlists/jobs/job-1/approve", .jobApprove),
         ("POST", "api/playlists/jobs/job-1/deny", .jobDeny),
-    ]
+        // Round 29 A (D354): Aurral 3's spellings of nine of them (each sent only on contract 2).
+    ] + Aurral3RouteTests.v2Routes
 
     @Test func theExactAllowedCalls() {
         for (method, path, route) in Self.allowed {
@@ -76,7 +77,10 @@ import Testing
         #expect(Set(writes) == [.startFlow, .login, .logout, .editorialAdd, .discoverFeedback, .flowDownload, .trackResearch,
                                 .imageProxy, .chartFlowCreate, .chartFlowAppend, .chartFlowRemoveSongs, .chartFlowDelete,
                                 .recipeFlowCreate, .recipeFlowTurnOn, .recipeFlowUpdate, .recipeFlowDelete,
-                                .jobApprove, .jobDeny])
+                                .jobApprove, .jobDeny,
+                                // Round 29 A (D354): the same writes spelled for Aurral 3 (24 in all).
+                                .staticPlaylistCreate, .staticPlaylistAppend, .staticPlaylistRemoveSongs,
+                                .staticPlaylistDelete, .staticTrackResearch, .browseAdd])
     }
 
     @Test func bannedAndTwistedCallsAreRefused() async throws {
@@ -143,8 +147,9 @@ import Testing
         #expect(AurralRoute.artistPreview.queryNames == ["artistName"])
         #expect(AurralRoute.releaseGroupTracks.queryNames == ["artistMbid", "artistName", "albumTitle", "deezerAlbumId"])
         #expect(AurralRoute.deezerPreview.queryNames == ["download"])   // A7 (D110)
+        #expect(AurralRoute.browseLinks.queryNames == ["artist", "album", "albumId", "track"])   // round 29 A (D354)
         for route in AurralRoute.allCases where ![.recommendations, .search, .searchUnified, .editorialLinks, .artistPreview,
-                                                  .releaseGroupTracks, .deezerPreview].contains(route) {
+                                                  .releaseGroupTracks, .deezerPreview, .browseLinks].contains(route) {
             #expect(route.queryNames.isEmpty, "\(route)")
         }
         let stub = StubAurral()

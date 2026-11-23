@@ -669,6 +669,9 @@ enum DiscoverCopy {
         n == 1 ? "Now plays your library\u{2019}s copy" : "Now plays your library\u{2019}s copies"
     }
     static let tooLong = "This playlist is too long to change in one go."
+    /// Round 29 A fix round 2 (R2): a chart flow's change met an Aurral that changed under Magpie (nothing was changed).
+    /// The screens keep to "Discover's server" for Aurral, as the words above do.
+    static let aurralChanged = "Discover\u{2019}s server has changed since Magpie last looked. Nothing was changed. Try again."
 
     static func message(for error: Error) -> String {
         switch error as? AurralError {
@@ -679,6 +682,7 @@ enum DiscoverCopy {
         case .rateLimited?: AurralCopy.rateLimited
         case .notFound?: "That flow isn\u{2019}t there any more."
         case .forbidden?: "Magpie doesn\u{2019}t send that."
+        case .aurralChanged?: aurralChanged   // round 29 A fix round 2 (R2)
         default: AppModel.isConnectionError(error) ? "Discover\u{2019}s server isn\u{2019}t answering right now." : BrowseErrorCopy.message(for: error)
         }
     }

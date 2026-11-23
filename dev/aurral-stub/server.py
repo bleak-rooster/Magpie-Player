@@ -31,6 +31,11 @@ sends no custom header) can be pointed at one; a test runner may instead send `X
                    player stays up while the UI test looks at its cover)
   same-name-elsewhere  round 26 L: the status also lists two shared playlists "Late Night Chill", the user's and
                    "sam"'s, neither in Navidrome
+Round 29 A (D357): `AURRAL_STUB_VERSION=3` serves Aurral 3.0.1 on app contract 2 instead, as StubAurral.useAurral3()
+does: appVersion 3.0.1, `api.version` 2 with only the features added since, no `downloadSources`, the permission
+`accessPlaylists`, the status's `staticPlaylists`, the playlists at `/api/playlists/static-playlists…`, the Discover
+playlists at `/api/discover/playlists` (`forYou`, `categories`), `/links`, `/deezer/<id>` (songs with `owned`) and
+`/deezer/<id>/library`; 2.13's spellings and other providers answer 404. /__stub/ping's source ends "-v3".
 Control (never sent by the app): GET /__stub/ping, GET /__stub/log (the requests seen, newest last, as
 "METHOD /path" without the scenario prefix and without query), GET /__stub/shared (the user's own playlists and their
 songs), POST /__stub/reset.
@@ -51,6 +56,13 @@ from urllib.parse import parse_qs, urlsplit
 # The sha256 of this file, reported by /__stub/ping so start.sh can tell a stub left running from older code and restart it.
 with open(os.path.abspath(__file__), "rb") as _f:
     SOURCE_SHA = hashlib.sha256(_f.read()).hexdigest()
+# Round 29 A (D357): Aurral 3 (app contract 2) instead of 2.13.
+V3 = os.environ.get("AURRAL_STUB_VERSION") == "3"
+if V3:
+    SOURCE_SHA += "-v3"
+FEATURES_3 = ["libraryStatusFilter", "albumEditions", "activityCauses", "librarySorts", "queueCancelAll", "queuePause",
+              "streamTranscoding", "communityPlaylists", "friends", "playlistMembers", "blends", "localPeople",
+              "friendProfiles", "friendBlends", "pairing"]
 
 USERNAME = "magpie"
 PASSWORD = "stub-aurral-password"
@@ -214,11 +226,60 @@ def recommended(id_, name, depth, seeds, days):
 
 
 def user_for(scenario):
+    # Round 29 A: Aurral 3 names the flow permission accessPlaylists.
+    flow_key = "accessPlaylists" if V3 else "accessFlow"
     if scenario == "no-access-flow":
         return {"id": 1, "username": USERNAME, "role": "user",
-                "permissions": {"accessFlow": False, "addArtist": True, "addAlbum": True, "changeMonitoring": False}}
+                "permissions": {flow_key: False, "addArtist": True, "addAlbum": True, "changeMonitoring": False}}
     return {"id": 1, "username": USERNAME, "role": "admin",
-            "permissions": {"accessFlow": False, "addArtist": True, "addAlbum": True, "changeMonitoring": False}}
+            "permissions": {flow_key: False, "addArtist": True, "addAlbum": True, "changeMonitoring": False}}
+
+
+def served_path(path):
+    """Round 29 A (D357): the 2.13 route the stub serves for an Aurral 3 path (None: 404)."""
+    if not V3:
+        return path
+    def under(prefix):
+        return path == prefix or path.startswith(prefix + "/")
+    if under("/api/playlists/shared-playlists") or under("/api/discover/editorial"):
+        return None
+    if under("/api/playlists/static-playlists"):
+        return "/api/playlists/shared-playlists" + path[len("/api/playlists/static-playlists"):]
+    if not under("/api/discover/playlists"):
+        return path
+    rest = [p for p in path[len("/api/discover/playlists"):].split("/") if p]
+    if not rest:
+        return "/api/discover/editorial"
+    if rest == ["links"]:
+        return "/api/discover/editorial/links"
+    if len(rest) == 2 and rest[0] == "deezer":
+        return "/api/discover/editorial/" + rest[1]
+    if len(rest) == 3 and rest[0] == "deezer" and rest[2] == "library":
+        return "/api/discover/editorial/" + rest[1] + "/library"
+    return None
+
+
+def contract2_body(obj, wire_path):
+    """Round 29 A (D357): a Discover answer as Aurral 3.0.1 shapes it (services/discovery/browsePlaylists.ts)."""
+    if not V3 or not isinstance(obj, dict):
+        return obj
+    def deezer(items):
+        return [dict(p, provider="deezer") for p in (items or [])]
+    if wire_path == "/api/discover/playlists":
+        out = dict(obj)
+        out["forYou"] = deezer(out.get("forYou"))
+        out["categories"] = [{"id": f"genre-{g['id']}", "name": g["name"], "group": "genre",
+                              "playlists": deezer(g.get("playlists"))} for g in out.pop("genres", [])]
+        out["categories"].append({"id": "mood-chill", "name": "Chill", "group": "mood",
+                                  "playlists": deezer([editorial_summary("1282483246", "Chill Vibes")])})
+        return out
+    if wire_path.startswith("/api/discover/playlists/deezer/") and "tracks" in obj:
+        out = dict(obj, provider="deezer")
+        out["tracks"] = [dict(t, owned={"libraryTrackId": 1, "libraryAlbumId": 1,
+                                        "streamPath": "/api/library/tracks/1/stream?token=stub"} if i == 0 else None)
+                         for i, t in enumerate(obj["tracks"])]
+        return out
+    return obj
 
 
 def may_access_flows(scenario):
@@ -270,21 +331,25 @@ def status_body(scenario="default"):
         listed += same_name_elsewhere()
     return {"worker": {"running": True, "processing": False, "activeCount": 0},
             "flowStats": stats,
-            "flows": flows, "sharedPlaylists": listed,
+            "flows": flows, ("staticPlaylists" if V3 else "sharedPlaylists"): listed,   # round 29 A: Aurral 3's key
             "operationQueue": {"processing": False, "pending": 0, "currentLabel": None},
             "hint": {"phase": "idle", "message": "Next update in 5 days"}}
 
 
+def app_version(scenario):
+    return "2.10.0" if scenario == "aurral210" else "3.0.1" if V3 else "2.13.0"
+
+
 def bootstrap_body(scenario, user):
     body = {"status": "ok", "authRequired": True, "onboardingRequired": False, "timestamp": "2026-11-04T00:00:00.000Z",
-            "appVersion": "2.10.0" if scenario == "aurral210" else "2.13.0"}
+            "appVersion": app_version(scenario)}
     if scenario != "aurral210":
-        body["api"] = {"version": 1, "features": FEATURES_213}
+        body["api"] = {"version": 2, "features": FEATURES_3} if V3 else {"version": 1, "features": FEATURES_213}
         body["matcher"] = {"available": True, "policyVersion": "aurral-native-6"}
     if user is not None:
         body["user"] = user
         body["authUser"] = user["username"]
-        if scenario != "aurral210":
+        if scenario != "aurral210" and not V3:   # round 29 A: Aurral 3 has no downloadSources
             on = scenario != "no-downloader"
             body["downloadSources"] = {
                 "slskd": {"id": "slskd", "label": "Soulseek", "enabled": on, "configured": on, "priority": 1},
@@ -324,7 +389,7 @@ def trending_body(scenario):
 
 def discover_answer(method, parts, query, body, scenario, user):
     """(status, json) for a Discover route, or None."""
-    accessflow = user["role"] == "admin" or user["permissions"].get("accessFlow") is True
+    accessflow = user["role"] == "admin" or user["permissions"].get("accessPlaylists" if V3 else "accessFlow") is True
     if method == "GET" and parts == ["api", "discover"]:
         everyone = [recommended(ARTIST_A, "Stub Arrows", 1, ["Seed One"], 2),
                     recommended(ARTIST_B, "Low Tide Club", 1, ["Seed One"], 30),
@@ -522,7 +587,7 @@ class Handler(BaseHTTPRequestHandler):
         parts = [p for p in path.split("/") if p]
         user = user_for(scenario)
         if method == "GET" and path == "/api/health":
-            return self.reply(200, {"status": "ok", "appVersion": "2.10.0" if scenario == "aurral210" else "2.13.0"})
+            return self.reply(200, {"status": "ok", "appVersion": app_version(scenario)})
         if method == "POST" and path == "/api/auth/login":
             if str(body.get("username", "")).strip().lower() != USERNAME or body.get("password") != PASSWORD:
                 return self.reply(401, {"error": "Invalid username or password"})
@@ -586,13 +651,19 @@ class Handler(BaseHTTPRequestHandler):
             _, jobs = flows_and_jobs()
             return self.reply(200, jobs)
         if scenario != "aurral210":
+            wire_path = path
+            path = served_path(path)   # round 29 A (D357): Aurral 3's spellings as 2.13's routes; 2.13's are 404
+            if path is None:
+                return self.reply(404, {"error": "Not found"})
+            parts = [p for p in path.split("/") if p]
             if scenario == "slow":
                 time.sleep(2)
             if scenario == "failing" and parts[:2] in (["api", "discover"], ["api", "artists"], ["api", "search"]):
                 return self.reply(502, {"error": "Stub failure"})
             answer = discover_answer(method, parts, query, body, scenario, user)
             if answer is not None:
-                return self.reply(*answer)
+                status, obj = answer
+                return self.reply(status, contract2_body(obj, wire_path))
         return self.reply(404, {"error": "Not found"})
 
     def do_GET(self):

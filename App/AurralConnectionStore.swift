@@ -175,9 +175,12 @@ struct AurralConnectionStore: AurralConnectionStoring {
         self.needsSignIn = connection.map { $0.password == nil && $0.login == nil } ?? false   // fix I1: after a refusal
     }
 
-    /// A session for `connection`; each new login is saved to the Keychain (for the same account only).
+    /// A session for `connection`; each new login is saved to the Keychain (for the same account only). Round 29 A fix
+    /// round 1 (task I2, security M1): seeded with the contract of the bootstrap kept for this account (`.none`, which
+    /// refuses every renamed route, until one is read), so a new session never spells for the wrong Aurral.
     func makeSession(_ connection: AurralConnection) -> AurralSession {
         AurralSession(username: connection.username, password: connection.password, login: connection.login,
+                      contract: self.connection?.account == connection.account ? bootstrap?.capabilities.contract ?? .none : .none,
                       onLogin: { [weak self] login in Task { @MainActor in self?.renewed(login, for: connection.account) } },
                       onRefused: { [weak self] in Task { @MainActor in self?.refused(for: connection.account) } })
     }

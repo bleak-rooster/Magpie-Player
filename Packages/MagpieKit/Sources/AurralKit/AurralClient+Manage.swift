@@ -39,10 +39,14 @@ public extension AurralClient {
         guard AurralRoute.isPlainId(Substring(playlistId)) else {
             throw AurralError.forbidden("delete playlist \(playlistId.count) chars")
         }
+        let contract = await contract   // round 29 A (D353): Aurral 3's spelling on contract 2
         do {
-            let data = try await ok(method: AurralRoute.chartFlowDeleteMethod, path: "api/playlists/shared-playlists/" + playlistId)
+            let data = try await ok(method: AurralRoute.chartFlowDeleteMethod, path: AurralSpelling.playlists(contract: contract) + "/" + playlistId)
             return .queued(operationId: (try? AurralQueued.decode(data))?.operationId)
-        } catch AurralError.notFound { return .alreadyGone }
+        } catch AurralError.notFound {
+            try await confirmGone(playlistId, sentWith: contract)   // round 29 A fix round 1: Aurral may have changed
+            return .alreadyGone
+        }
     }
 
     /// Approve: Aurral adds the copy it held back to the library. `notHeldAnyMore` when the song isn't held any more
