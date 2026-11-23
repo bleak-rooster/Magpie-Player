@@ -21,6 +21,18 @@ final class MirrorNavidrome: @unchecked Sendable {
         /// What the mirror's file said when each write arrived (the pair must be saved first).
         var fileAtWrite: [FavouriteMirrorEntry?] = []
         var file: URL?
+        // Fix round 1
+        /// Every star and unstar as "<host> <method>:<id>" (two Navidrome accounts on two addresses).
+        var hostWrites: [String] = []
+        /// The music folders `getMusicFolders` lists.
+        var folders = [1]
+        /// Every `search3` asked, and how many have answered.
+        var searches: [URLRequest] = []
+        var searchesAnswered = 0
+        /// The next `search3` waits here until released (a step caught mid-way).
+        var pause: DispatchSemaphore?
+        /// `getSong` answers this Subsonic error code instead (a refusal that isn't "not found").
+        var songReadError: Int?
     }
     private let lock = NSLock()
     private var state = State()
@@ -36,6 +48,14 @@ final class MirrorNavidrome: @unchecked Sendable {
     func setDown(_ on: Bool) { locked { $0.down = on } }
     func loseNextAnswer(applied: Bool) { locked { $0.loseNextAnswer = applied } }
     func watchFile(_ url: URL) { locked { $0.file = url } }
+    var hostWrites: [String] { locked { $0.hostWrites } }
+    var searches: [URLRequest] { locked { $0.searches } }
+    var searchesAnswered: Int { locked { $0.searchesAnswered } }
+    func setFolders(_ ids: [Int]) { locked { $0.folders = ids } }
+    func setSongReadError(_ code: Int?) { locked { $0.songReadError = code } }
+    /// The next `search3` waits until `release()` (at most 10 s).
+    func pauseNextSearch() { locked { $0.pause = DispatchSemaphore(value: 0) } }
+    func release() { locked { $0.pause?.signal() } }
     func addSong(_ id: String, title: String = "Lullaby", artist: String = "Artist One", duration: Int? = 201) {
         var row: [String: Any] = ["id": id, "title": title, "artist": artist, "album": "Album One"]
         if let duration { row["duration"] = duration }
@@ -65,17 +85,28 @@ final class MirrorNavidrome: @unchecked Sendable {
     /// Answers the Subsonic calls the mirror makes. Installed before anything else is stubbed for these paths.
     func install(on mock: MockTransport) {
         mock.stub(pathSuffix: "/rest/getMusicFolders") { [self] _ in
-            if locked({ $0.down }) { throw URLError(.cannotConnectToHost) }
-            return Self.ok(["musicFolders": ["musicFolder": [["id": 1, "name": "Music"]]]])
+            let (down, folders) = locked { ($0.down, $0.folders) }
+            if down { throw URLError(.cannotConnectToHost) }
+            return Self.ok(["musicFolders": ["musicFolder": folders.map { ["id": $0, "name": "Music \($0)"] }]])
         }
-        mock.stub(pathSuffix: "/rest/search3") { [self] _ in
-            let (down, songs, albums) = locked { ($0.down, $0.songs, $0.albums) }
+        mock.stub(pathSuffix: "/rest/search3") { [self] r in
+            let pause = locked { s -> DispatchSemaphore? in
+                s.searches.append(r)
+                defer { s.pause = nil }
+                return s.pause
+            }
+            _ = pause?.wait(timeout: .now() + 10)
+            let (down, songs, albums) = locked { s in
+                s.searchesAnswered += 1
+                return (s.down, s.songs, s.albums)
+            }
             if down { throw URLError(.cannotConnectToHost) }
             return Self.ok(["searchResult3": ["song": songs, "album": albums]])
         }
         mock.stub(pathSuffix: "/rest/getSong") { [self] r in
-            let (down, songs, starred) = locked { ($0.down, $0.songs, $0.starred) }
+            let (down, songs, starred, refusal) = locked { ($0.down, $0.songs, $0.starred, $0.songReadError) }
             if down { throw URLError(.cannotConnectToHost) }
+            if let refusal { return Self.failed(refusal) }
             let want = Self.id(r, ["id"])
             guard var row = songs.first(where: { $0["id"] as? String == want }) else { return Self.failed(70) }
             if starred.contains(want ?? "") { row["starred"] = "2026-11-23T10:00:00Z" }
@@ -87,6 +118,7 @@ final class MirrorNavidrome: @unchecked Sendable {
                 return try locked { s in
                     if s.down { throw URLError(.cannotConnectToHost) }
                     s.writes.append("\(method):\(target)")
+                    s.hostWrites.append("\(r.url?.host ?? "") \(method):\(target)")
                     s.fileAtWrite.append(s.file.flatMap { try? AtomicFile.read(FavouriteMirrorLedger.self, from: $0) }?
                         .entries.first { $0.navidromeId == target })
                     let lose = s.loseNextAnswer
@@ -118,8 +150,8 @@ final class MirrorNavidrome: @unchecked Sendable {
     func beside() async throws -> AppModel {
         let model = try await f.aurralOnlyBesideNavidrome()
         model.favouriteMirror.now = { [unowned self] in self.clock }
-        let scope = try #require(model.navidromeScope)
-        nd.watchFile(FavouriteMirrorFile(root: f.tmp, scope: scope).url)
+        let scope = try #require(model.navidromeScope), account = try #require(model.favouriteMirrorAccount)
+        nd.watchFile(FavouriteMirrorFile(root: f.tmp, scope: scope, account: account).url)
         return model
     }
 
@@ -344,11 +376,183 @@ final class MirrorNavidrome: @unchecked Sendable {
         await model.setFavourite(.song("song:1"), true)
         await model.favouriteMirrorSettled()
         let scope = try #require(model.navidromeScope)
-        let file = FavouriteMirrorFile(root: f.tmp, scope: scope)
+        let file = FavouriteMirrorFile(root: f.tmp, scope: scope, account: try #require(model.favouriteMirrorAccount))
         #expect(FileManager.default.fileExists(atPath: file.url.path))
         model.signOut()
         #expect(!FileManager.default.fileExists(atPath: file.url.path))
         #expect(model.favouriteMirror.ledger == nil && model.favouriteMirror.waiting == 0)
+    }
+
+    // MARK: - Fix round 1
+
+    /// I1, M5: Navidrome signed out and another account connected while a step is mid-way: nothing more reaches the
+    /// first account; the second gets its own favourite, on its own list.
+    @Test func mirror_accountSwitchMidStep() async throws {
+        let model = try await beside()
+        defer { model.signOut() }
+        nd.addSong("nd-1")
+        let accountA = try #require(model.favouriteMirrorAccount)
+        nd.pauseNextSearch()
+        await model.setFavourite(.song("song:1"), true)
+        let deadline = Date().addingTimeInterval(10)
+        while nd.searches.isEmpty, Date() < deadline { await Task.yield() }
+        #expect(nd.searches.count == 1, "the step is in its search")
+        model.signOutOfNavidrome()
+        try await model.connectNavidromeBeside(urls: [URL(string: "http://192.168.1.3:4533")!], username: "sam", password: "pw")
+        let accountB = try #require(model.favouriteMirrorAccount)
+        #expect(accountB != accountA)
+        // The owner favourites the same song again, now with the second account beside.
+        await model.setFavourite(.song("song:1"), true)
+        nd.release()
+        await model.favouriteMirrorSettled()
+        #expect(!nd.hostWrites.contains { $0.hasPrefix("192.168.1.2 ") }, "nothing reaches the signed-out account: \(nd.hostWrites)")
+        #expect(nd.hostWrites == ["192.168.1.3 star:nd-1"])
+        #expect(model.favouriteMirror.ledger?.navidromeAccount == accountB)
+        let scope = try #require(model.navidromeScope)
+        #expect(FavouriteMirrorFile(root: f.tmp, scope: scope, account: accountB).load().entry(.song, "song:1")?.done == true)
+        #expect(FavouriteMirrorFile(root: f.tmp, scope: scope, account: accountA).load().entry(.song, "song:1")?.done != true,
+                "A's list keeps its own state")
+        #expect(model.favouriteMirrorWaiting == 0)
+    }
+
+    /// I2: a search that fills its page proves nothing: the item waits. The artist is in the query to keep pages small.
+    @Test func mirror_fullPageWaits() async throws {
+        let model = try await beside()
+        defer { model.signOut() }
+        nd.addSong("nd-1")
+        for i in 2...50 { nd.addSong("nd-\(i)", title: "Other \(i)") }
+        await model.setFavourite(.song("song:1"), true)
+        await model.favouriteMirrorSettled()
+        #expect(nd.writes.isEmpty && model.favouriteMirror.waiting == 1)
+        let query = nd.searches.last.flatMap { MirrorNavidrome.id($0, ["query"]) }
+        #expect(query == "Artist One Lullaby")
+    }
+
+    /// M1: two Aurral items that match one Navidrome item: the second never pairs with it, and an unfavourite of one
+    /// never unstars what the other still wants.
+    @Test func mirror_oneNavidromeItemTwoAurralItems() async throws {
+        let model = try await beside()
+        defer { model.signOut() }
+        f.library.setSongs([.init(id: "song:1", title: "Lullaby"), .init(id: "song:3", title: "Lullaby")])
+        nd.addSong("nd-1")
+        await model.setFavourite(.song("song:1"), true)
+        await model.favouriteMirrorSettled()
+        await model.setFavourite(.song("song:3"), false)
+        await model.favouriteMirrorSettled()
+        #expect(nd.writes == ["star:nd-1"], "song:1 still wants nd-1 favourited")
+        await model.setFavourite(.song("song:3"), true)
+        await model.favouriteMirrorSettled()
+        #expect(nd.writes == ["star:nd-1"])
+        #expect(try ledger(model).entry(.song, "song:3")?.navidromeId == nil, "never paired with song:1's item")
+        #expect(model.favouriteMirror.waiting == 1)
+    }
+
+    /// M2: re-proving a lost answer drops the pair only when Navidrome says the item is gone; another refusal keeps it.
+    @Test func mirror_reproveRefusalKeepsThePair() async throws {
+        let model = try await beside()
+        defer { model.signOut() }
+        nd.addSong("nd-1")
+        nd.loseNextAnswer(applied: false)
+        await model.setFavourite(.song("song:1"), true)
+        await model.favouriteMirrorSettled()
+        nd.setSongReadError(50)   // "not authorised", not "not found"
+        model.runFavouriteMirrorPass(force: true)
+        await model.favouriteMirrorSettled()
+        #expect(nd.writes == ["star:nd-1"], "nothing sent while the re-proof is refused")
+        let entry = try #require(try ledger(model).entry(.song, "song:1"))
+        #expect(entry.navidromeId == "nd-1" && entry.sending)
+        nd.setSongReadError(nil)
+        model.runFavouriteMirrorPass(force: true)
+        await model.favouriteMirrorSettled()
+        #expect(nd.writes == ["star:nd-1", "star:nd-1"] && nd.starred == ["nd-1"])
+    }
+
+    /// M4: the Navidrome account's Finds and Discover libraries unknown (several folders, none learnt): nothing is
+    /// searched or sent, the favourite waits, and it counts as tried. M3: an unfavourite that couldn't be searched waits.
+    @Test func mirror_unknownLibrariesWait() async throws {
+        let model = try await beside()
+        defer { model.signOut() }
+        nd.addSong("nd-1")
+        nd.setFolders([1, 2])
+        await model.setFavourite(.song("song:1"), true)
+        await model.favouriteMirrorSettled()
+        #expect(nd.searches.isEmpty && nd.writes.isEmpty && model.favouriteMirror.waiting == 1)
+        #expect(try ledger(model).entry(.song, "song:1")?.tried == clock)
+        await model.setFavourite(.song("song:2"), false)
+        await model.favouriteMirrorSettled()
+        #expect(try ledger(model).entry(.song, "song:2")?.wants == false, "kept: nothing proved Navidrome lacks it")
+        // Folders unreadable: tried all the same.
+        nd.setDown(true)
+        clock += 2 * 86_400
+        model.runFavouriteMirrorPassIfDue()
+        await model.favouriteMirrorSettled()
+        #expect(try ledger(model).entry(.song, "song:1")?.tried == clock)
+    }
+
+    /// M4: with the account's libraries known, the search is limited to the main ones (never Finds).
+    @Test func mirror_findsLibraryNeverSearched() async throws {
+        let model = try await beside()
+        defer { model.signOut() }
+        let account = try #require(model.favouriteMirrorAccount)
+        f.defaults.set([1, 2], forKey: AppModel.musicFoldersKey(account))
+        f.defaults.set(2, forKey: AppModel.findsLibraryKey(account))
+        nd.setFolders([1, 2])
+        nd.addSong("nd-1")
+        await model.setFavourite(.song("song:1"), true)
+        await model.favouriteMirrorSettled()
+        let folders = nd.searches.last.map { r in
+            URLComponents(url: r.url!, resolvingAgainstBaseURL: false)?.queryItems?.filter { $0.name == "musicFolderId" }
+                .compactMap(\.value) ?? []
+        }
+        #expect(folders == ["1"])
+        #expect(nd.writes == ["star:nd-1"])
+        // A folder Magpie hasn't seen (it could be a new Finds library): wait.
+        nd.setFolders([1, 2, 3])
+        nd.addSong("nd-2", title: "Sunday", duration: 199)
+        await model.setFavourite(.song("song:2"), true)
+        await model.favouriteMirrorSettled()
+        #expect(nd.writes == ["star:nd-1"] && model.favouriteMirror.waiting == 1)
+    }
+
+    /// M7: a favourite also tries what is due (a session in the car never "becomes active").
+    @Test func mirror_favouriteAlsoTriesWhatIsDue() async throws {
+        let model = try await beside()
+        defer { model.signOut() }
+        await model.setFavourite(.song("song:1"), true)
+        await model.favouriteMirrorSettled()
+        nd.addSong("nd-1")
+        clock += 25 * 3_600
+        await model.setFavourite(.song("song:2"), true)
+        await model.favouriteMirrorSettled()
+        #expect(nd.writes == ["star:nd-1"] && model.favouriteMirror.waiting == 1)
+    }
+
+    /// M8: the recording-id rung end to end in the app: Navidrome's rows for the recording, Finds' left out, the lowest
+    /// id of the rest.
+    @Test func mirror_songByRecordingIdInApp() async throws {
+        let model = try await beside()
+        defer { model.signOut() }
+        let rec = "11111111-1111-1111-1111-111111111111"
+        let mock = MockTransport()
+        mock.stub(pathSuffix: "/rest/ping", body: AurralOnlyFixture.ok)
+        mock.stub(method: "POST", pathSuffix: "/auth/login", body: AurralOnlyFixture.loginJSON)
+        mock.stub(pathSuffix: "/api/song") { r in
+            guard MirrorNavidrome.id(r, ["mbz_recording_id"]) == rec else {
+                return MockTransport.Response(status: 200, body: Data("[]".utf8), headers: [:])
+            }
+            let rows: [[String: Any]] = [["id": "nd-9", "title": "Lullaby", "mbzRecordingID": rec, "libraryId": 1],
+                                         ["id": "nd-3", "title": "Lullaby", "mbzRecordingID": rec, "libraryId": 1],
+                                         ["id": "nd-1", "title": "Lullaby", "mbzRecordingID": rec, "libraryId": 7]]
+            return MockTransport.Response(status: 200, body: try JSONSerialization.data(withJSONObject: rows),
+                                          headers: ["X-Total-Count": "3"])
+        }
+        let client = NavidromeClient(endpoint: ServerEndpoint(bases: [AurralOnlyFixture.home]),
+                                     credentials: NavidromeCredentials(username: "jordan", password: "pw"), transport: mock)
+        let item = FavouriteMirrorItem(kind: .song, title: "Lullaby", artist: "Artist One", duration: 200, mbid: MBID(rec))
+        let found = try await model.favouriteMirrorFind(item, client: client, separate: [7])
+        #expect(found == .found("nd-3"))
+        #expect(mock.requests.contains { $0.url?.path.hasSuffix("/api/song") == true })
+        #expect(!mock.requests.contains { $0.url?.path.hasSuffix("/rest/search3") == true }, "the recording rung answered")
     }
 
     // MARK: - Said once (D390)

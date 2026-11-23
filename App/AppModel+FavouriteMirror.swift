@@ -18,10 +18,16 @@ import os
     @ObservationIgnored var chain: Task<Void, Never>?
     /// Tests: the mirror's clock (the daily pass, the 14 days).
     @ObservationIgnored var now: () -> Date = { Date() }
+    /// Fix round 1 (I1): work cancelled by `forget`, still finishing its last await (tests wait for it).
+    @ObservationIgnored var retired: [Task<Void, Never>] = []
 
-    /// Sign-out, or the list no longer belongs to the session: nothing of it stays in memory.
+    /// Sign-out, Navidrome signed out or another Navidrome account connected (fix round 1, I1): the work under way is
+    /// cancelled and nothing of the list stays in memory (its file stays, per account).
     func forget() {
-        chain?.cancel()
+        if let chain {
+            chain.cancel()
+            retired.append(chain)
+        }
         chain = nil
         ledger = nil
         scope = nil
@@ -60,6 +66,13 @@ extension AppModel {
     /// A kind and Aurral id: one item of the mirror's list.
     typealias FavouriteMirrorKey = (kind: FavouriteMirrorKind, id: String)
 
+    /// Fix round 1 (I2): what a search proved: the one match, none (a page that isn't full holds no fit), or nothing
+    /// (no search ran, or the page was full).
+    enum FavouriteMirrorFound: Equatable { case found(String), none, unproven }
+
+    /// The search's page size: a full page proves nothing (I2).
+    nonisolated static let favouriteMirrorPage = 50
+
     /// What one item's step learnt: Navidrome says what Aurral says now (`done`); Navidrome answered and the item still
     /// waits (`answered`: no match yet, or it refused); nothing was asked of Navidrome (`notAsked`: Aurral didn't
     /// describe it, or the owner changed it meanwhile); Navidrome didn't answer (`unanswered`).
@@ -80,6 +93,14 @@ extension AppModel {
         return ids
     }
 
+    /// Fix round 1 (M4): the Navidrome account's libraries as Navidrome (with Aurral) last listed them; nil when never
+    /// learnt (then which of them is Finds' or Discover's is unknown).
+    var favouriteMirrorKnownFolders: Set<Int>? {
+        guard let account = favouriteMirrorAccount, let ids = appDefaults.array(forKey: Self.musicFoldersKey(account)) as? [Int]
+        else { return nil }
+        return Set(ids)
+    }
+
     nonisolated static func flowNoteKey(_ scope: String) -> String { "magpie.favouriteMirror.flowNote." + scope }
 
     /// Hook from `setFavourite` once the library said OK (D389, D390). In Navidrome (with Aurral) nothing happens here.
@@ -97,7 +118,10 @@ extension AppModel {
             return
         }
         _ = saveMirrorLedger()
-        enqueueMirrorWork([key])
+        // Fix round 1 (M7): what else is due goes with it (a session in the car never "becomes active").
+        let due = (favouriteMirror.ledger?.due(now: now) ?? []).map { FavouriteMirrorKey(kind: $0.kind, id: $0.aurralId) }
+            .filter { !($0.kind == key.kind && $0.id == key.id) }
+        enqueueMirrorWork([key] + due)
     }
 
     /// D390: the first favourite of a flow song in Aurral only says, once per account, that it keeps the song.
@@ -132,7 +156,8 @@ extension AppModel {
 
     /// Settings › Navidrome's count: favourites of this library waiting for the Navidrome beside it.
     var favouriteMirrorWaiting: Int {
-        guard favouriteMirrorAccount != nil, favouriteMirror.scope == navidromeScope else { return 0 }
+        guard let account = favouriteMirrorAccount, favouriteMirror.scope == navidromeScope,
+              favouriteMirror.ledger?.navidromeAccount == account else { return 0 }   // fix round 1 (M5)
         return favouriteMirror.waiting
     }
 
@@ -143,12 +168,13 @@ extension AppModel {
             await chain.value
             last = chain
         }
+        while let retired = favouriteMirror.retired.popLast() { await retired.value }
     }
 
     /// Sign-out: the list and the flow note's mark go (the file goes with the scope's downloads too).
     func forgetMirrorLedger(scope: String?) {
         if let scope = scope ?? favouriteMirror.scope {
-            FavouriteMirrorFile(root: dataDirectory, scope: scope).erase()
+            FavouriteMirrorFile.eraseAll(root: dataDirectory, scope: scope)
             appDefaults.removeObject(forKey: Self.flowNoteKey(scope))
         }
         favouriteMirror.forget()
@@ -160,7 +186,7 @@ extension AppModel {
     private func loadMirrorLedger() -> Bool {
         guard let scope = navidromeScope, let account = favouriteMirrorAccount else { return false }
         if favouriteMirror.scope == scope, favouriteMirror.ledger?.navidromeAccount == account { return true }
-        favouriteMirror.ledger = FavouriteMirrorFile(root: dataDirectory, scope: scope).load(navidromeAccount: account)
+        favouriteMirror.ledger = FavouriteMirrorFile(root: dataDirectory, scope: scope, account: account).load()
         favouriteMirror.scope = scope
         favouriteMirror.waiting = favouriteMirror.ledger?.waitingCount ?? 0
         return true
@@ -173,7 +199,7 @@ extension AppModel {
         }
         favouriteMirror.waiting = ledger.waitingCount
         do {
-            try FavouriteMirrorFile(root: dataDirectory, scope: scope).save(ledger)
+            try FavouriteMirrorFile(root: dataDirectory, scope: scope, account: ledger.navidromeAccount).save(ledger)
             return true
         } catch {
             Log.logger("session").error("favourite mirror not saved: \(Log.category(of: error), privacy: .public)")
@@ -200,44 +226,55 @@ extension AppModel {
         }
     }
 
-    /// Whether the mirror may still act for the session it started under (not after a sign-out, a library switch,
-    /// going offline, Navidrome signed out or another Navidrome account, or with its list belonging to another scope).
-    private func favouriteMirrorCurrent(_ generation: Int, scope: String?) -> Bool {
+    /// Whether the mirror may still act for the session and the Navidrome account it started under (not after a
+    /// sign-out, a library switch, going offline, Navidrome signed out or another Navidrome account: fix round 1, I1,
+    /// the account is the one its client was made for), with its list still that scope's and that account's.
+    private func favouriteMirrorCurrent(_ generation: Int, scope: String?, account: String?) -> Bool {
         !Task.isCancelled && favouriteMirrorGeneration == generation && isAurralOnly && !isOffline
             && scope != nil && navidromeScope == scope && favouriteMirror.scope == scope
-            && favouriteMirrorAccount != nil && favouriteMirror.ledger?.navidromeAccount == favouriteMirrorAccount
+            && account != nil && favouriteMirrorAccount == account && favouriteMirror.ledger?.navidromeAccount == account
     }
 
     private func mirrorFavourites(_ keys: [FavouriteMirrorKey], generation: Int) async {
-        let scope = favouriteMirror.scope
-        guard favouriteMirrorCurrent(generation, scope: scope), let client = mirrorNavidromeClient else { return }
+        let scope = favouriteMirror.scope, account = favouriteMirrorAccount
+        guard favouriteMirrorCurrent(generation, scope: scope, account: account), let client = mirrorNavidromeClient
+        else { return }
         let wasUnanswered = favouriteMirror.ledger?.unanswered ?? false
         var answered = false, unanswered = false
+        // Fix round 1 (M4): tried now, whatever the folders read below says (the daily pass waits a day).
+        let now = favouriteMirror.now()
+        for key in keys { favouriteMirror.ledger?.noteTried(key.kind, key.id, now: now) }
+        _ = saveMirrorLedger()
+        // Navidrome's search is kept to its main libraries, never Finds' or Discover's. Fix round 1 (M4): one library
+        // can't have them beside it; several are searched only when Magpie learnt them (in Navidrome (with Aurral)) and
+        // none is new; otherwise nothing is matched and the items wait.
         let separate = favouriteMirrorSeparateLibraries
-        // Navidrome's search is kept to its main libraries, never Finds' or Discover's (unknown: none matched).
-        var canMatch = true
-        if !separate.isEmpty {
-            do {
-                let main = try await client.musicFolders().map(\.id).filter { !separate.contains($0) }
-                client.setLibraryScope(main)
+        var canMatch = false
+        do {
+            let folders = try await client.musicFolders().map(\.id)
+            answered = true
+            if folders.count <= 1 {
+                canMatch = true
+            } else if let known = favouriteMirrorKnownFolders, Set(folders).isSubset(of: known) {
+                let main = folders.filter { !separate.contains($0) }
+                if main.count < folders.count { client.setLibraryScope(main) }
                 canMatch = !main.isEmpty
-                answered = true
-            } catch {
-                canMatch = false
-                if Self.navidromeAnswered(error) { answered = true } else { unanswered = true }
             }
+        } catch {
+            if Self.navidromeAnswered(error) { answered = true } else { unanswered = true }
         }
         if !unanswered {
             for key in keys {
-                guard favouriteMirrorCurrent(generation, scope: scope) else { return }
-                switch await mirrorOne(key, client: client, separate: separate, canMatch: canMatch, generation: generation) {
+                guard favouriteMirrorCurrent(generation, scope: scope, account: account) else { return }
+                switch await mirrorOne(key, client: client, separate: separate, canMatch: canMatch, generation: generation,
+                                       account: account) {
                 case .done, .answered: answered = true
                 case .notAsked: break
                 case .unanswered: unanswered = true
                 }
             }
         }
-        guard favouriteMirrorCurrent(generation, scope: scope) else { return }
+        guard favouriteMirrorCurrent(generation, scope: scope, account: account) else { return }
         if answered || unanswered { favouriteMirror.ledger?.unanswered = !answered }
         _ = saveMirrorLedger()
         // Navidrome answered after a time it didn't: what waits is tried now (D389: "when Navidrome next answers").
@@ -252,14 +289,12 @@ extension AppModel {
     /// One item: describe it from Aurral, re-prove a lost answer, find its Navidrome pair, save the pair, then send.
     /// The step stops as soon as the owner changes the item again (the newer step, queued behind, takes over).
     private func mirrorOne(_ key: FavouriteMirrorKey, client: NavidromeClient, separate: Set<Int>, canMatch: Bool,
-                           generation: Int) async -> FavouriteMirrorOutcome {
+                           generation: Int, account: String?) async -> FavouriteMirrorOutcome {
         let scope = favouriteMirror.scope
         guard var entry = favouriteMirror.ledger?.entry(key.kind, key.id), !entry.done else { return .notAsked }
         let wants = entry.wants
-        func still() -> Bool {
-            favouriteMirrorCurrent(generation, scope: scope) && favouriteMirror.ledger?.entry(key.kind, key.id)?.wants == wants
-        }
-        favouriteMirror.ledger?.noteTried(key.kind, key.id, now: favouriteMirror.now())
+        func current() -> Bool { favouriteMirrorCurrent(generation, scope: scope, account: account) }
+        func still() -> Bool { current() && favouriteMirror.ledger?.entry(key.kind, key.id)?.wants == wants }
         if entry.item == nil {
             // Aurral didn't describe it (yet): nothing is asked of Navidrome; tried again later.
             guard let item = try? await describeInAurral(key), still() else { return .notAsked }
@@ -273,38 +308,55 @@ extension AppModel {
                 guard still() else { return .answered }
                 if starred == wants { return finishMirrorEntry(key, wants: wants) }
             } catch {
-                guard Self.navidromeAnswered(error) else { return .unanswered }
+                // Fix round 1 (M2): only "not found" drops the pair; any other answer or none keeps it "sending".
+                guard Self.navidromeNotFound(error) else { return Self.navidromeAnswered(error) ? .answered : .unanswered }
                 guard still() else { return .answered }
-                // Navidrome no longer has that item: the pair goes, and a fresh match is tried below.
                 favouriteMirror.ledger?.update(key.kind, key.id) { $0.navidromeId = nil; $0.sending = false }
                 entry.navidromeId = nil
                 _ = saveMirrorLedger()
             }
         }
         if entry.navidromeId == nil {
-            var found: String?
+            var found = FavouriteMirrorFound.unproven
             if canMatch, let item = entry.item {
                 do {
-                    found = try await findInNavidrome(item, client: client, separate: separate)
+                    found = try await favouriteMirrorFind(item, client: client, separate: separate)
                 } catch {
                     return Self.navidromeAnswered(error) ? .answered : .unanswered
                 }
             }
             guard still() else { return .answered }
-            guard let found else {
+            switch found {
+            case .unproven:
+                // Fix round 1 (M3, I2): nothing proved either way; a favourite or an unfavourite waits.
+                return canMatch ? .answered : .notAsked
+            case .none:
                 // No match: Aurral's favourite stands and waits; an unfavourite has nothing to undo in Navidrome.
                 if !wants {
                     favouriteMirror.ledger?.remove(key.kind, key.id)
                     _ = saveMirrorLedger()
                 }
                 return .answered
+            case .found(let id):
+                // Fix round 1 (M1): a Navidrome item already paired with another Aurral item is never paired twice:
+                // a favourite waits; an unfavourite leaves it to its pair (which still wants it, or unstars it itself).
+                if favouriteMirror.ledger?.holder(key.kind, navidromeId: id, besides: key.id) != nil {
+                    guard !wants else { return .answered }
+                    favouriteMirror.ledger?.remove(key.kind, key.id)
+                    _ = saveMirrorLedger()
+                    return .done
+                }
+                entry.navidromeId = id
             }
-            entry.navidromeId = found
         }
         guard let target = entry.navidromeId else { return .notAsked }
+        // Fix round 1 (M1): never unstar what another Aurral item still wants favourited.
+        if !wants, favouriteMirror.ledger?.holder(key.kind, navidromeId: target, besides: key.id)?.wants == true {
+            return finishMirrorEntry(key, wants: wants)
+        }
         // The pair, marked "sending", is saved before anything goes to Navidrome (M6); if it can't be, nothing goes.
         favouriteMirror.ledger?.update(key.kind, key.id) { $0.navidromeId = target; $0.sending = true }
-        guard favouriteMirrorCurrent(generation, scope: scope), saveMirrorLedger() else { return .notAsked }
+        guard current(), saveMirrorLedger() else { return .notAsked }
         do {
             try await Self.sendMirrorStar(client, key.kind, target, wants)
         } catch {
@@ -345,25 +397,35 @@ extension AppModel {
         }
     }
 
-    /// Navidrome's pair for `item` (reads only): the recording's rows, else a search by name.
-    private func findInNavidrome(_ item: FavouriteMirrorItem, client: NavidromeClient,
-                                 separate: Set<Int>) async throws -> String? {
+    /// Navidrome's pair for `item` (reads only): the recording's rows, else a search by artist and name (fix round 1,
+    /// I2: the artist in the query keeps the page small; a full page proves nothing).
+    func favouriteMirrorFind(_ item: FavouriteMirrorItem, client: NavidromeClient,
+                             separate: Set<Int>) async throws -> FavouriteMirrorFound {
+        let page = Self.favouriteMirrorPage
+        let query = [item.artist, item.title].filter { !$0.isEmpty }.joined(separator: " ")
         switch item.kind {
         case .song:
-            var byRecording: [Song] = []
-            if let mbid = item.mbid { byRecording = try await client.songs(recordingMBID: mbid, excludingLibrary: nil) }
-            if let found = FavouriteMirrorMatch.song(item, byRecording: byRecording, candidates: [], separate: separate) {
-                return found
+            if let mbid = item.mbid {
+                let byRecording = try await client.songs(recordingMBID: mbid, excludingLibrary: nil)
+                if let found = FavouriteMirrorMatch.song(item, byRecording: byRecording, candidates: [], separate: separate) {
+                    return .found(found)
+                }
             }
-            let found = try await client.search(item.title, songCount: 50, albumCount: 0, artistCount: 0).songs
-            return FavouriteMirrorMatch.song(item, byRecording: [], candidates: found, separate: separate)
+            let found = try await client.search(query, songCount: page, albumCount: 0, artistCount: 0).songs
+            return Self.proven(FavouriteMirrorMatch.song(item, byRecording: [], candidates: found, separate: separate,
+                                                          pageLimit: page), count: found.count)
         case .album:
-            let found = try await client.search(item.title, songCount: 0, albumCount: 50, artistCount: 0).albums
-            return FavouriteMirrorMatch.album(item, candidates: found)
+            let found = try await client.search(query, songCount: 0, albumCount: page, artistCount: 0).albums
+            return Self.proven(FavouriteMirrorMatch.album(item, candidates: found, pageLimit: page), count: found.count)
         case .artist:
-            let found = try await client.search(item.title, songCount: 0, albumCount: 0, artistCount: 50).artists
-            return FavouriteMirrorMatch.artist(item, candidates: found)
+            let found = try await client.search(item.title, songCount: 0, albumCount: 0, artistCount: page).artists
+            return Self.proven(FavouriteMirrorMatch.artist(item, candidates: found, pageLimit: page), count: found.count)
         }
+    }
+
+    private static func proven(_ match: String?, count: Int) -> FavouriteMirrorFound {
+        if let match { return .found(match) }
+        return FavouriteMirrorMatch.isFullPage(count, limit: favouriteMirrorPage) ? .unproven : .none
     }
 
     /// Navidrome's starred state of its item (a read: how a lost answer is re-proven).
@@ -385,6 +447,15 @@ extension AppModel {
         }
     }
 
+    /// Fix round 1 (M2): Navidrome says the item isn't there (Subsonic 70, or HTTP 404).
+    nonisolated static func navidromeNotFound(_ error: Error) -> Bool {
+        switch error as? NavidromeError {
+        case .api(let code, _): code == 70
+        case .http(let status): status == 404
+        default: false
+        }
+    }
+
     /// Navidrome answered (a refusal or a "not found" is an answer); a connection error or a server-path failure isn't.
     nonisolated static func navidromeAnswered(_ error: Error) -> Bool {
         switch error as? NavidromeError {
@@ -394,3 +465,4 @@ extension AppModel {
         }
     }
 }
+

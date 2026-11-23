@@ -177,16 +177,74 @@ import Testing
         }
         let dir = FileManager.default.temporaryDirectory.appending(path: "FavouriteMirror-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
-        let file = FavouriteMirrorFile(root: dir, scope: "abc123")
-        #expect(file.url.path.hasSuffix("Magpie/Audio/abc123/favourite-mirror-abc123.json"))
+        let file = FavouriteMirrorFile(root: dir, scope: "abc123", account: "acct")
+        #expect(file.url.path.hasSuffix("Magpie/Audio/abc123/favourite-mirror-abc123-acct.json"))
         try file.save(ledger)
-        #expect(file.load(navidromeAccount: "acct") == ledger)
-        // Another Navidrome account never inherits this one's list.
-        #expect(file.load(navidromeAccount: "other").entries.isEmpty)
+        #expect(file.load() == ledger)
+        // Fix round 1 (M5): another Navidrome account has its own file and never inherits this one's list.
+        let other = FavouriteMirrorFile(root: dir, scope: "abc123", account: "other")
+        #expect(other.url != file.url && other.load().entries.isEmpty && other.load().navidromeAccount == "other")
+        try other.save(FavouriteMirrorLedger(navidromeAccount: "other"))
+        #expect(file.load() == ledger, "saving B's list leaves A's alone")
+        // A file whose inside names another account reads as empty.
+        try FileManager.default.removeItem(at: other.url)
+        try FileManager.default.copyItem(at: file.url, to: other.url)
+        #expect(other.load().entries.isEmpty)
+        // Every account's file of the scope goes at a sign-out.
+        FavouriteMirrorFile.eraseAll(root: dir, scope: "abc123")
+        #expect(!FileManager.default.fileExists(atPath: file.url.path) && !FileManager.default.fileExists(atPath: other.url.path))
         // A damaged file reads as empty (nothing is sent on its word).
+        try FileManager.default.createDirectory(at: file.url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("{".utf8).write(to: file.url)
-        #expect(file.load(navidromeAccount: "acct").entries.isEmpty)
-        // A scope that isn't a scope name is refused.
-        #expect(throws: (any Error).self) { try FavouriteMirrorFile(root: dir, scope: "../x").save(ledger) }
+        #expect(file.load().entries.isEmpty)
+        // A scope or account that isn't a name is refused.
+        #expect(throws: (any Error).self) { try FavouriteMirrorFile(root: dir, scope: "../x", account: "acct").save(ledger) }
+        #expect(throws: (any Error).self) { try FavouriteMirrorFile(root: dir, scope: "abc123", account: "../x").save(ledger) }
+    }
+
+    // MARK: - Fix round 1
+
+    /// I2: a full page is unproven: the one fit on it may not be the only one.
+    @Test func mirror_fullPageIsNeverExactlyOne() {
+        let fit = Self.nd("nd-1")
+        let page = [fit] + (2...50).map { Self.nd("nd-\($0)", "Other \($0)") }
+        #expect(FavouriteMirrorMatch.song(Self.song(), byRecording: [], candidates: page, separate: [], pageLimit: 50) == nil)
+        #expect(FavouriteMirrorMatch.song(Self.song(), byRecording: [], candidates: Array(page.prefix(49)), separate: [],
+                                          pageLimit: 50) == "nd-1")
+        #expect(FavouriteMirrorMatch.isFullPage(50, limit: 50) && !FavouriteMirrorMatch.isFullPage(49, limit: 50))
+        let albums = [Album(id: "al-1", name: "Things", artist: "Low", songCount: 1, duration: 1)]
+            + (2...50).map { Album(id: "al-\($0)", name: "Other \($0)", artist: "Low", songCount: 1, duration: 1) }
+        let album = FavouriteMirrorItem(kind: .album, title: "Things", artist: "Low")
+        #expect(FavouriteMirrorMatch.album(album, candidates: albums, pageLimit: 50) == nil)
+        #expect(FavouriteMirrorMatch.album(album, candidates: Array(albums.prefix(3)), pageLimit: 50) == "al-1")
+        let artists = [Artist(id: "ar-1", name: "Low", albumCount: 1)]
+            + (2...50).map { Artist(id: "ar-\($0)", name: "Lo \($0)", albumCount: 1) }
+        let artist = FavouriteMirrorItem(kind: .artist, title: "Low")
+        #expect(FavouriteMirrorMatch.artist(artist, candidates: artists, pageLimit: 50) == nil)
+        #expect(FavouriteMirrorMatch.artist(artist, candidates: Array(artists.prefix(2)), pageLimit: 50) == "ar-1")
+    }
+
+    /// M1: one Navidrome item held by two Aurral items of the same kind.
+    @Test func ledger_holderOfANavidromeItem() {
+        var ledger = FavouriteMirrorLedger(navidromeAccount: "acct")
+        ledger.ask(.song, "song:1", wants: true, now: Self.t0)
+        ledger.update(.song, "song:1") { $0.navidromeId = "nd-1"; $0.done = true }
+        ledger.ask(.song, "song:2", wants: false, now: Self.t0)
+        #expect(ledger.holder(.song, navidromeId: "nd-1", besides: "song:2")?.aurralId == "song:1")
+        #expect(ledger.holder(.song, navidromeId: "nd-1", besides: "song:1") == nil)
+        #expect(ledger.holder(.album, navidromeId: "nd-1", besides: "song:2") == nil, "another kind is another item")
+        #expect(ledger.holder(.song, navidromeId: "nd-9", besides: "song:2") == nil)
+    }
+
+    /// M6: an entry whose send's answer is unknown is never dropped (its re-proof is still owed).
+    @Test func ledger_sendingIsNeverDropped() {
+        var ledger = FavouriteMirrorLedger(navidromeAccount: "acct")
+        ledger.ask(.song, "song:sending", wants: true, now: Self.t0)
+        ledger.update(.song, "song:sending") { $0.navidromeId = "nd-1"; $0.sending = true }
+        ledger.expire(now: Self.t0.addingTimeInterval(30 * 86_400))
+        #expect(ledger.entry(.song, "song:sending") != nil, "expire spares it")
+        for i in 0..<5_000 { ledger.ask(.song, "song:\(i)", wants: true, now: Self.t0.addingTimeInterval(TimeInterval(i + 1))) }
+        #expect(ledger.entries.count == FavouriteMirrorLedger.maxEntries)
+        #expect(ledger.entry(.song, "song:sending") != nil, "trim spares it, though it is the oldest")
     }
 }

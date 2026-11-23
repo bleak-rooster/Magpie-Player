@@ -2017,7 +2017,7 @@ if [ -z "${G1_SRC:-}" ]; then
   e3_same "the mirror's Navidrome client named off its two lines" \
     "$(og_lines 'mirrorNavidromeClient' App Packages/MagpieKit/Sources)" \
     "$(printf '%s\n' "App/AppModel+LibrarySource.swift|var mirrorNavidromeClient: NavidromeClient? {" \
-      "$e3_mirror|guard favouriteMirrorCurrent(generation, scope: scope), let client = mirrorNavidromeClient else { return }" | sort)"
+      "$e3_mirror|guard favouriteMirrorCurrent(generation, scope: scope, account: account), let client = mirrorNavidromeClient" | sort)"
   e3_star=("$e3_fav|case .song(let id): on ? try await client.star(id: id) : try await client.unstar(id: id)"
            "$e3_fav|case .album(let id): on ? try await client.star(albumId: id) : try await client.unstar(albumId: id)"
            "$e3_fav|case .artist(let id): on ? try await client.star(artistId: id) : try await client.unstar(artistId: id)"
@@ -2030,7 +2030,7 @@ if [ -z "${G1_SRC:-}" ]; then
   e3_same "the mirror's send called off its one line" \
     "$(og_lines 'sendMirrorStar[[:space:]]*\(' App Packages/MagpieKit/Sources | grep -v '|private nonisolated static func sendMirrorStar(')" \
     "$e3_mirror|try await Self.sendMirrorStar(client, key.kind, target, wants)"
-  e3_order=$(awk '/^    private func mirrorOne\(/{f=1} f && /guard favouriteMirrorCurrent\(generation, scope: scope\), saveMirrorLedger\(\) else/{print "save"} f && /sendMirrorStar\(client/{print "send"; exit}' "$og_root/$e3_mirror" | tr '\n' ' ')
+  e3_order=$(awk '/^    private func mirrorOne\(/{f=1} f && /guard current\(\), saveMirrorLedger\(\) else/{print "save"} f && /sendMirrorStar\(client/{print "send"; exit}' "$og_root/$e3_mirror" | tr '\n' ' ')
   [ "$e3_order" = "save send " ] || { echo "G1: $e3_mirror: the mirror sends to Navidrome before its pair is saved (D389): $e3_order" >&2; bad=1; }
 fi
 

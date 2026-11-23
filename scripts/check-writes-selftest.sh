@@ -771,7 +771,7 @@ e3_inplace=(
   "App/AppModel+Home.swift|append|extension AppModel { func plantedMirrorStar() async throws { try await mirrorNavidromeClient?.star(id: \"x\") } }"
   "App/AppModel+Playlists.swift|append|extension AppModel { func plantedStar(_ id: String) async throws { try await request { try await \$0.star(id: id) } } }"
   "App/AppModel+FavouriteMirror.swift|append|extension AppModel { func plantedSend(_ c: NavidromeClient) async throws { try await Self.sendMirrorStar(c, .song, \"x\", true) } }"
-  "App/AppModel+FavouriteMirror.swift|sed|s/^        guard favouriteMirrorCurrent(generation, scope: scope), saveMirrorLedger() else { return .notAsked }$/        _ = favouriteMirrorCurrent(generation, scope: scope)/"
+  "App/AppModel+FavouriteMirror.swift|sed|s/^        guard current(), saveMirrorLedger() else { return .notAsked }$/        _ = current()/"
 )
 for entry in "${e3_inplace[@]}"; do
   rel="${entry%%|*}" rest="${entry#*|}"

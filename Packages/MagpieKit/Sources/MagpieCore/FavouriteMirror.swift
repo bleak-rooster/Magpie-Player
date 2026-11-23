@@ -29,9 +29,10 @@ public struct FavouriteMirrorItem: Codable, Sendable, Hashable {
 /// candidate tagged with another id, never a copy in Finds or Discover's library.
 public enum FavouriteMirrorMatch {
     /// A song: `byRecording` are Navidrome's rows for the item's recording id (with their library ids), `candidates`
-    /// what a search by title found. `separate`: Finds' and Discover's libraries, never taken.
+    /// what a search by name found. `separate`: Finds' and Discover's libraries, never taken. `pageLimit`: the search's
+    /// page size; a full page proves nothing (fix round 1, I2: the one fit on it may not be the only one).
     public static func song(_ item: FavouriteMirrorItem, byRecording: [Song], candidates: [Song],
-                            separate: Set<Int>) -> String? {
+                            separate: Set<Int>, pageLimit: Int? = nil) -> String? {
         func inMain(_ song: Song) -> Bool {
             // A search row carries no library: the search itself was limited to the main libraries.
             guard let library = song.libraryId else { return true }
@@ -46,27 +47,34 @@ public enum FavouriteMirrorMatch {
                 && SongIdentity.same(title: item.title, artist: item.artist, duration: item.duration,
                                      as: c.title, artist: c.artist, duration: c.duration)
         }
+        guard !isFullPage(candidates.count, limit: pageLimit) else { return nil }
         return exactlyOne(fits.map(\.id))
     }
 
     /// An album: by release group id when both carry one, else exactly one with the same folded album artist and name.
-    public static func album(_ item: FavouriteMirrorItem, candidates: [Album]) -> String? {
+    public static func album(_ item: FavouriteMirrorItem, candidates: [Album], pageLimit: Int? = nil) -> String? {
         if let mbid = item.mbid, let lowest = candidates.filter({ $0.releaseGroupMBID == mbid }).map(\.id).min() {
             return lowest
         }
         let title = fold(item.title), artist = SongIdentity.artistKey(item.artist)
-        guard !title.isEmpty, !artist.isEmpty else { return nil }
+        guard !title.isEmpty, !artist.isEmpty, !isFullPage(candidates.count, limit: pageLimit) else { return nil }
         return exactlyOne(candidates.filter {
             compatible(item.mbid, $0.releaseGroupMBID) && fold($0.name) == title && SongIdentity.artistKey($0.artist) == artist
         }.map(\.id))
     }
 
     /// An artist: by MusicBrainz id when both carry one, else exactly one with the same folded name.
-    public static func artist(_ item: FavouriteMirrorItem, candidates: [Artist]) -> String? {
+    public static func artist(_ item: FavouriteMirrorItem, candidates: [Artist], pageLimit: Int? = nil) -> String? {
         if let mbid = item.mbid, let lowest = candidates.filter({ $0.mbid == mbid }).map(\.id).min() { return lowest }
         let name = SongIdentity.artistKey(item.title)
-        guard !name.isEmpty else { return nil }
+        guard !name.isEmpty, !isFullPage(candidates.count, limit: pageLimit) else { return nil }
         return exactlyOne(candidates.filter { compatible(item.mbid, $0.mbid) && SongIdentity.artistKey($0.name) == name }.map(\.id))
+    }
+
+    /// Fix round 1 (I2): a search answered a whole page, so there may be more past it: "exactly one" is unproven.
+    public static func isFullPage(_ count: Int, limit: Int?) -> Bool {
+        guard let limit else { return false }
+        return count >= limit
     }
 
     /// Case, accents, width and punctuation folded (an album's name compared whole).
@@ -160,6 +168,11 @@ public struct FavouriteMirrorLedger: Codable, Sendable, Equatable {
         entries.removeAll { $0.kind == kind && $0.aurralId == id }
     }
 
+    /// Fix round 1 (M1): another Aurral item of the same kind paired with this Navidrome item, if any.
+    public func holder(_ kind: FavouriteMirrorKind, navidromeId: String, besides aurralId: String) -> FavouriteMirrorEntry? {
+        entries.first { $0.kind == kind && $0.navidromeId == navidromeId && $0.aurralId != aurralId }
+    }
+
     public func entry(_ kind: FavouriteMirrorKind, _ id: String) -> FavouriteMirrorEntry? {
         index(kind, id).map { entries[$0] }
     }
@@ -180,55 +193,74 @@ public struct FavouriteMirrorLedger: Codable, Sendable, Equatable {
         update(kind, id) { $0.tried = now }
     }
 
-    /// Drops what has waited more than 14 days. A done pair stays: an unfavourite follows it.
+    /// Drops what has waited more than 14 days. A done pair stays: an unfavourite follows it. Fix round 1 (M6): an
+    /// entry still "sending" stays too: its re-proof is owed whatever its age.
     public mutating func expire(now: Date) {
-        entries.removeAll { !$0.done && now.timeIntervalSince($0.since) > Self.keepWaiting }
+        entries.removeAll { !$0.done && !$0.sending && now.timeIntervalSince($0.since) > Self.keepWaiting }
     }
 
     private func index(_ kind: FavouriteMirrorKind, _ id: String) -> Int? {
         entries.firstIndex { $0.kind == kind && $0.aurralId == id }
     }
 
-    /// Over 5,000: the oldest done pairs go first (a fresh match finds them again), then the oldest waiting.
+    /// Over 5,000: the oldest done pairs go first (a fresh match finds them again), then the oldest waiting; never one
+    /// still "sending" (fix round 1, M6).
     private mutating func trim() {
         while entries.count > Self.maxEntries {
-            let pool = entries.indices.filter { entries[$0].done }
-            let candidates = pool.isEmpty ? Array(entries.indices) : pool
+            let pool = entries.indices.filter { entries[$0].done && !entries[$0].sending }
+            let candidates = pool.isEmpty ? entries.indices.filter { !entries[$0].sending } : pool
             guard let oldest = candidates.min(by: { entries[$0].since < entries[$1].since }) else { return }
             entries.remove(at: oldest)
         }
     }
 }
 
-/// Where the list is kept: `Magpie/Audio/<scope>/favourite-mirror-<scope>.json`, beside the scope's downloads, so a
-/// sign-out or a library switch (E1's per-scope erase, D379) takes it with them.
+/// Where the list is kept: `Magpie/Audio/<scope>/favourite-mirror-<scope>-<account>.json`, beside the scope's
+/// downloads, so a sign-out or a library switch (E1's per-scope erase, D379) takes it with them. Fix round 1 (M5): one
+/// file per Navidrome account, so connecting another account never overwrites the first one's pairs.
 public struct FavouriteMirrorFile: Sendable {
+    public static let prefix = "favourite-mirror-"
     public let url: URL
     let scope: String
+    let account: String
 
-    public init(root: URL, scope: String) {
+    public init(root: URL, scope: String, account: String) {
         self.scope = scope
-        url = root.appending(path: "Magpie/Audio", directoryHint: .isDirectory)
-            .appending(path: scope, directoryHint: .isDirectory).appending(path: "favourite-mirror-\(scope).json")
+        self.account = account
+        url = Self.folder(root: root, scope: scope).appending(path: "\(Self.prefix)\(scope)-\(account).json")
     }
 
-    /// Written atomically; refused for anything but a scope name (never a path).
+    static func folder(root: URL, scope: String) -> URL {
+        root.appending(path: "Magpie/Audio", directoryHint: .isDirectory).appending(path: scope, directoryHint: .isDirectory)
+    }
+
+    static func isName(_ text: String) -> Bool { text.wholeMatch(of: /[A-Za-z0-9_-]{1,64}/) != nil }
+
+    /// Written atomically; refused for anything but a scope and an account name (never a path).
     public func save(_ ledger: FavouriteMirrorLedger) throws {
-        guard scope.wholeMatch(of: /[A-Za-z0-9_-]{1,64}/) != nil else { throw CocoaError(.fileWriteInvalidFileName) }
+        guard Self.isName(scope), Self.isName(account), ledger.navidromeAccount == account else {
+            throw CocoaError(.fileWriteInvalidFileName)
+        }
         try AtomicFile.write(ledger, to: url)
     }
 
-    /// The account's list; empty when there is none, it can't be read or decoded, it is another version, or it belongs
-    /// to another Navidrome account (nothing is ever sent on a damaged file's word).
-    public func load(navidromeAccount: String) -> FavouriteMirrorLedger {
-        let empty = FavouriteMirrorLedger(navidromeAccount: navidromeAccount)
-        guard scope.wholeMatch(of: /[A-Za-z0-9_-]{1,64}/) != nil,
+    /// The account's list; empty when there is none, it can't be read or decoded, it is another version, or it names
+    /// another Navidrome account (nothing is ever sent on a damaged file's word).
+    public func load() -> FavouriteMirrorLedger {
+        let empty = FavouriteMirrorLedger(navidromeAccount: account)
+        guard Self.isName(scope), Self.isName(account),
               let saved = try? AtomicFile.read(FavouriteMirrorLedger.self, from: url),
-              saved.version == FavouriteMirrorLedger.version, saved.navidromeAccount == navidromeAccount else { return empty }
+              saved.version == FavouriteMirrorLedger.version, saved.navidromeAccount == account else { return empty }
         return saved
     }
 
-    public func erase() {
-        try? FileManager.default.removeItem(at: url)
+    /// Sign-out: every account's list of the scope goes.
+    public static func eraseAll(root: URL, scope: String) {
+        guard isName(scope) else { return }
+        let folder = folder(root: root, scope: scope)
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        for name in names where name.hasPrefix(prefix + scope) && name.hasSuffix(".json") {
+            try? FileManager.default.removeItem(at: folder.appending(path: name))
+        }
     }
 }
