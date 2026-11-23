@@ -102,15 +102,19 @@ final class CarPlayLibraryAdapter: CarPlayLibrary {
         // Round 22 R22A (D185): downloaded Discover playlists stay out too (the account's saved Discover ids). Round 28
         // O4 (D347): the playlists holding a download (Q3), and with D300 the flows on the phone.
         if model.isOffline { return await offlinePlaylists(combined: combined) }
-        let all = try await model.request { try await $0.playlists() }.filter { !model.leavesOutOfPlaylists($0) }   // Y6, D188
+        // Round 29 C (D366, D367): which of Discover's follow Settings › Aurral › Aurral playlists, as on the phone.
+        let read = try await model.request { try await $0.playlists() }
+        let pass = model.placementPass()   // fix round 1 (review M2): read once for the list
+        let all = read.filter { !pass.leavesOutOfPlaylists($0) }   // Y6, D188
         let shown = model.shownPlaylists(all)   // All or Yours, as on the phone (D179)
         guard combined else { return shown }
         return model.carPlaylistsWithFlows(shown, flows: try await model.discoverPlaylists())
     }
 
-    /// Y6: Library › Discover. Round 28 O4 (D347): offline, the flows on the phone (O2's saved Discover file).
+    /// Y6: Library › Discover. Round 28 O4 (D347): offline, the flows on the phone (O2's saved Discover file). Round 29 C
+    /// (D367): without the user's own Aurral playlists while they live in Playlists.
     func discoverPlaylists() async throws -> [Playlist] {
-        if model.isOffline { return await model.offlineFlows() }
+        if model.isOffline { return await model.offlineDiscoverFlows() }
         return try await model.discoverPlaylists()
     }
 

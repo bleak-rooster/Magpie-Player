@@ -345,10 +345,12 @@ extension AppModel {
         await refreshDiscover(waitingAtMost: Self.discoverWait)   // Round 13 Z2: never held up by a slow Aurral
         guard !discover.flowsNotPermitted else { return [] }   // round 14: no accessFlow, Discover hides
         // Round 23 R23F (D189, D190): the user's own, and other users' only with "Show everyone's flows" on.
-        if !discover.playlists.isEmpty { return discover.playlists.map(\.playlist).filter(isShownInDiscover) }
+        // Round 29 C fix round 1 (review M2): placed in one pass (`placementPass`), read once.
+        let pass = placementPass()
+        if !discover.playlists.isEmpty { return discover.playlists.map(\.playlist).filter(pass.isShownInDiscover) }
         let ids = discoverPlaylistIds
         guard !ids.isEmpty else { return [] }
-        return try await request { try await $0.playlists() }.filter { ids.contains($0.id) && isShownInDiscover($0) }
+        return try await request { try await $0.playlists() }.filter { ids.contains($0.id) && pass.isShownInDiscover($0) }
     }
 
     /// The flow a Discover playlist belongs to, if known.

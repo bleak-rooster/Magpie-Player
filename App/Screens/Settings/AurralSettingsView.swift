@@ -1,5 +1,6 @@
 import AurralKit
 import DesignSystem
+import MagpieCore
 import SwiftUI
 
 /// Round 13 items 1 and 14: Settings › Accounts & Servers › Aurral. Off until set up: the address, a username and a
@@ -32,6 +33,15 @@ struct AurralSettingsView: View {
                 }
             }
             .disabled(model.isOffline)
+            // Round 29 C fix round 1 (design H1): the Aurral playlists choice sends nothing, so it stays usable offline,
+            // outside the disabled group, under the same condition as the signed-in sections.
+            if model.discover.connection != nil, !signsInAgain {
+                placementSection
+            }
+            if let connection = model.discover.connection, !signsInAgain {
+                Group { connectedRest(connection) }
+                    .disabled(model.isOffline)
+            }
         }
         .navigationTitle("Aurral")
         .navigationBarTitleDisplayMode(.inline)
@@ -132,7 +142,7 @@ struct AurralSettingsView: View {
         } footer: {
             Text(AurralCopy.compatibilityNote(model.discover.health) ?? AurralCopy.connectedFooter)
         }
-        // Round 22 R22A (D186, D188): new flows' songs, and Discover's playlists in Playlists.
+        // Round 22 R22A (D186): new flows' songs.
         Section {
             Toggle(AurralAutoDownloadCopy.autoDownload, isOn: Binding(get: { model.autoDownloadNewFlows },
                                                                       set: { model.autoDownloadNewFlows = $0 }))
@@ -140,13 +150,11 @@ struct AurralSettingsView: View {
         } footer: {
             Text(AurralAutoDownloadCopy.autoDownloadFooter)
         }
-        Section {
-            Toggle(AurralAutoDownloadCopy.showInPlaylists, isOn: Binding(get: { model.showDiscoverInPlaylists },
-                                                                         set: { model.showDiscoverInPlaylists = $0 }))
-                .accessibilityIdentifier("aurral-show-in-playlists")
-        } footer: {
-            Text(AurralAutoDownloadCopy.showInPlaylistsFooter)
-        }
+    }
+
+    /// Round 29 C fix round 1 (design H1): the signed-in sections after the Aurral playlists choice (which sits between
+    /// the two halves, outside the offline-disabled group).
+    @ViewBuilder private func connectedRest(_ connection: AurralConnection) -> some View {
         // Round 23 R23F (D190): other people's flows in Discover too.
         Section {
             Toggle(EveryonesFlowsCopy.toggle, isOn: Binding(get: { model.showEveryonesFlows },
@@ -250,6 +258,40 @@ struct AurralSettingsView: View {
         } catch {
             self.error = AurralCopy.message(for: error)
         }
+    }
+}
+
+/// Round 29 C (owner, 2026-11-23, item 2; D365, D368, supersedes D188's toggle): Settings › Aurral › Aurral playlists:
+/// In Discover / In Playlists / In Discover and Playlists, one row each with a checkmark on the chosen one (text plus a symbol), the
+/// footer saying what the choice does, and (round 29 B, D362) how many old copies of flows Magpie hides. Shown only
+/// with Aurral signed in; usable offline too (fix round 1, design H1: switching sends nothing).
+extension AurralSettingsView {
+    @ViewBuilder var placementSection: some View {
+        Section {
+            Picker(AurralPlaylistPlacementCopy.title, selection: Binding(get: { model.aurralPlaylistPlacement },
+                                                                         set: { model.aurralPlaylistPlacement = $0 })) {
+                ForEach(AurralPlaylistPlacement.allCases, id: \.self) { placement in
+                    Text(placement.title)
+                        .frame(minHeight: Tokens.minHitSize)
+                        .tag(placement)
+                        .accessibilityLabel(placement.accessibilityLabel)   // fix round 1 (design M2)
+                        .accessibilityIdentifier("aurral-placement-\(placement.rawValue)")
+                }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+            .accessibilityIdentifier("aurral-playlist-placement")
+        } header: {
+            Text(AurralPlaylistPlacementCopy.title)
+        } footer: {
+            Text(Self.placementFooter(model.aurralPlaylistPlacement, oldCopies: model.placementOldCopiesCount))
+                .accessibilityIdentifier("aurral-placement-footer")
+        }
+    }
+
+    /// The footer: what the choice does, then the old copies' line when there are any.
+    static func placementFooter(_ placement: AurralPlaylistPlacement, oldCopies: Int) -> String {
+        AurralPlaylistPlacementCopy.footer(placement, oldCopies: oldCopies)
     }
 }
 
