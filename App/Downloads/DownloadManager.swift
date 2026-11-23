@@ -181,6 +181,11 @@ final class DownloadManager {
     @ObservationIgnored var keepAwakeWatch: Task<Void, Never>?
     /// Round 13 item 7 (+CacheQuality): the one cache replacement fetching, or held for its swap.
     @ObservationIgnored var cacheRefresh = CacheRefreshState()
+    /// Round 29 E1 fix round 1 (task I4, D382): the library is busy (429) until its `Retry-After`: nothing that needs
+    /// the network starts (downloads, pre-downloads, covers) until `libraryBusyEnded`. `onLibraryBusy` is told of a busy
+    /// answer to a file (its seconds).
+    @ObservationIgnored var isLibraryBusy: @MainActor () -> Bool = { false }
+    @ObservationIgnored var onLibraryBusy: (@MainActor (Int) -> Void)?
     /// Whether playback holds a song now (the current one, or the engine's window): its cached file isn't swapped.
     @ObservationIgnored var isSongInUse: @MainActor (String) -> Bool = { _ in false }
 
@@ -638,7 +643,7 @@ final class DownloadManager {
             if jobs[i].kind == .cache, let cap = cacheRunCap, cacheRunning >= cap { continue }
             let needsNetwork = jobs[i].kind == .replace || kinds[jobs[i].songId] == nil
             if jobs[i].isManual, needsNetwork, !allowed { jobs[i].state = .waiting; continue }
-            if needsNetwork, isHeld { continue }   // P1: paused, or Magpie is in the background
+            if needsNetwork, isHeld || isLibraryBusy() { continue }   // P1: paused, or in the background; R29 E1: busy
             guard activeRuns.count < runCap(prefs) else { continue }
             let songId = jobs[i].songId
             guard !activeRuns.values.contains(songId) else { continue }
@@ -807,6 +812,13 @@ final class DownloadManager {
     private func fail(_ id: UUID, _ error: Error) {
         Log.logger("downloads").error("download failed: \(Log.category(of: error), privacy: .public)")
         guard let i = jobs.firstIndex(where: { $0.id == id }) else { return }
+        // Round 29 E1 fix round 1 (task I4, D382): busy is an answer, never "Couldn't download": the job waits its turn.
+        if let seconds = Self.busySeconds(error) {
+            jobs[i].state = .queued
+            jobs[i].needsNetwork = true
+            onLibraryBusy?(seconds)
+            return
+        }
         if jobs[i].isManual, AppModel.isConnectionError(error) {
             // Maybe the server dropped (I3): it waits while the app probes the server. A drop it confirms costs
             // nothing; a server that answers makes this a real attempt (`serverAnswered`).
@@ -823,6 +835,20 @@ final class DownloadManager {
             invalidPreDownloads.insert(Self.key(job.songId, job.quality))
         }
         savePending()
+    }
+
+    /// Round 29 E1 fix round 1 (task I4): a fetch the library answered 429: its wait in seconds (60 when the background
+    /// session's answer carries no `Retry-After`).
+    nonisolated static func busySeconds(_ error: Error) -> Int? {
+        if let busy = error as? AudioFetchBusy { return busy.retryAfter }
+        if case BackgroundAudioFetcher.FetchError.status(429)? = error as? BackgroundAudioFetcher.FetchError { return 60 }
+        return nil
+    }
+
+    /// Round 29 E1 fix round 1 (task I4): the busy spell is over: what waited goes.
+    func libraryBusyEnded() {
+        pump()
+        fetchCovers()
     }
 
     /// "Downloads are full": this job and every queued manual one stop; what already arrived stays.
@@ -853,7 +879,7 @@ final class DownloadManager {
     /// a fetch of an earlier one saves nothing.
     private func pumpCovers() {
         let prefs = preferences().normalised()
-        while coversRunning < Self.maxCoverFetches, !coverQueue.isEmpty, manualAllowed(prefs), !isHeld {
+        while coversRunning < Self.maxCoverFetches, !coverQueue.isEmpty, manualAllowed(prefs), !isHeld, !isLibraryBusy() {
             let (id, isArtist) = coverQueue.removeFirst()
             guard let url = isArtist ? artistCoverURL(id) : coverArtURL(id) else { continue }
             coversInFlight.insert(id)
@@ -880,6 +906,11 @@ final class DownloadManager {
                     let data = try Data(contentsOf: fetched.file)
                     guard self?.isLive(gen) == true, self?.coverEpoch == epoch else { return }   // SN6: still wanted
                     try await store.saveCover(data, coverArtId: id)
+                } catch let busy as AudioFetchBusy {   // Round 29 E1 fix round 1 (I4): asked again after the wait
+                    if self?.isLive(gen) == true, self?.coverEpoch == epoch {
+                        if isArtist { self?.pendingArtistCovers.append(id) } else { self?.pendingCovers.append(id) }
+                        self?.onLibraryBusy?(busy.retryAfter)
+                    }
                 } catch AudioStoreError.notReady {
                     if self?.isLive(gen) == true, self?.coverEpoch == epoch, self?.pendingCovers.contains(id) == false,
                        self?.pendingArtistCovers.contains(id) == false {

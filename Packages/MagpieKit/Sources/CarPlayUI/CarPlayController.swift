@@ -50,6 +50,8 @@ public enum CarPlayAvailability: Sendable, Hashable {
     /// A session is saved but the iPhone hasn't been unlocked since it restarted.
     case locked
     case notSetUp
+    /// Round 29 E1 fix round 1 (design H2, D379): the library is changing where it plays from.
+    case switching
     /// Signed in; `account` changes when a different server or user signs in.
     case ready(account: String)
 }
@@ -135,6 +137,7 @@ public final class CarPlayController: NSObject {
         switch new {
         case .locked: showStateRoot(.locked)
         case .notSetUp: showStateRoot(.notSetUp)
+        case .switching: showStateRoot(.switching)
         case .ready: showTabs()
         }
     }

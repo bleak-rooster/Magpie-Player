@@ -21,6 +21,8 @@ enum LibraryChoiceAvailability: Equatable, Sendable {
     case needsAurral3
     /// No Navidrome account: "Connect Navidrome to choose this." with Connect Navidrome.
     case needsNavidromeAccount
+    /// Fix round 1 (design M6): Aurral's version isn't read yet: "Checking your Aurral…".
+    case checking
 }
 
 /// Settings › Aurral › Your library › Play your library from, as it reads now (D376).
@@ -66,9 +68,34 @@ enum LibrarySwitchStep: String, CaseIterable, Sendable {
     @ObservationIgnored var resuming: Task<Void, Never>?
     @ObservationIgnored var connectionWatch: Task<Void, Never>?
     @ObservationIgnored var now: () -> Date = { Date() }
+    // Round 29 E1 fix round 1
+    /// Task I1: the Aurral session (its login) under which the library refused the password. A new login (Sign In Again,
+    /// or Aurral renewing it, which saves the library password again: plan §2.2) lets the library be tried again.
+    @ObservationIgnored var refusedLogin: AurralLogin?
+    /// Design H1: a step of a switch failed (or its journal can't be read with the phone unlocked): "Couldn't finish
+    /// changing your library." with Try Again, which runs the idempotent steps again.
+    var switchFailed = false
+    /// The journal Try Again finishes (nil: read it again).
+    @ObservationIgnored var failedJournal: LibrarySwitchJournal?
+    /// Design M1: "Changing where your library plays from…" (in the app) or "Finishing the switch…" (at launch).
+    var finishingKind = LibrarySwitchKind.changing
+    /// Task I4: the wake at `busyUntil` (tests turn it off and wake by hand).
+    @ObservationIgnored var busyWakes = true
+    @ObservationIgnored var busyWake: Task<Void, Never>?
+    /// Design H1: whether protected data is readable (an unreadable journal is "waiting for unlock" only when it isn't).
+    @ObservationIgnored var protectedDataAvailable: () -> Bool = { ProtectedDataSnapshot.shared.isAvailable() }
+    // Round 29 E1 fix round 1 end
 
     init(journal: any LibrarySwitchJournalStoring) { self.journal = journal }
 }
+
+/// Round 29 E1 fix round 1 (task I5): the library can't be asked now (Aurral only blocked); pages say why.
+struct LibraryBlocked: Error, Equatable {
+    var block: LibraryBlock
+}
+
+/// Round 29 E1 fix round 1 (design M1): an in-app switch, or one finished at launch.
+enum LibrarySwitchKind: Equatable, Sendable { case changing, resuming }
 
 /// A switch was stopped at a step by a test (the app "killed").
 struct LibrarySwitchStopped: Error {}
@@ -146,7 +173,8 @@ extension AppModel {
         return LibraryChoice(
             current: current,
             navidrome: current == .navidrome || hasNavidromeAccount ? .selectable : .needsNavidromeAccount,
-            aurralOnly: current == .aurralOnly || aurralContract == .v2_3x ? .selectable : .needsAurral3)
+            aurralOnly: current == .aurralOnly || aurralContract == .v2_3x ? .selectable
+                : discover.bootstrap == nil ? .checking : .needsAurral3)
     }
 
     /// Round 29 B's hint (D364, Q7) points here: shown while Aurral only can be chosen and isn't on.
@@ -203,15 +231,35 @@ extension AppModel {
     /// D378: the library's answer refused the password in Aurral only: signed out of the library, not a switch.
     func noteLibraryRefused(_ error: Error) {
         guard isAurralOnly, (error as? NavidromeError) == .badCredentials else { return }
+        markLibraryRefused()
+    }
+
+    /// Fix round 1 (task I1, M7): the library refused the password under this Aurral login (a request's answer, or a
+    /// reconnect's login): nothing more is sent until Aurral is signed in again.
+    func markLibraryRefused() {
+        guard isAurralOnly else { return }
         librarySource.refused = true
+        librarySource.refusedLogin = discover.connection?.login
         setBoxedClient(nil)   // nothing streams from Aurral until signed in again; the phone's songs still play
+    }
+
+    /// Fix round 1 (task I5): in Aurral only a refused password reads, on pages, as signed out (not a server error).
+    func libraryError(_ error: Error) -> Error {
+        guard isAurralOnly, (error as? NavidromeError) == .badCredentials else { return error }
+        return LibraryBlocked(block: .signedOut)
     }
 
     /// D378: Aurral's connection changed (signed in again, a new password, refused): the Aurral-only session follows.
     /// Signed in again with the same account rebuilds the library client; another account is never picked up here
     /// (Settings signs out first).
     func aurralConnectionChanged() {
+        forgetStaleAurralOnlyChoice()   // fix round 1 (task I3)
         guard isAurralOnly, let current = session, let connection = discover.connection else { return }
+        // Fix round 1 (task I1): signed in again (a new login): the library is tried again.
+        if librarySource.refused, connection.login != librarySource.refusedLogin {
+            librarySource.refused = false
+            librarySource.refusedLogin = nil
+        }
         guard Self.libraryScope(base: connection.base, username: connection.username, source: .aurralOnly) == navidromeScope
         else { return }
         let block = libraryBlock
@@ -221,6 +269,21 @@ extension AppModel {
             Task { [weak self] in await self?.reconnect(rebuildAlways: true) }
         } else if block != nil, boxedClient != nil {
             setBoxedClient(nil)
+        }
+    }
+
+    /// Fix round 1 (task I3): in Navidrome (with Aurral), Aurral connected from Settings never opens the next launch in
+    /// an Aurral-only choice an earlier run left for that account.
+    func forgetStaleAurralOnlyChoice() {
+        guard session?.source == .navidrome, !librarySource.finishingSwitch, let connection = discover.connection else { return }
+        let key = Self.librarySourceKeyPrefix + Self.aurralAccountKey(connection)
+        if appDefaults.string(forKey: key) == LibrarySource.aurralOnly.rawValue { appDefaults.removeObject(forKey: key) }
+    }
+
+    /// Fix round 1 (task I3): sign-out of everything forgets every saved choice.
+    func forgetLibrarySourceChoices() {
+        for key in appDefaults.dictionaryRepresentation().keys where key.hasPrefix(Self.librarySourceKeyPrefix) {
+            appDefaults.removeObject(forKey: key)
         }
     }
 
@@ -248,7 +311,6 @@ extension AppModel {
             disconnectAurral()
             throw AurralOnlyNeedsAurral3()
         }
-        saveLibrarySource(.aurralOnly, aurralAccount: Self.aurralAccountKey(connection))
         let session = aurralOnlySession(connection)
         let login: LoginResult
         do {
@@ -257,6 +319,7 @@ extension AppModel {
             disconnectAurral()
             throw error
         }
+        saveLibrarySource(.aurralOnly, aurralAccount: Self.aurralAccountKey(connection))   // fix round 1 (I3): once connected
         librarySource.navidromeBeside = nil
         librarySource.refused = false
         beginSession(Session(client: session.client, endpoint: session.endpoint, credentials: session.credentials,
@@ -309,12 +372,56 @@ extension AppModel {
         return librarySource.navidromeBeside != nil ? .switchesToNavidrome : .signsOutOfEverything
     }
 
-    func signOutOfAurral() async {
+    /// Fix round 1 (design H3): the switch's outcome when signing out is a switch (nil otherwise), so the page can say
+    /// "Couldn't switch. Nothing was changed."
+    @discardableResult
+    func signOutOfAurral() async -> LibrarySwitchOutcome? {
         switch aurralSignOutKind {
         case .aurralOnly: disconnectAurral()
         case .signsOutOfEverything: signOut()
-        case .switchesToNavidrome: _ = await switchLibrary(to: .navidrome, signingOutOfAurral: true)
+        case .switchesToNavidrome: return await switchLibrary(to: .navidrome, signingOutOfAurral: true)
         }
+        return nil
+    }
+
+    // MARK: - Fix round 1 (task I7): another Aurral account in Aurral only is a switch
+
+    /// Signing in to Aurral at `base` as `username` would change the Aurral-only library's account.
+    func isAurralAccountChange(base: URL, username: String) -> Bool {
+        guard isAurralOnly, let current = discover.connection else { return false }
+        let other = AurralConnection(base: base, username: username.trimmingCharacters(in: .whitespacesAndNewlines),
+                                     password: nil, login: nil)
+        return Self.aurralAccountKey(other) != Self.aurralAccountKey(current)
+    }
+
+    /// The owner confirmed the switch's warning for another Aurral account (D379): the journal is saved, the new
+    /// account is signed in (if that fails the journal goes and nothing changed: the old account stays signed in), then
+    /// the old library's downloads go and the new account's library opens. An Aurral before 3 is refused before anything.
+    func switchAurralAccount(base: URL, username: String, password: String) async throws -> LibrarySwitchOutcome {
+        guard isAurralAccountChange(base: base, username: username), !librarySource.finishingSwitch,
+              let fromScope = navidromeScope else { return .notAllowed }
+        if atsBlocks(base) { throw Self.atsError(base) }
+        guard aurralAllows(base) else { throw PlainHTTPConsentRequired(urls: [base]) }
+        let name = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        let health = try await AurralClient(base: base, session: AurralSession(username: name, password: nil, login: nil),
+                                            transport: transport).health()
+        guard Self.isAurral3(health.appVersion) else { throw AurralOnlyNeedsAurral3() }
+        let account = Self.aurralAccountKey(AurralConnection(base: base, username: name, password: nil, login: nil))
+        let journal = librarySwitchJournal(fromScope: fromScope, toSource: .aurralOnly, aurralAccount: account)
+        guard saveLibrarySwitchJournal(journal) else { return .couldNotSave }
+        do {
+            _ = try await connectAurral(base: base, username: name, password: password)
+        } catch {
+            try? librarySource.journal.clear()   // nothing changed: the old account is still signed in
+            throw error
+        }
+        return await runLibrarySwitch(journal, kind: .changing)
+    }
+
+    /// An Aurral whose version says 3 or later (the bootstrap's contract is read again once signed in).
+    nonisolated static func isAurral3(_ version: String?) -> Bool {
+        guard let version, let major = Int(version.split(separator: ".").first ?? "") else { return false }
+        return major >= 3
     }
 
     // MARK: - D382: busy
@@ -322,7 +429,28 @@ extension AppModel {
     /// The library answered "too many" (429): an answer (never offline, D325); fetchers and pages wait until then.
     func noteLibraryBusy(_ error: Error) {
         guard case .busy(let seconds)? = error as? NavidromeError else { return }
-        librarySource.busyUntil = librarySource.now().addingTimeInterval(TimeInterval(seconds))
+        noteLibraryBusy(seconds: seconds)
+    }
+
+    /// Fix round 1 (task I4): busy for `seconds` (1…900): requests, downloads and covers wait; they go again at the wake.
+    func noteLibraryBusy(seconds: Int) {
+        let wait = min(max(seconds, 1), 900)
+        librarySource.busyUntil = librarySource.now().addingTimeInterval(TimeInterval(wait))
+        librarySource.busyWake?.cancel()
+        guard librarySource.busyWakes else { return }
+        librarySource.busyWake = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(wait))
+            guard !Task.isCancelled else { return }
+            self?.libraryBusyEnded()
+        }
+    }
+
+    /// Fix round 1 (task I4): the busy spell is over: held downloads and covers go again.
+    func libraryBusyEnded() {
+        guard !isLibraryBusy else { return }
+        librarySource.busyUntil = nil
+        librarySource.busyWake = nil
+        downloads?.libraryBusyEnded()
     }
 
     /// The library said it is busy and its `Retry-After` hasn't passed.
@@ -347,6 +475,17 @@ enum LibrarySourceCopy {
     static let signInAgain = "Sign In Again"
     static let navidromeNotInUse = "Not in use. Your library plays from Aurral."
     static let busy = "Your library is busy. Try again in a moment."
+    // Fix round 1 (design M3, M4, M6, M7, M9).
+    static let needsConnection = "Changing this needs a connection."
+    static let inUse = "In use"
+    static let checking = "Checking your Aurral\u{2026}"
+    static let navidromeBesideFooter = "Connect it to copy your favourites there, or to play from it again later."
+
+    /// Design M7: the Navidrome footer invites Aurral only only when it can be picked.
+    static func footer(_ choice: LibraryChoice) -> String? {
+        if choice.current == .aurralOnly { return footerAurralOnly }
+        return choice.aurralOnly == .selectable ? footerNavidrome : nil
+    }
 
     static func footer(_ source: LibrarySource) -> String { source == .navidrome ? footerNavidrome : footerAurralOnly }
 
@@ -355,6 +494,7 @@ enum LibrarySourceCopy {
         case .selectable: nil
         case .needsAurral3: needsAurral3
         case .needsNavidromeAccount: needsNavidrome
+        case .checking: checking
         }
     }
 }

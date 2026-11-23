@@ -43,6 +43,11 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     @MainActor
     static func availability(_ model: AppModel) -> CarPlayAvailability {
         if model.isWaitingForUnlock { return .locked }
+        // Round 29 E1 fix round 1 (design H2, D379): a switch waiting for unlock is locked, never "Not set up"; one under
+        // way (or failed, which the phone shows) says so.
+        if model.librarySource.finishingSwitch {
+            return model.librarySource.protectedDataAvailable() ? .switching : .locked
+        }
         guard let account = model.artworkScope else { return .notSetUp }
         return .ready(account: account)
     }

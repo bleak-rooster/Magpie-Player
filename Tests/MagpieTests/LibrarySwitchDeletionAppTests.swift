@@ -1,6 +1,7 @@
 import AurralKit
 import Foundation
 import MagpieCore
+import MatchIndex
 import MagpieTestSupport
 import NavidromeKit
 import Playback
@@ -21,7 +22,8 @@ import Testing
         let artwork = f.tmp.appending(path: "Magpie/Artwork/\(scope)/cover.jpg")
         let discover = f.tmp.appending(path: "Magpie/Discover/\(scope)-lists.json")
         let home = f.tmp.appending(path: "Magpie/Home/\(scope).json")
-        let index = f.tmp.appending(path: "Magpie/MatchIndex/0123456789abcdef.json")
+        // Fix round 1 (task M3): the old library's own snapshot (the switch deletes only it).
+        let index = MatchIndexStore.snapshotURL(server: AurralOnlyFixture.home.absoluteString, user: "jordan", in: f.tmp)
         for url in [artwork, discover, home, index] {
             try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try Data("x".utf8).write(to: url)
@@ -31,16 +33,14 @@ import Testing
 
     // MARK: - The warning
 
+    /// Fix round 1: the words follow the controller's ruling on design H4 (`switch_warningCopyRuling`).
     @Test func switch_warningNamesCountsAndSize() {
         let preview = LibrarySwitchPreview(songs: 12, albums: 1, playlists: 0, flows: 2, bytes: 48_200_000)
-        let size = ByteCountFormatter.string(fromByteCount: 48_200_000, countStyle: .file)
         #expect(LibrarySwitchCopy.title(to: .aurralOnly) == "Play your library from Aurral only?")
         #expect(LibrarySwitchCopy.title(to: .navidrome) == "Play your library from Navidrome?")
-        #expect(LibrarySwitchCopy.message(from: .navidrome, preview)
-                == "This deletes the music downloaded from Navidrome on this phone: 12 songs, 1 album and 2 flows (\(size)). It can\u{2019}t be undone. What\u{2019}s playing stops.")
         let one = LibrarySwitchPreview(songs: 1, albums: 0, playlists: 1, flows: 0, bytes: 1_000)
         #expect(LibrarySwitchCopy.message(from: .aurralOnly, one).hasPrefix(
-            "This deletes the music downloaded from Aurral on this phone: 1 song and 1 playlist ("))
+            "This deletes the music downloaded from Aurral on this phone: 1 song, including 1 playlist, "))
         #expect(LibrarySwitchCopy.confirm(preview) == "Delete and Switch")
     }
 

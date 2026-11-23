@@ -22,6 +22,8 @@ struct LibrarySwitchJournal: Codable, Equatable, Sendable {
     /// Signing out of Aurral in Aurral only with Navidrome signed in is a switch to Navidrome that then signs out of
     /// Aurral (D378): done after the source is saved, before the journal goes.
     var signsOutOfAurral = false
+    /// Fix round 1 (task M3): the old library's match-index snapshot file (a hash), so only it is deleted.
+    var matchIndexFile: String?
 }
 
 /// What reading the journal found.

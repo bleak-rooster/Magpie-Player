@@ -40,6 +40,9 @@ extension AppModel {
         (backgroundAudioFetcher as? BackgroundAudioFetcher)?.onEventsFinished = { @MainActor [weak self] in
             await self?.downloads?.deliveriesSettled()
         }
+        // Round 29 E1 fix round 1 (task I4, D382): busy holds downloads and covers until its wake.
+        manager.isLibraryBusy = { [weak self] in self?.isLibraryBusy ?? false }
+        manager.onLibraryBusy = { [weak self] seconds in self?.noteLibraryBusy(seconds: seconds) }
         applyLaunchPresence(to: manager)   // P1: a launch in the background starts held
         // Task 13: songs on the phone play from it; one that lands or leaves re-sends the songs after the current one.
         manager.onLocalFilesChanged = { [weak self, weak manager] in

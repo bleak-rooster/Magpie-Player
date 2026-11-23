@@ -19,6 +19,7 @@ struct AurralSettingsView: View {
     @State private var unencrypted: URL?
     @State private var asksConsent = false
     @State private var signsInAgain = false
+    @State private var switchDialogs = LibrarySwitchDialogs()   // Round 29 E1 fix round 1 (design H5)
 
     var body: some View {
         Form {
@@ -35,7 +36,7 @@ struct AurralSettingsView: View {
             .disabled(model.isOffline)
             // Round 29 E1 (D376): Your library › Play your library from (it disables its own rows offline).
             if model.discover.connection != nil, !signsInAgain {
-                LibrarySourceSection(signInAgain: { signsInAgain = true })
+                LibrarySourceSection(signInAgain: { signsInAgain = true }, dialogs: switchDialogs)
             }
             // Round 29 E1 end
             // Round 29 C fix round 1 (design H1): the Aurral playlists choice sends nothing, so it stays usable offline,
@@ -48,6 +49,15 @@ struct AurralSettingsView: View {
                     .disabled(model.isOffline)
             }
         }
+        // Round 29 E1 fix round 1 (design H5): the switch's one dialog, on the Form; the form clears only on success (H3).
+        .librarySwitchDialogs(switchDialogs, succeeded: {
+            error = nil
+            result = nil
+            password = ""
+            signsInAgain = false
+        })
+        .onChange(of: switchDialogs.error) { _, new in if signsInAgain, let new { error = new } }
+        // Round 29 E1 end
         .navigationTitle("Aurral")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear(perform: prefill)
@@ -181,7 +191,7 @@ struct AurralSettingsView: View {
                 Text(AurralCopy.needsConsent)
             }
         }
-        if model.discover.needsSignIn {
+        if model.discover.needsSignIn, !model.isAurralOnly {   // Round 29 E1 fix round 1 (design M5): one line in Aurral only
             Section {
                 Label(AurralCopy.signedOut, systemImage: "person.crop.circle.badge.exclamationmark")
                     .accessibilityIdentifier("aurral-signed-out")
@@ -215,7 +225,7 @@ struct AurralSettingsView: View {
             .accessibilityIdentifier("aurral-test")
         }
         // Round 29 E1 (D378): in Aurral only, signing out of Aurral is a switch (with its warning) or signs out of all.
-        AurralSignOutSection(signedOut: {
+        AurralSignOutSection(dialogs: switchDialogs, signedOut: {
             error = nil
             result = nil
             password = ""
@@ -235,6 +245,11 @@ struct AurralSettingsView: View {
             return
         }
         error = nil
+        // Round 29 E1 fix round 1 (task I7): in Aurral only another account is a switch, with its warning first.
+        if model.isAurralAccountChange(base: url, username: username) {
+            await switchDialogs.ask(.account(base: url, username: username, password: password), model: model)
+            return
+        }
         isWorking = true
         defer { isWorking = false }
         do {

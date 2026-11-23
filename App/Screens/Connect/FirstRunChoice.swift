@@ -67,6 +67,12 @@ struct AurralFirstRunForm: View {
     var body: some View {
         let p = themed.palette
         VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
+            if model.isForcedOffline {
+                // Fix round 1 (design H6): as Navidrome's form says it, signing in turns Offline mode off.
+                Label(ConnectOfflineCopy.line, systemImage: "wifi.slash")
+                    .font(.footnote).foregroundStyle(p.ink2Color)
+                    .accessibilityIdentifier("first-run-aurral-offline-mode")
+            }
             VStack(spacing: 0) {
                 row("Address") {
                     TextField("http://192.168.1.20:3001", text: $address)
@@ -139,13 +145,11 @@ struct AurralFirstRunForm: View {
         }
     }
 
-    private func row<C: View>(_ label: String, @ViewBuilder _ content: () -> C) -> some View {
-        HStack {
-            Text(label).font(.body).frame(width: 96, alignment: .leading).accessibilityHidden(true)
-            content()
-        }
-        .padding(.horizontal, Tokens.Spacing.l)
-        .frame(minHeight: Tokens.minHitSize + 4)
+    /// Fix round 1 (design M10): the label above the field at accessibility text sizes.
+    private func row<C: View>(_ label: String, @ViewBuilder _ content: @escaping () -> C) -> some View {
+        SignInField(label: label, field: content)
+            .padding(.horizontal, Tokens.Spacing.l)
+            .frame(minHeight: Tokens.minHitSize + 4)
     }
 
     private func signIn() async {
@@ -175,15 +179,43 @@ struct AurralFirstRunForm: View {
 }
 
 /// Round 29 E1 (D379): in place of Home while a switch finishes (now, or one a kill left; before first unlock, until
-/// the phone is unlocked). Never the old library.
+/// the phone is unlocked). Never the old library. Fix round 1: "Changing where your library plays from…" in the app,
+/// "Finishing the switch…" at launch (design M1); a failed step says "Couldn't finish changing your library." with Try
+/// Again, which runs the steps again (H1); VoiceOver hears the screen change (H7).
 struct FinishingSwitchView: View {
+    @Environment(AppModel.self) private var model
+    @State private var retrying = false
+
     var body: some View {
+        let source = model.librarySource
         VStack(spacing: Tokens.Spacing.m) {
-            ProgressView()
-            Text(LibrarySwitchCopy.finishing).font(.headline)
+            if source.switchFailed {
+                Label(LibrarySwitchCopy.failed, systemImage: "exclamationmark.triangle")
+                    .font(.headline)
+                    .multilineTextAlignment(.center)
+                    .accessibilityIdentifier("library-switch-failed")
+                Button {
+                    Task {
+                        retrying = true
+                        defer { retrying = false }
+                        await model.retryLibrarySwitch()
+                    }
+                } label: {
+                    Text(LibrarySwitchCopy.tryAgain).frame(minWidth: Tokens.minHitSize, minHeight: Tokens.minHitSize)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(retrying)
+                .accessibilityIdentifier("library-switch-try-again")
+            } else {
+                ProgressView()
+                Text(LibrarySwitchCopy.finishingText(source.finishingKind)).font(.headline)
+                    .multilineTextAlignment(.center)
+                    .accessibilityIdentifier("library-switch-finishing")
+            }
         }
+        .padding(Tokens.Spacing.l)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("library-switch-finishing")
+        .onAppear { AccessibilityNotification.ScreenChanged().post() }
+        .onChange(of: source.switchFailed) { AccessibilityNotification.ScreenChanged().post() }
     }
 }

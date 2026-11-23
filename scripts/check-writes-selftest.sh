@@ -742,6 +742,8 @@ e1_inplace=(
   "App/AppModel.swift|sed|s/offlineGate.setLibraryBases(session.map { \$0.endpoint.bases })/offlineGate.setLibraryBases([URL(fileURLWithPath: \"\/\")])/"
   "Packages/MagpieKit/Sources/MagpieCore/OfflineGate.swift|sed|s/!libraryBases.contains(where: { isOnLibrary(url, base: \$0) })/!libraryBases.isEmpty/"
   "App/AppModel+LibrarySwitch.swift|sed|s/^            try librarySource.journal.save(journal)$/            try? await finishLibrarySwitch(journal); try librarySource.journal.save(journal)/"
+  "App/AppModel+LibrarySwitch.swift|sed|s/^        guard saveLibrarySwitchJournal(journal) else { return .couldNotSave }$/        _ = await runLibrarySwitch(journal, kind: .changing); guard saveLibrarySwitchJournal(journal) else { return .couldNotSave }/"
+  "App/AppModel+LibrarySource.swift|sed|s/^        guard saveLibrarySwitchJournal(journal) else { return .couldNotSave }$/        _ = saveLibrarySwitchJournal(journal)/"
   "App/AppModel+LibrarySwitch.swift|append|extension AppModel { func plantedErase(_ s: String) throws { try AudioStore.eraseScope(root: dataDirectory, scope: s) } }"
   "App/AppModel+LibrarySource.swift|append|extension AppModel { func plantedJournal(_ j: LibrarySwitchJournal) throws { try librarySource.journal.save(j) } }"
   "App/AppModel+LibrarySource.swift|append|extension AppModel { func plantedConnect() { offlineGate.permitAurralConnect() } }"

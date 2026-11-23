@@ -515,6 +515,7 @@ extension AppModel {
             if Self.isAuthRejection(error) {
                 noteReachable()
                 r.authRejected = true
+                if client.flavour.isAurral { markLibraryRefused() }   // Round 29 E1 fix round 1 (M7): no resend per request
             } else if Self.isLoginAnswer(error) {
                 if case .http(429)? = error as? NavidromeError { r.loginHeldUntil = r.clock.now() + 60 }
                 noteReachable()
@@ -542,7 +543,7 @@ extension AppModel {
 
     /// `request` after a failed reconnect whose login was refused: the sign-in error, not the connection one.
     func rethrowAuthRejection() throws {
-        if reachability.authRejected { throw NavidromeError.badCredentials }
+        if reachability.authRejected { throw libraryError(NavidromeError.badCredentials) }   // Round 29 E1 fix round 1 (I5)
     }
 
     /// A download couldn't connect (fix round 3): probe the server, at most once per 5 s and without logging in again

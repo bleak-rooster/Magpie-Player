@@ -37,6 +37,8 @@ final class TestJournalStore: LibrarySwitchJournalStoring, @unchecked Sendable {
     private var _saved: LibrarySwitchJournal?
     private var _failsSave = false
     private var _notReady = false
+    private var _writeThenFail = false
+    func writeThenFail(_ on: Bool) { lock.withLock { _writeThenFail = on } }
     var saved: LibrarySwitchJournal? { lock.withLock { _saved } }
     func failSaves(_ on: Bool) { lock.withLock { _failsSave = on } }
     func setNotReady(_ on: Bool) { lock.withLock { _notReady = on } }
@@ -45,6 +47,7 @@ final class TestJournalStore: LibrarySwitchJournalStoring, @unchecked Sendable {
         try lock.withLock {
             if _failsSave { throw CocoaError(.fileWriteNoPermission) }
             _saved = journal
+            if _writeThenFail { throw CocoaError(.fileWriteUnknown) }   // the file was written, then the save failed
         }
     }
     func load() -> LibrarySwitchJournalLoad {
@@ -86,7 +89,8 @@ final class TestJournalStore: LibrarySwitchJournalStoring, @unchecked Sendable {
 
     var aurral: StubAurral { transport.aurral }
     var library: StubAurralSubsonic { transport.library }
-    var navidromeAsked: Int { transport.navidrome.requests.count }
+    /// Requests to Navidrome's address (port 4533; Lidarr's 8686 shares the mock).
+    var navidromeAsked: Int { transport.navidrome.requests.filter { $0.url?.port == 4533 }.count }
 
     /// A model on this fixture's stores (a launch); nothing signed in or resumed.
     func makeModel() -> AppModel {
@@ -283,7 +287,7 @@ final class TestJournalStore: LibrarySwitchJournalStoring, @unchecked Sendable {
         defer { model.signOut() }
         let folder = try await f.downloadOne(model, id: "song:1")
         f.library.setUsers([.init(username: StubAurral.defaultUsername, password: "changed-elsewhere", admin: true)])
-        await #expect(throws: NavidromeError.badCredentials) { _ = try await model.request { try await $0.extensions() } }
+        await #expect(throws: LibraryBlocked(block: .signedOut)) { _ = try await model.request { try await $0.extensions() } }
         #expect(model.libraryBlock == .signedOut)
         #expect(LibrarySourceCopy.signedOut == "Aurral signed you out. Sign in again to play your library.")
         #expect(model.session?.source == .aurralOnly && model.boxedClient == nil)
@@ -291,7 +295,7 @@ final class TestJournalStore: LibrarySwitchJournalStoring, @unchecked Sendable {
         #expect(FileManager.default.fileExists(atPath: folder.path) && model.downloads?.localFiles["song:1"] != nil)
         #expect(model.librarySource.journal.load() == .none, "not a switch")
         let asked = f.library.requests.count
-        await #expect(throws: NavidromeError.badCredentials) { _ = try await model.request { try await $0.extensions() } }
+        await #expect(throws: LibraryBlocked(block: .signedOut)) { _ = try await model.request { try await $0.extensions() } }
         #expect(f.library.requests.count == asked, "nothing sent while signed out")
     }
 

@@ -703,13 +703,13 @@ final class AppModel {
         box.set(nil)
         libraryEdits.reset()
         advertisedExtensions = nil
+        forgetLyrics()   // fix round 1 (task M5): the kept lyrics and the read under way
+        homeFeedSlot?.stop()   // Home's reads of the old library stop (its saved shelves go in (d))
+        homeFeedSlot = nil
     }
 
-    /// D379 (d): the match index's saved snapshots (one library at a time; the new one is read afresh).
-    func eraseMatchIndexSnapshots() {
-        guard let directory = matchIndexDirectory else { return }
-        try? FileManager.default.removeItem(at: directory.appending(path: "Magpie/MatchIndex", directoryHint: .isDirectory))
-    }
+    /// D379 (d), fix round 1 (task M3): where the match index's snapshots are (the switch deletes only the old one's).
+    var matchIndexDirectoryForSwitch: URL? { matchIndexDirectory }
 
     /// D381: the gate's ping, login and Aurral-connect allowances name the active library's addresses.
     private func syncOfflineGateLibrary() {
@@ -864,7 +864,10 @@ final class AppModel {
         // Round 29 E1 (D378): everything, Navidrome kept beside Aurral only too (`store.clear()` above)
         librarySource.navidromeBeside = nil
         librarySource.refused = false
+        librarySource.refusedLogin = nil
         librarySource.busyUntil = nil
+        librarySource.busyWake?.cancel()
+        forgetLibrarySourceChoices()   // fix round 1 (task I3): no stale Aurral-only choice for a later sign-in
         // Round 29 E1 end
         rebuildRunner()
         forgetDiscover(scope: signedOutScope)   // Y6; R24A fix round 1 (I1): with the account's scope
@@ -916,7 +919,7 @@ final class AppModel {
             noteLibraryAnswer(in: error)   // a Subsonic error is an answer (D325)
             noteLibraryBusy(error)   // Round 29 E1 (D382): a 429 is an answer too, and waits
             noteLibraryRefused(error)   // Round 29 E1 (D378): Aurral refused the password: signed out, not a switch
-            throw error
+            throw libraryError(error)   // Round 29 E1 fix round 1 (I5): pages say "signed out" in Aurral only
         }
     }
 
@@ -942,7 +945,7 @@ final class AppModel {
             noteLibraryAnswer(in: error)
             noteLibraryBusy(error)   // Round 29 E1 (D382)
             noteLibraryRefused(error)   // Round 29 E1 (D378)
-            throw error
+            throw libraryError(error)   // Round 29 E1 fix round 1 (I5)
         }
     }
     // Round 28 O1 end
@@ -951,7 +954,7 @@ final class AppModel {
     /// Aurral only's library can't be asked now: signed out by Aurral or waiting for consent (the sign-in error; nothing
     /// sent, D378, D383), or busy until its `Retry-After` (D382: an answer, never offline).
     func requireLibraryAskable() throws {
-        if libraryBlock != nil { throw NavidromeError.badCredentials }
+        if let block = libraryBlock { throw LibraryBlocked(block: block) }   // fix round 1 (I5): pages say why
         if isLibraryBusy, let until = librarySource.busyUntil {
             let left = Int(exactly: max(1, until.timeIntervalSince(librarySource.now()).rounded(.up))) ?? 1
             throw NavidromeError.busy(retryAfter: left)
