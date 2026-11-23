@@ -127,7 +127,8 @@ extension AppModel {
 
     /// Design H1: Try Again: the idempotent steps again, from the journal (read again if it couldn't be before).
     func retryLibrarySwitch() async {
-        guard librarySource.switchFailed else { return }
+        // Crash hunt R29X2 (hunt 2): not beside a resumed run an unlock has just started.
+        guard librarySource.switchFailed, librarySource.resuming == nil else { return }
         let journal: LibrarySwitchJournal
         if let failed = librarySource.failedJournal {
             journal = failed
