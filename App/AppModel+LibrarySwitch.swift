@@ -71,7 +71,8 @@ extension AppModel {
     /// Steps (b)–(f) for a switch the owner confirmed. Only this (and an account switch, which also saves first) saves
     /// the journal, and nothing is deleted before that save succeeded (pinned by check-writes).
     func switchLibrary(to target: LibrarySource, signingOutOfAurral: Bool = false) async -> LibrarySwitchOutcome {
-        guard !librarySource.finishingSwitch, target != librarySourceInUse, let connection = discover.connection,
+        guard !librarySource.finishingSwitch, !librarySource.accountSwitchSigningIn,   // crash hunt R29X2 (hunt 5)
+              target != librarySourceInUse, let connection = discover.connection,
               let fromScope = navidromeScope, libraryChoice?.availability(target) == .selectable
         else { return .notAllowed }
         let journal = librarySwitchJournal(fromScope: fromScope, toSource: target,

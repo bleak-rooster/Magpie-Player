@@ -154,6 +154,26 @@ extension AurralOnlyFixture {
         next.signOut()
     }
 
+    // MARK: - Hunt 5
+
+    /// Settings › Aurral's Sign In stays enabled while an account switch signs in, so its warning can be confirmed a
+    /// second time: the second must not run beside the first (nor, through hunt 3's check, sign the new account out).
+    @Test func hunt5_accountSwitchConfirmedTwiceRunsOnce() async throws {
+        f.addSam()
+        let model = try await f.aurralOnly()
+        defer { model.signOut() }
+        var cleared = 0
+        model.librarySource.afterStep = { if $0 == .journalCleared { cleared += 1 } }
+        let base = f.aurral.base
+        let first = Task { try await model.switchAurralAccount(base: base, username: "sam", password: "sam-test-password") }
+        let second = Task { try await model.switchAurralAccount(base: base, username: "sam", password: "sam-test-password") }
+        let outcomes = [try await first.value, try await second.value]
+        #expect(outcomes.filter { $0 == .switched }.count == 1 && outcomes.contains(.notAllowed), "\(outcomes)")
+        #expect(cleared == 1, "one run of the switch")
+        _ = await model.reconnect(rebuildAlways: false)
+        #expect(model.isAurralOnly && model.session?.username == "sam" && model.discover.connection?.username == "sam")
+    }
+
     // MARK: - Hunt 4
 
     /// Aurral said busy for 30 s, then the phone's clock was set back an hour: the library must not stay busy for the

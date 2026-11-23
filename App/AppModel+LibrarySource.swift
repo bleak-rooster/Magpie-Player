@@ -91,6 +91,8 @@ enum LibrarySwitchStep: String, CaseIterable, Sendable {
     /// Design H1: whether protected data is readable (an unreadable journal is "waiting for unlock" only when it isn't).
     @ObservationIgnored var protectedDataAvailable: () -> Bool = { ProtectedDataSnapshot.shared.isAvailable() }
     // Round 29 E1 fix round 1 end
+    /// Crash hunt R29X2 (hunt 5): an account switch is signing in (before `finishingSwitch`): no second switch starts.
+    @ObservationIgnored var accountSwitchSigningIn = false
 
     init(journal: any LibrarySwitchJournalStoring) { self.journal = journal }
 }
@@ -405,7 +407,9 @@ extension AppModel {
     /// the old library's downloads go and the new account's library opens. An Aurral before 3 is refused before anything.
     func switchAurralAccount(base: URL, username: String, password: String) async throws -> LibrarySwitchOutcome {
         guard isAurralAccountChange(base: base, username: username), !librarySource.finishingSwitch,
-              let fromScope = navidromeScope else { return .notAllowed }
+              !librarySource.accountSwitchSigningIn, let fromScope = navidromeScope else { return .notAllowed }
+        librarySource.accountSwitchSigningIn = true   // crash hunt R29X2 (hunt 5): until the finish takes over
+        defer { librarySource.accountSwitchSigningIn = false }
         if atsBlocks(base) { throw Self.atsError(base) }
         guard aurralAllows(base) else { throw PlainHTTPConsentRequired(urls: [base]) }
         let name = username.trimmingCharacters(in: .whitespacesAndNewlines)
