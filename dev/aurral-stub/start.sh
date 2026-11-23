@@ -10,6 +10,8 @@ here="$(cd "$(dirname "$0")" && pwd)"
 port="${AURRAL_STUB_PORT:-3901}"
 url="http://127.0.0.1:$port"
 want="$(shasum -a 256 "$here/server.py" | cut -d' ' -f1)"
+# Round 29 A (D357): AURRAL_STUB_VERSION=3 serves Aurral 3 (contract 2); a stub running the other version is restarted.
+if [ "${AURRAL_STUB_VERSION:-}" = 3 ]; then want="$want-v3"; fi
 
 ping_source() {  # prints the running stub's source sha ("" for an old stub without one); fails if nothing answers
   local body
