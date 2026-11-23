@@ -28,6 +28,11 @@ import NavidromeKit
 extension AppModel {
     nonisolated static let discoverLeftoversKeyPrefix = "magpie.discoverLeftovers."
     nonisolated static func discoverLeftoversKey(_ scope: String) -> String { discoverLeftoversKeyPrefix + scope }
+    /// Fix round 1 (M7): the old copies left out of Settings' count (no file, owned by the signed-in Navidrome user).
+    nonisolated static let discoverLeftoversUncountedKeyPrefix = "magpie.discoverLeftoversUncounted."
+    nonisolated static func discoverLeftoversUncountedKey(_ scope: String) -> String {
+        discoverLeftoversUncountedKeyPrefix + scope
+    }
 
     /// D362: the old copies as last saved for the account, `[playlistId: aurralItemId]` (the item they are named as; ""
     /// when unknown). None without Aurral.
@@ -38,35 +43,66 @@ extension AppModel {
 
     var discoverLeftoverIds: Set<String> { Set(discoverLeftovers.keys) }
 
-    /// What Settings › Aurral › Aurral playlists' footer counts (C renders it, plan §8): every old copy, anyone's.
-    var discoverLeftoverCount: Int { discoverLeftovers.count }
+    /// What Settings › Aurral › Aurral playlists' footer counts (C renders it, plan §8): every old copy, anyone's, except
+    /// one without a file that the signed-in Navidrome user owns: it may be their own playlist, so "you can delete it in
+    /// Navidrome" never points at it (fix round 1, M7). It stays hidden all the same.
+    var discoverLeftoverCount: Int {
+        guard aurralSetUp, let scope = navidromeScope else { return 0 }
+        let uncounted = Set(appDefaults.stringArray(forKey: Self.discoverLeftoversUncountedKey(scope)) ?? [])
+        return discoverLeftoverIds.subtracting(uncounted).count
+    }
 
     func isDiscoverLeftover(_ playlistId: String) -> Bool { discoverLeftovers[playlistId] != nil }
 
     /// Whether the signed-in Aurral speaks app contract 2 (Aurral 3), as last read: nil before the bootstrap is read.
     /// Round 29 A's `AurralCapabilities.contract` says the same once merged (D352's rule).
+    // R29 merge: use AurralCapabilities.contract
     var discoverOnAurral3: Bool? {
         guard aurralSetUp, let bootstrap = discover.bootstrap else { return nil }
         return AurralPlaylistFiles.isContract2(appVersion: bootstrap.appVersion, apiVersion: bootstrap.apiVersion)
     }
 
+    /// Fix round 1 (I1 (a)): every Aurral item in Aurral's own order as far as the status Magpie keeps shows it: flows,
+    /// then static playlists (`playlistManager._playlistEntities`), each kind in the order listed. The client keeps the
+    /// user's own apart from other users' (`AurralStatus.scoped`), so within a kind the user's come before other users';
+    /// where that guess and an equal `createdAt` meet, step 0's guard (D361) claims nothing rather than guess.
+    nonisolated static func aurralListedOrder(_ status: AurralStatus) -> [AurralFlow] {
+        let othersFlows = status.othersPlaylists.filter { $0.recipe != nil }   // a recipe is decoded for flows only
+        let othersStatic = status.othersPlaylists.filter { $0.recipe == nil }
+        return status.flows + othersFlows + status.sharedPlaylists + othersStatic
+    }
+
+    /// One read of Navidrome's playlist paths: step 0's evidence, and the playlists listed without a file that the
+    /// signed-in Navidrome user owns (M7).
+    struct DiscoverFileRead {
+        var evidence: DiscoverIdentity.FileEvidence
+        var ownFileless: Set<String>
+    }
+
     /// Hook from `performDiscoverRead`, once the playlists named as Aurral's are known and before their songs are read.
-    /// `items`: every Aurral item listed (the user's and other users'); `named`: the Navidrome playlists named as one.
-    /// Nil when there is nothing to go by (2.13; the bootstrap not read yet, when the saved claims (D204) and old copies
-    /// stand in; Navidrome's native list unreadable). Nothing is sent for it but the one native read.
-    func readDiscoverFiles(items: [AurralFlow], named: [Playlist],
-                           scope: String) async -> DiscoverIdentity.FileEvidence? {
+    /// `items`: every Aurral item listed, in Aurral's order (`aurralListedOrder`); `named`: the Navidrome playlists named
+    /// as one. Nil when there is nothing to go by (2.13; the bootstrap not read yet, when the saved claims (D204) and old
+    /// copies stand in; Navidrome's native list unreadable). Nothing is sent for it but the one native read.
+    func readDiscoverFiles(items: [AurralFlow], named: [Playlist], scope: String) async -> DiscoverFileRead? {
         guard let aurral3 = discoverOnAurral3 else { return nil }
         guard aurral3 else {
             appDefaults.removeObject(forKey: Self.discoverLeftoversKey(scope))   // 2.13: no old copies (D362 is v2 only)
+            appDefaults.removeObject(forKey: Self.discoverLeftoversUncountedKey(scope))
             return nil
         }
         guard !items.isEmpty, !named.isEmpty,
               let natives = try? await request({ try await $0.nativePlaylists() }), navidromeScope == scope else { return nil }
+        // M2: only what the native list gave is evidence ("" for no file); a playlist it didn't give is unknown.
         var paths: [String: String] = [:]
         for row in natives { if let path = row.path { paths[row.id] = path } }
+        let me = session?.username ?? ""
+        let ownFileless = Set(natives.filter { row in
+            row.hasNoFile && !me.isEmpty && row.ownerName?.caseInsensitiveCompare(me) == .orderedSame
+        }.map(\.id))
         let exact = discover.bootstrap?.user?.isAdmin == true   // an admin is shown every user's items
-        return DiscoverIdentity.byFile(items: items, playlists: named, paths: paths, exactNames: exact)
+        guard let evidence = DiscoverIdentity.fileEvidence(bootstrap: discover.bootstrap, items: items, playlists: named,
+                                                           paths: paths, exactNames: exact) else { return nil }
+        return DiscoverFileRead(evidence: evidence, ownFileless: ownFileless)
     }
 
     /// Hook from `performDiscoverRead`, once D182 decided which playlists are Aurral's (`kept`): the old copies to hide
@@ -74,17 +110,20 @@ extension AppModel {
     /// same-named playlist is never one); without (Navidrome's list unreadable), the saved ones stand while the server
     /// still has them and they are still Aurral's. With the contract unknown (the bootstrap unreadable) the saved ones
     /// are used as they are; on 2.13 there are none. Returns the old copies' ids.
-    func noteDiscoverLeftovers(_ evidence: DiscoverIdentity.FileEvidence?, kept: [DiscoverPlaylist],
-                               scope: String) -> Set<String> {
+    func noteDiscoverLeftovers(_ read: DiscoverFileRead?, kept: [DiscoverPlaylist], scope: String) -> Set<String> {
         let keptIds = Set(kept.map(\.playlist.id))
         switch discoverOnAurral3 {
         case false?: return []
         case nil: return discoverLeftoverIds.intersection(keptIds)
         case true?: break
         }
-        let leftovers = (evidence?.leftovers ?? discoverLeftovers).filter { keptIds.contains($0.key) }
+        let leftovers = (read?.evidence.leftovers ?? discoverLeftovers).filter { keptIds.contains($0.key) }
+        let savedUncounted = Set(appDefaults.stringArray(forKey: Self.discoverLeftoversUncountedKey(scope)) ?? [])
+        let uncounted = (read?.ownFileless ?? savedUncounted).intersection(leftovers.keys)
         if leftovers.isEmpty { appDefaults.removeObject(forKey: Self.discoverLeftoversKey(scope)) }
         else { appDefaults.set(leftovers, forKey: Self.discoverLeftoversKey(scope)) }
+        if uncounted.isEmpty { appDefaults.removeObject(forKey: Self.discoverLeftoversUncountedKey(scope)) }
+        else { appDefaults.set(uncounted.sorted(), forKey: Self.discoverLeftoversUncountedKey(scope)) }
         return Set(leftovers.keys)
     }
 

@@ -170,6 +170,7 @@ extension AppModel {
             appDefaults.removeObject(forKey: Self.discoverClaimsKey(scope))   // R24A (D204)
             appDefaults.removeObject(forKey: Self.discoverHiddenPlaylistsKey(scope))   // R26L (D273)
             appDefaults.removeObject(forKey: Self.discoverLeftoversKey(scope))   // Round 29 B (D362)
+            appDefaults.removeObject(forKey: Self.discoverLeftoversUncountedKey(scope))   // Round 29 B fix round 1 (M7)
             forgetAutoDownloadRecords(scope: scope)   // R22A (D186)
         }
         syncLibraryScope()
@@ -243,7 +244,7 @@ extension AppModel {
         let candidates = DiscoverRules.flowPlaylists(flows: flows + others, playlists: all)
         // Round 29 B (D360, D361): on Aurral 3, each named playlist's file path (Navidrome's native list, read only), and
         // what it proves: step 0's claims and the old copies. An old copy saved before is never read for songs again (D362).
-        let files = await readDiscoverFiles(items: flows + status.othersPlaylists, named: candidates.map(\.playlist),
+        let files = await readDiscoverFiles(items: Self.aurralListedOrder(status), named: candidates.map(\.playlist),
                                             scope: scope)
         guard navidromeScope == scope, discover.connection?.account == account else { return }
         let savedLeftovers = discoverLeftoverIds
@@ -289,7 +290,7 @@ extension AppModel {
         // Round 29 B (D361, D362): the old copies are named as nothing (never claimed, never a row), and an item its file
         // copy proves needs no songs read for it.
         let leftovers = noteDiscoverLeftovers(files, kept: matched, scope: scope)
-        let fileClaimed = Set(files?.claims.values.map { $0 } ?? [])
+        let fileClaimed = Set(files?.evidence.claims.values.map { $0 } ?? [])
         let named = Set(candidates.map(\.playlist.id)).subtracting(leftovers)
         let toProve = matched.map(\.playlist).filter { named.contains($0.id) && !fileClaimed.contains($0.id) }
         let proof = await readDiscoverItemProof(client: client, mine: flows, others: status.othersPlaylists,
@@ -298,7 +299,7 @@ extension AppModel {
         let identified = identifyDiscoverPlaylists(matched, mine: flows, others: status.othersPlaylists,
                                                    named: named, jobs: jobs ?? [], entries: entries,
                                                    proof: proof, scope: scope,
-                                                   fileClaims: files?.claims ?? [:], leftovers: leftovers)
+                                                   fileClaims: files?.evidence.claims ?? [:], leftovers: leftovers)
         // Round 29 B end
         matched = identified.playlists
         noteOthersPlaylists(identified.notMine, scope: scope)

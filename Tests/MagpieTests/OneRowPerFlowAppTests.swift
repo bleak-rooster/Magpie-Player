@@ -34,6 +34,12 @@ final class Aurral3Routing: HTTPTransport, @unchecked Sendable {
         case "/api/playlists/status":
             body["staticPlaylists"] = body["sharedPlaylists"]
             body["sharedPlaylists"] = nil
+            // Fix round 1 (I1): Aurral 3 dates every flow (ms since 1970); the stub's all share one moment.
+            body["flows"] = (body["flows"] as? [[String: Any]])?.map { flow in
+                var flow = flow
+                if flow["createdAt"] == nil { flow["createdAt"] = 1_763_000_000_000 }
+                return flow
+            }
         default:
             return (data, response)
         }
@@ -53,6 +59,7 @@ final class Aurral3Routing: HTTPTransport, @unchecked Sendable {
     let transport = Aurral3Routing()
     let nav = DiscoverNavidrome()
     let aurralStore = MemoryAurralStore()
+    let lidarrStore = MemoryLidarrStore()
     var aurral: StubAurral { transport.inner.aurral }
     var navidrome: MockTransport { transport.inner.navidrome }
 
@@ -66,7 +73,7 @@ final class Aurral3Routing: HTTPTransport, @unchecked Sendable {
     static let jordanPassword = "jordan-pw"
 
     func makeModel() -> AppModel {
-        AppModel(store: store, lidarrStore: MemoryLidarrStore(), tokenStore: MemoryTokenStore(),
+        AppModel(store: store, lidarrStore: lidarrStore, tokenStore: MemoryTokenStore(),
                  aurralStore: aurralStore, matchIndexDirectory: nil, dataDirectory: tmp, transport: transport,
                  probeTransport: transport, engine: FakeEngine(), defaults: defaults, systemNowPlaying: false,
                  notifications: false, network: FakeNetwork(.wifi), audioFetcher: FakeFetcher())
@@ -76,7 +83,7 @@ final class Aurral3Routing: HTTPTransport, @unchecked Sendable {
 
     /// One Navidrome playlist as Navidrome's native `/api/playlist` lists it (owner: the first admin, as for every
     /// imported playlist file).
-    struct NativeRow: Sendable { var id: String; var name: String; var path: String; var sync: Bool }
+    struct NativeRow: Sendable { var id: String; var name: String; var path: String; var sync: Bool; var owner = "admin" }
 
     /// Navidrome's native playlists (`/api/playlist`): what Q6 fixes. Nil: the route answers 404 (an old Navidrome, or
     /// one that refuses the native API).
@@ -159,7 +166,7 @@ final class Aurral3Routing: HTTPTransport, @unchecked Sendable {
             let end = query.first { $0.name == "_end" }?.value.flatMap(Int.init) ?? rows.count
             let page = rows.dropFirst(start).prefix(max(0, end - start))
             let json = page.map { row -> [String: Any] in
-                ["id": row.id, "name": row.name, "ownerId": "u1", "ownerName": "admin", "path": row.path, "sync": row.sync,
+                ["id": row.id, "name": row.name, "ownerId": "u1", "ownerName": row.owner, "path": row.path, "sync": row.sync,
                  "songCount": 2, "public": false, "createdAt": "2026-11-20T00:00:00.000000000Z"]
             }
             return .init(status: 200, body: (try? JSONSerialization.data(withJSONObject: json)) ?? Data("[]".utf8),
@@ -461,8 +468,9 @@ final class Aurral3Routing: HTTPTransport, @unchecked Sendable {
     // MARK: - Setups
 
     /// Without Aurral the copies are ordinary playlists and nothing of this runs (no native read, nothing hidden); with
-    /// Aurral 3, the Q6 fix. (Lidarr takes no part in either.)
-    @Test func fourSetups_identity() async throws {
+    /// Aurral 3, the Q6 fix. Fix round 1 (M4): each with and without Lidarr (Navidrome alone; + Lidarr; + Aurral; all).
+    @Test(arguments: [false, true]) func fourSetups_identity(_ lidarr: Bool) async throws {
+        if lidarr { try lidarrStore.save(LidarrConnection(base: URL(string: "http://192.168.1.2:8686")!, apiKey: "test-key")) }
         q6Fixture()
         nav.install(on: navidrome)
         installNatives()
@@ -477,6 +485,101 @@ final class Aurral3Routing: HTTPTransport, @unchecked Sendable {
         defer { alone.signOut() }
         #expect(try await rows(alone).map(\.key) == ["pl-chill", "pl-focus", "pl-road"])
         #expect(alone.discoverLeftoverCount == 3)
+        #expect((alone.lidarr != nil) == lidarr)
+    }
+
+    // MARK: - Fix round 1
+
+    /// I1: jordan's and sam's flows are both "Chill", made at the same moment. Aurral names the files in its own order
+    /// (the first listed keeps "Chill.m3u", the other gets "<user> - Chill.m3u"); whatever that order, jordan's row is
+    /// jordan's copy and sam's is sam's ("sam" under it), and a file is never claimed or saved as proven for the other.
+    @Test(arguments: [true, false]) func crossOwner_sameNameSameTime(_ samListedFirst: Bool) async throws {
+        func entry(_ id: String, _ title: String) -> DiscoverNavidrome.Entry {
+            DiscoverNavidrome.Entry(id: id, title: title, artist: "Low", duration: 200, mbid: nil, library: 2)
+        }
+        nav.songs = Dictionary(uniqueKeysWithValues: [entry("j1", "Jordan One"), entry("j2", "Jordan Two"),
+                                                      entry("s1", "Sam One"), entry("s2", "Sam Two")].map { ($0.id, $0) })
+        let jordansFile = samListedFirst ? "jordan - Chill" : "Chill", samsFile = samListedFirst ? "Chill" : "sam - Chill"
+        nav.lists = ["pl-j": (jordansFile, ["j1", "j2"]), "pl-s": (samsFile, ["s1", "s2"])]
+        natives = [NativeRow(id: "pl-j", name: jordansFile, path: "/music/_playlists/\(jordansFile).m3u", sync: true),
+                   NativeRow(id: "pl-s", name: samsFile, path: "/music/_playlists/\(samsFile).m3u", sync: true)]
+        aurral.useAurral213()
+        aurral.addUser(id: 3, username: "jordan", password: Self.jordanPassword, role: "admin")
+        aurral.addUser(id: 2, username: "sam", password: "sam-pw")
+        let jordans = StubAurral.Flow(id: "flow-j", name: "Chill", ownerUserId: 3)
+        let sams = StubAurral.Flow(id: "flow-s", name: "Chill", ownerUserId: 2)
+        aurral.setFlows(samListedFirst ? [sams, jordans] : [jordans, sams])
+        aurral.setJobs(["Jordan One", "Jordan Two"].map { .init(flowId: "flow-j", artistName: "Low", trackName: $0, durationMs: 200_000) }
+            + ["Sam One", "Sam Two"].map { .init(flowId: "flow-s", artistName: "Low", trackName: $0, durationMs: 200_000) })
+        let model = try await signedIn()
+        defer { model.signOut() }
+        let scope = try #require(model.navidromeScope)
+        let saved = model.savedDiscoverClaims(scope: scope) ?? [:]
+        #expect(saved["flow-j"] != "pl-s" && saved["flow-s"] != "pl-j", "never saved for the other: \(saved)")
+        let off = try await rows(model)
+        #expect(off == [Row(name: jordansFile, caption: nil, key: "pl-j")], "only mine: \(off)")
+        model.showEveryonesFlows = true
+        let all = try await rows(model)
+        #expect(all.filter { $0.key == "pl-j" } == [Row(name: jordansFile, caption: nil, key: "pl-j")], "\(all)")
+        #expect(!all.contains { $0.key == "pl-s" && $0.caption == nil }, "sam's copy is never shown as jordan's: \(all)")
+        let wanted = [Row(name: jordansFile, caption: nil, key: "pl-j"), Row(name: samsFile, caption: "sam", key: "pl-s")]
+        let note = "everyone's: \(all); saved \(saved); pl-s Aurral's: \(model.isDiscoverPlaylist(id: "pl-s"))"
+        if samListedFirst {
+            // Outside B: D182's `keptDiscoverPlaylists` judges a bare "Chill" by the first same-named flow's songs
+            // (`DiscoverRules.flowPlaylists` picks jordan's), so sam's copy is told "the owner's own" and leaves Discover;
+            // sam's item is then a row of its own (D271). Reported to the controller (fix round 1 report, F1).
+            withKnownIssue("D182 judges sam's bare copy by jordan's same-named flow") { #expect(all == wanted, "\(note)") }
+        } else {
+            #expect(all == wanted, "\(note)")
+        }
+        #expect(model.discoverLeftoverCount == 0)
+    }
+
+    /// M7: an old copy without a file that the signed-in Navidrome user owns (it may be their own playlist) stays hidden
+    /// but isn't counted in Settings' line ("you can delete it in Navidrome" never points at their own); one another
+    /// Navidrome user owns (Aurral 2.13's login) is counted.
+    @Test func leftover_ownFilelessHiddenNotCounted() async throws {
+        q6Fixture()
+        nav.lists["pl-chill-api"] = ("jordan - Chill", ["c1", "c2"])
+        nav.lists["pl-focus-api"] = ("jordan - Focus", ["f1", "f2"])
+        natives = (natives ?? []) + [NativeRow(id: "pl-chill-api", name: "jordan - Chill", path: "", sync: false),
+                                     NativeRow(id: "pl-focus-api", name: "jordan - Focus", path: "", sync: false, owner: "aurral")]
+        let model = try await signedIn()
+        defer { model.signOut() }
+        #expect(model.isDiscoverLeftover("pl-chill-api") && model.isDiscoverLeftover("pl-focus-api"))
+        #expect(model.discoverLeftoverCount == 4, "3 file copies + the other user's API copy")
+        #expect(model.placementOldCopiesCount == 4)
+        model.showEveryonesFlows = true
+        let l = try await lists(model)
+        for list in [l.discover, l.carDiscover, l.homeFlows, l.all, l.yours, l.home, l.car] {
+            #expect(list.isDisjoint(with: ["pl-chill-api", "pl-focus-api"]), "\(l)")
+        }
+    }
+
+    /// M5: the old copies go with another Aurral user (a new sign-in to Aurral as sam).
+    @Test func leftover_forgottenOnAurralUserSwitch() async throws {
+        q6Fixture()
+        let model = try await signedIn()
+        defer { model.signOut() }
+        let scope = try #require(model.navidromeScope)
+        #expect(model.discoverLeftoverCount == 3)
+        _ = try await model.connectAurral(base: aurral.base, username: "sam", password: "sam-pw")
+        #expect(defaults.object(forKey: AppModel.discoverLeftoversKey(scope)) == nil)
+        #expect(model.discoverLeftoverCount == 0)
+    }
+
+    /// M5: another Navidrome account never sees this one's old copies (they are this account's); signing out forgets them.
+    @Test func leftover_forgottenOnNavidromeAccountSwitch() async throws {
+        q6Fixture()
+        let model = try await signedIn()
+        let scope = try #require(model.navidromeScope)
+        #expect(model.discoverLeftoverCount == 3)
+        try await model.signIn(urls: [Self.server], username: "alex", password: "pw")
+        #expect(model.navidromeScope != scope)
+        #expect(model.discoverLeftoverCount == 0 && model.hiddenDiscoverPlaylistIds.isDisjoint(with: Self.oldCopies))
+        let alexScope = try #require(model.navidromeScope)
+        model.signOut()
+        #expect(defaults.object(forKey: AppModel.discoverLeftoversKey(alexScope)) == nil)
     }
 
     static func song(_ id: String, _ title: String) -> Song {

@@ -28,7 +28,9 @@ import Testing
         let rows = try await client.nativePlaylists()
         #expect(rows.map(\.id) == ["p1", "p2"])
         #expect(rows[0].path == "/music/_playlists/Chill.m3u" && rows[0].sync == true)
-        #expect(rows[1].path == nil && rows[1].sync == false, "an empty path is no file")
+        // Fix round 1 (M2): listed with an empty path is "no file" (""), told apart from a path not sent (nil).
+        #expect(rows[1].path == "" && rows[1].sync == false, "an empty path is no file")
+        #expect(rows[1].hasNoFile && !rows[0].hasNoFile)
         #expect(rows[0].name == "Chill" && rows[0].ownerId == "u1" && rows[0].ownerName == "admin" && rows[0].songCount == 2)
         #expect(rows[0].createdAt != nil)
         let request = try #require(transport.requests.last { $0.url?.path.hasSuffix("/api/playlist") == true })
@@ -66,7 +68,7 @@ import Testing
         let (client, _) = try await connected { $0.stub(pathSuffix: "/api/playlist", body: body) }
         let read = try await client.nativePlaylists()
         #expect(read.map(\.id) == ["p1", "p3"])
-        #expect(read.allSatisfy { $0.path == nil })
+        #expect(read.allSatisfy { $0.path == nil && !$0.hasNoFile }, "a path that can't be read is unknown, not no file")
         #expect(read[0].sync == nil)
     }
 }

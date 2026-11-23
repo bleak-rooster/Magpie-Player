@@ -138,18 +138,21 @@ struct NativePlaylistRow: Decodable {
 }
 
 /// Round 29 B (D360): a Navidrome playlist as its native list names it, with the file it was imported from. Ids are
-/// opaque (at most 1,024 UTF-8 bytes; longer rows are dropped); a path over 4,096 bytes, or empty, is no file.
+/// opaque (at most 1,024 UTF-8 bytes; longer rows are dropped); an empty path is no file (""); one over 4,096 bytes is unknown (nil).
 public struct NativePlaylist: Sendable, Equatable, Hashable {
     public var id: String
     public var name: String
     public var ownerId: String?
     public var ownerName: String?
-    /// The playlist file's path on the server (an imported `.m3u`); nil for one made in Navidrome or through its API.
+    /// The playlist file's path on the server (an imported `.m3u`); "" for one made in Navidrome or through its API (no file); nil when unknown.
     public var path: String?
     /// Whether Navidrome keeps it in step with its file.
     public var sync: Bool?
     public var songCount: Int?
     public var createdAt: Date?
+    /// Fix round 1 (M2): listed with an empty path: made in Navidrome or through its API, no file. A path not sent, of
+    /// the wrong type or too long is nil and unknown (no evidence either way).
+    public var hasNoFile: Bool { path == "" }
 
     public init(id: String, name: String, ownerId: String? = nil, ownerName: String? = nil, path: String? = nil,
                 sync: Bool? = nil, songCount: Int? = nil, createdAt: Date? = nil) {
@@ -161,7 +164,7 @@ public struct NativePlaylist: Sendable, Equatable, Hashable {
         guard let id = row.id, !id.isEmpty, id.utf8.count <= 1024 else { return nil }
         self.init(id: id, name: String((row.name ?? "").prefix(1000)), ownerId: row.ownerId.map { String($0.prefix(1024)) },
                   ownerName: row.ownerName.map { String($0.prefix(1024)) },
-                  path: row.path.flatMap { !$0.isEmpty && $0.utf8.count <= 4096 ? $0 : nil }, sync: row.sync,
+                  path: row.path.flatMap { $0.utf8.count <= 4096 ? $0 : nil }, sync: row.sync,
                   songCount: row.songCount.map { max(0, $0) }, createdAt: Mapping.date(row.createdAt))
     }
 }

@@ -136,6 +136,70 @@ private let gym = item("flow-gym", "Gym", owner: 2, "sam", created: 300)
         #expect(two.claims.isEmpty && two.leftovers.isEmpty)
     }
 
+    // MARK: - Fix round 1
+
+    /// I1 (c): jordan's and sam's "Chill" made at the same moment, listed sam's first here but written by Aurral the other
+    /// way round (the order Magpie sees isn't the one Aurral sorted): Magpie predicts sam bare and jordan prefixed, finds
+    /// "Chill" and "sam - Chill". The prediction "jordan - Chill" is missing and "sam - Chill" is unexplained: the group
+    /// claims nothing (D203 decides), never sam's file for jordan.
+    @Test func guard_crossOwnerMispredictionClaimsNothing() {
+        let jordans = item("flow-j", "Chill", owner: 3, "jordan", created: 100)
+        let sams = item("flow-s", "Chill", owner: 2, "sam", created: 100)
+        let playlists = [playlist("p-bare", "Chill"), playlist("p-sam", "sam - Chill")]
+        let paths = ["p-bare": "/music/_playlists/Chill.m3u", "p-sam": "/music/_playlists/sam - Chill.m3u"]
+        let wrong = DiscoverIdentity.byFile(items: [sams, jordans], playlists: playlists, paths: paths, exactNames: true)
+        #expect(wrong.claims.isEmpty, "\(wrong.claims)")
+        let right = DiscoverIdentity.byFile(items: [jordans, sams], playlists: playlists, paths: paths, exactNames: true)
+        #expect(right.claims == ["flow-j": "p-bare", "flow-s": "p-sam"])
+    }
+
+    /// I1 (c): a two-owner group with one predicted file missing claims nothing, not even the file that is there.
+    @Test func guard_crossOwnerMissingPredictionClaimsNothing() {
+        let jordans = item("flow-j", "Chill", owner: 3, "jordan", created: 100)
+        let sams = item("flow-s", "Chill", owner: 2, "sam", created: 200)
+        let files = DiscoverIdentity.byFile(items: [jordans, sams], playlists: [playlist("p-bare", "Chill")],
+                                            paths: ["p-bare": "/music/_playlists/Chill.m3u"], exactNames: true)
+        #expect(files == .none)
+    }
+
+    /// I1 (c), candidate mode: jordan (not an admin) sees only his own "Chill"; sam's older "Chill" is public in
+    /// Navidrome as `Chill.m3u`. A bare file could be anyone's: it is never claimed for jordan.
+    @Test func candidates_samsPublicChillNeverJordans() {
+        let files = DiscoverIdentity.byFile(items: [chill], playlists: [playlist("p-sam", "Chill")],
+                                            paths: ["p-sam": "/music/_playlists/Chill.m3u"], exactNames: false)
+        #expect(files.claims.isEmpty)
+        // Beside jordan's own prefixed file, the unexplained bare one holds the whole group back.
+        let both = DiscoverIdentity.byFile(items: [chill], playlists: [playlist("p-sam", "Chill"), playlist("p-j", "jordan - Chill")],
+                                           paths: ["p-sam": "/music/_playlists/Chill.m3u", "p-j": "/music/_playlists/jordan - Chill.m3u"],
+                                           exactNames: false)
+        #expect(both.claims.isEmpty)
+    }
+
+    /// M2: a playlist Navidrome's native list didn't give (past the page bound, or dropped for its id) is no evidence,
+    /// never an old copy; only one listed with no file (an empty path), or at 2.13's folder, is.
+    @Test func unlisted_isNoEvidence() {
+        let playlists = [playlist("p-new", "Chill"), playlist("p-unlisted", "Chill"), playlist("p-api", "jordan - Chill")]
+        let files = DiscoverIdentity.byFile(items: [chill], playlists: playlists,
+                                            paths: ["p-new": "/music/_playlists/Chill.m3u", "p-api": ""], exactNames: true)
+        #expect(files.claims == ["flow-chill": "p-new"])
+        #expect(files.leftovers == ["p-api": "flow-chill"])
+    }
+
+    /// M5: step 0 runs only on Aurral 3's contract (`api.version` 2, Aurral 3.x): never on 2.13, a contract 3, or before
+    /// the bootstrap is read.
+    @Test func step0_onlyOnContract2() {
+        let playlists = [playlist("p-new", "Chill"), playlist("p-old", "Chill")]
+        let paths = ["p-new": "/music/_playlists/Chill.m3u", "p-old": "/music/aurral-weekly-flow/_playlists/Chill.m3u"]
+        func evidence(_ bootstrap: AurralBootstrap?) -> DiscoverIdentity.FileEvidence? {
+            DiscoverIdentity.fileEvidence(bootstrap: bootstrap, items: [chill], playlists: playlists, paths: paths, exactNames: true)
+        }
+        #expect(evidence(AurralBootstrap(appVersion: "3.0.1", apiVersion: 2, features: []))?.claims == ["flow-chill": "p-new"])
+        #expect(evidence(AurralBootstrap(appVersion: "2.13.0", apiVersion: 1, features: ["discover", "flows"])) == nil)
+        #expect(evidence(AurralBootstrap(appVersion: "3.2.0", apiVersion: 3, features: [])) == nil)
+        #expect(evidence(AurralBootstrap(appVersion: "2.10.0", apiVersion: nil, features: [])) == nil)
+        #expect(evidence(nil) == nil)
+    }
+
     /// A playlist at a current path no item's file name fits is no leftover (it is still at Aurral's folder): D203's.
     @Test func currentPathUnknownFile_notALeftover() {
         let playlists = [playlist("p-new", "Chill"), playlist("p-odd", "Chill (7)")]

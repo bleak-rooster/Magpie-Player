@@ -110,6 +110,76 @@ import Testing
         }
     }
 
+    // MARK: - Fix round 1 (review I1, M1): Aurral 3.0.1's `playlistDisplayNames` exactly
+
+    /// I1 (a): equal `createdAt` keeps Aurral's own order (its stable sort over flows, then static playlists, as listed),
+    /// never the ids' order. Here the ids sort the other way round.
+    @Test func files_tiedCreatedAtFollowListedOrder() {
+        let names = AurralPlaylistFiles.names(items: [
+            item("z-jordan", "Chill", owner: 3, "jordan", created: 100),
+            item("a-sam", "Chill", owner: 2, "sam", created: 100),
+        ])
+        #expect(names == ["z-jordan": "Chill", "a-sam": "sam - Chill"])
+        let undated = AurralPlaylistFiles.names(items: [
+            item("z-jordan", "Chill", owner: 3, "jordan", created: nil),
+            item("a-sam", "Chill", owner: 2, "sam", created: nil),
+        ])
+        #expect(undated == ["z-jordan": "Chill", "a-sam": "sam - Chill"])
+    }
+
+    /// I1 (b): a later owner without a username keeps the bare name (`prefixedName`'s fallback), numbered, and holds
+    /// its place in the numbering.
+    @Test func files_noUsernameFallsBackToBareAndNumbers() {
+        var anonymous = AurralFlow(id: "b", name: "Chill", ownerUserId: 2, ownerUsername: nil)
+        anonymous.createdAt = Date(timeIntervalSince1970: 200)
+        let names = AurralPlaylistFiles.names(items: [
+            item("a", "Chill", owner: 3, "jordan", created: 100), anonymous,
+            item("c", "Chill", owner: 3, "jordan", created: 300),
+        ])
+        #expect(names == ["a": "Chill", "b": "Chill (2)", "c": "Chill (3)"])
+    }
+
+    /// M1: Aurral adds " (n)" to the name as given and sanitises (and trims) after: a trailing space stays inside.
+    @Test func files_copyNumberOnUnsanitisedName() {
+        let names = AurralPlaylistFiles.names(items: [
+            item("a", "Chill ", owner: 3, "jordan", created: 1),
+            item("b", "Chill ", owner: 3, "jordan", created: 2),
+            item("c", "A/B", owner: 3, "jordan", created: 3),
+            item("d", "A:B", owner: 3, "jordan", created: 4),
+        ])
+        #expect(names == ["a": "Chill", "b": "Chill  (2)", "c": "A_B", "d": "A_B (2)"])
+    }
+
+    /// M1: the keys are JavaScript's `toLowerCase()`, with no Unicode-equivalence folding: "Café" written precomposed and
+    /// decomposed are two names to Aurral, so the second owner keeps it bare.
+    @Test func files_keysWithoutUnicodeFolding() {
+        let names = AurralPlaylistFiles.names(items: [
+            item("a", "Caf\u{E9}", owner: 3, "jordan", created: 1),
+            item("b", "Cafe\u{301}", owner: 2, "sam", created: 2),
+        ])
+        #expect(names["a"].map { Array($0.unicodeScalars) } == Array("Caf\u{E9}".unicodeScalars))
+        #expect(names["b"].map { Array($0.unicodeScalars) } == Array("Cafe\u{301}".unicodeScalars))
+    }
+
+    /// M1: the bound is applied after sorting: the oldest owner listed last still keeps the bare name.
+    @Test func files_capAfterSorting() {
+        let many = (0..<AurralPlaylistFiles.maxItems).map {
+            item("j\($0)", $0 == 0 ? "Chill" : "Song \($0)", owner: 3, "jordan", created: TimeInterval(1000 + $0))
+        }
+        let names = AurralPlaylistFiles.names(items: many + [item("s", "Chill", owner: 2, "sam", created: 0)])
+        #expect(names["s"] == "Chill")
+        #expect(names["j0"] == "jordan - Chill")
+        #expect(names.count == AurralPlaylistFiles.maxItems, "the newest one is past the bound")
+        #expect(names["j\(AurralPlaylistFiles.maxItems - 1)"] == nil)
+    }
+
+    /// M1: owners compare by Aurral user id only (`ownerUserId ?? null`): two items with no owner id are one owner's.
+    @Test func files_noOwnerIdIsOneOwner() {
+        let first = AurralFlow(id: "a", name: "Chill", ownerUserId: nil, ownerUsername: "jordan")
+        let second = AurralFlow(id: "b", name: "Chill", ownerUserId: nil, ownerUsername: "sam")
+        #expect(AurralPlaylistFiles.names(items: [first, second]) == ["a": "Chill", "b": "Chill (2)"])
+    }
+
     @Test func contract2_isAurral3WithApiVersion2() {
         #expect(AurralPlaylistFiles.isContract2(appVersion: "3.0.1", apiVersion: 2))
         #expect(AurralPlaylistFiles.isContract2(appVersion: "v3.1.0", apiVersion: 2))
