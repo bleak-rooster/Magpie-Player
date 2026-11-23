@@ -66,4 +66,56 @@ import Testing
         _ = try await car.songIndex()
         #expect(searches() == 2 * afterIndex, "a new index read reads again")
     }
+
+    /// Round 29 P (E2 m2, D386): a full last page isn't proof of more. Exactly the cap: one probe of one song at the cap
+    /// finds nothing, so the car shows every song and no "Find more songs with Search."; one more than the cap: capped.
+    @Test(arguments: [(AppModel.aurralOnlyCarSongCap, false), (AppModel.aurralOnlyCarSongCap + 1, true)])
+    func car_aurralOnlyFullLastPageProbed(_ count: Int, _ capped: Bool) async throws {
+        f.library.setSongs((0..<count).map { .init(id: "song:\($0)", title: String(format: "Song %05d", $0)) })
+        let model = try await f.aurralOnly()
+        defer { model.signOut() }
+        let read = try await model.aurralOnlyAllSongs()
+        #expect(read.songs.count == AppModel.aurralOnlyCarSongCap)
+        #expect(read.capped == capped)
+        let searches = f.library.requests.filter { $0.url?.path.hasSuffix("search3") == true }
+        let probe = try #require(searches.last?.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) })
+        #expect(searches.count == AppModel.aurralOnlyCarSongCap / AppModel.aurralOnlySongPage + 1, "four pages, one probe")
+        #expect(probe.queryItems?.first { $0.name == "songOffset" }?.value == "\(AppModel.aurralOnlyCarSongCap)")
+        #expect(probe.queryItems?.first { $0.name == "songCount" }?.value == "1")
+        let index = try await CarPlayLibraryAdapter(model: model).songIndex()
+        #expect(index.total == AppModel.aurralOnlyCarSongCap)
+        #expect((index.note == AurralModeCopy.moreSongsInSearch) == capped)
+    }
+
+    /// Round 29 P (E2 m3, D388): the kept Aurral-only read goes when the car's Songs are read outside Aurral only
+    /// (offline, or after a switch to Navidrome), and a read kept for another scope is dropped, never used.
+    @Test func car_aurralOnlySongsKeptReadCleared() async throws {
+        f.library.setSongs([.init(id: "song:1", title: "Zebra"), .init(id: "song:2", title: "apple")])
+        let model = try await f.aurralOnlyBesideNavidrome()
+        defer { model.signOut() }
+        let car = CarPlayLibraryAdapter(model: model)
+        _ = try await car.songIndex()
+        #expect(car.aurralOnlySongs?.songs.count == 2, "kept")
+        // Offline: the phone's songs; the kept read goes.
+        model.setOfflineMode(on: true)
+        #expect(model.isOffline)
+        _ = try await car.songIndex()
+        #expect(car.aurralOnlySongs == nil, "cleared offline")
+        model.setOfflineMode(on: false)
+        _ = await model.reconnect(rebuildAlways: false)
+        #expect(!model.isOffline)
+        _ = try await car.songIndex()
+        #expect(car.aurralOnlySongs != nil)
+        // A read kept for another scope is dropped when a group opens, and read again for this one.
+        car.aurralOnlySongs?.scope = "another-scope"
+        car.aurralOnlySongs?.songs = []
+        #expect(try await car.songsByTitle(offset: 0, size: 2).map(\.title) == ["apple", "Zebra"])
+        #expect(car.aurralOnlySongs?.scope == model.navidromeScope, "the other scope's read is gone")
+        // Switched to Navidrome: the native index; the kept read goes.
+        #expect(await model.switchLibrary(to: .navidrome) == .switched)
+        _ = await model.reconnect(rebuildAlways: false)
+        #expect(!model.isAurralOnly)
+        _ = try? await car.songIndex()
+        #expect(car.aurralOnlySongs == nil, "cleared outside Aurral only")
+    }
 }

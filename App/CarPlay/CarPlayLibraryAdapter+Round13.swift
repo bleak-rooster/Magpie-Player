@@ -19,6 +19,8 @@ extension CarPlayLibraryAdapter {
     var carPlayTab: CarPlayTab { model.preferences.carPlay.tab(discoverSetUp: model.aurralSetUp) }
 
     func songIndex() async throws -> CPSongIndex {
+        // Round 29 P (E2 m3, D388): read outside Aurral only (offline, or Navidrome's native index), the kept read goes.
+        if model.isOffline || model.libraryOffersLetterIndex { aurralOnlySongs = nil }
         if model.isOffline { return CPSongIndex(sortedTitles: await offlineSongsByTitle().map(\.title)) }
         // Round 29 E2 (D386, D388): no native A–Z list in Aurral only: every song (capped), in title order on the phone.
         // Fix round 1 (I1): read once here and kept; a capped read says "Find more songs with Search." (Aurral gives no
@@ -40,7 +42,9 @@ extension CarPlayLibraryAdapter {
         guard size > 0 else { return [] }
         if model.isOffline { return Array(await offlineSongsByTitle().dropFirst(max(0, offset)).prefix(size)) }
         if !model.libraryOffersLetterIndex {   // Round 29 E2 (D388): the index read's songs (fix round 1, I1: kept)
-            let kept = aurralOnlySongs?.scope == model.navidromeScope ? aurralOnlySongs : nil
+            // Round 29 P (E2 m3): a read kept for another scope (another account or source) is dropped, never used.
+            if aurralOnlySongs?.scope != model.navidromeScope { aurralOnlySongs = nil }
+            let kept = aurralOnlySongs
             let songs: [Song]
             if let kept { songs = kept.songs } else { songs = try await readAurralOnlySongs().songs }
             return Array(songs.dropFirst(max(0, offset)).prefix(size))
