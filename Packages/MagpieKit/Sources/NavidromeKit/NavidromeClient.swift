@@ -52,7 +52,11 @@ public actor NavidromeClient {
 
     /// Round 28 O1 fix round 1 (security L2): the login URL on the first address, the one a reconnect's client (made
     /// with the address that answered first) signs in at; the app's offline gate lets exactly that one out.
-    public nonisolated var firstLoginURL: URL? { endpoint.bases.first.flatMap { endpoint.url($0, path: "auth/login") } }
+    /// Round 29 D fix round 1 (M2): nil in Aurral, which has no `auth/login` (its connect is `rest/` GETs only).
+    public nonisolated var firstLoginURL: URL? {
+        guard !flavour.isAurral else { return nil }
+        return endpoint.bases.first.flatMap { endpoint.url($0, path: "auth/login") }
+    }
 
     /// Picks the first base answering `/rest/ping` with a Subsonic answer, then logs in. Concurrent callers share one login.
     public func connect() async throws -> LoginResult {

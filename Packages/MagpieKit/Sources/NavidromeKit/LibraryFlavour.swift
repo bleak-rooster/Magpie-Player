@@ -49,9 +49,11 @@ extension NavidromeClient {
                     URLQueryItem(name: "f", value: "json")]
         var found: URL?, busyFor: Int?
         for candidate in endpoint.bases {
-            guard AurralLibraryMethod.allows(method: "ping", query: bare),
-                  let url = endpoint.url(candidate, path: "rest/ping", query: bare),
-                  let (data, response) = try? await transport.send(URLRequest(url: url), maxBytes: pingMaxBytes) else { continue }
+            let url: URL
+            do { url = try aurralConnectURL(endpoint: endpoint, base: candidate, method: "ping", query: bare) } catch NavidromeError.notOnThisServer {
+                throw NavidromeError.notOnThisServer
+            } catch { continue }   // no URL on this address: the next one
+            guard let (data, response) = try? await transport.send(URLRequest(url: url), maxBytes: pingMaxBytes) else { continue }
             if response.statusCode == 429 { busyFor = busyFor ?? retryAfter(response, now: now()); continue }
             if (200..<300).contains(response.statusCode), SubsonicPing.isServerAnswer(data) { found = candidate; break }
         }
@@ -63,9 +65,7 @@ extension NavidromeClient {
                                       subsonicToken: "", subsonicSalt: "")
         func call(_ method: String, _ extra: [URLQueryItem], cap: Int) async throws -> Data {
             let query = SubsonicAuth.queryItems(login: provisional, password: credentials.password, clientName: clientName) + extra
-            guard AurralLibraryMethod.allows(method: method, query: query),
-                  let url = endpoint.url(base, path: "rest/\(method)", query: query) else { throw URLError(.badURL) }
-            let request = URLRequest(url: url)
+            let request = URLRequest(url: try aurralConnectURL(endpoint: endpoint, base: base, method: method, query: query))
             Log.request(request)
             let (data, response): (Data, HTTPURLResponse)
             do { (data, response) = try await transport.send(request, maxBytes: cap) } catch is ResponseTooLarge {
@@ -84,6 +84,14 @@ extension NavidromeClient {
         guard let user = try decode(AurralUserEnvelope.self, data).response.user else { throw NavidromeError.unexpectedData }
         return (base, LoginResult(userId: user.username ?? credentials.username, isAdmin: user.adminRole ?? false,
                                   username: credentials.username, jwt: "", subsonicToken: "", subsonicSalt: ""))
+    }
+
+    /// Round 29 D (D374; fix round 1 M7): a connect URL on `base`, only for a method and items the allow-list takes; a
+    /// refusal is `notOnThisServer`, like `subsonic(_:)`'s.
+    static func aurralConnectURL(endpoint: ServerEndpoint, base: URL, method: String, query: [URLQueryItem]) throws -> URL {
+        guard AurralLibraryMethod.allows(method: method, query: query) else { throw NavidromeError.notOnThisServer }
+        guard let url = endpoint.url(base, path: "rest/\(method)", query: query) else { throw URLError(.badURL) }
+        return url
     }
 
     /// Round 29 D (D370): a Subsonic `failed` answer from Aurral. 40 (wrong credentials) and 41 (token auth refused)

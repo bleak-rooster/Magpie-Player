@@ -99,53 +99,10 @@ services:
       - ./data/music:/music:ro
       - ./data/downloads:/downloads
 
-  # Round 29 D (D375): Aurral 3, for AurralLibraryIT only (`scripts/it.sh --aurral3`). It sits on an INTERNAL network:
-  # no route to the internet or any real server. The image must already be on this machine, pinned by digest
-  # (MAGPIE_AURRAL3_IMAGE=ghcr.io/lklynet/aurral@sha256:<digest>); compose never pulls it. The library is the dev
-  # library, read-only. The host reaches Aurral only through aurral3-door, a TCP relay on 127.0.0.1:4535 (a container
-  # on an internal network can't publish a port). UNCONFIRMED until it runs: Aurral 3's listening port (3001 assumed,
-  # AURRAL3_PORT), its data path, and whether it starts with no network at all (else it.sh prints the skip).
-  aurral3:
-    profiles: ["aurral3"]
-    image: "${MAGPIE_AURRAL3_IMAGE:-magpie-aurral3-image-not-set}"
-    pull_policy: never
-    container_name: magpie-aurral3
-    restart: "no"
-    networks: [aurral3_internal]
-    environment:
-      PORT: "${AURRAL3_PORT:-3001}"
-      TZ: "${TZ:-Etc/UTC}"
-    volumes:
-      - aurral3_data:/app/backend/data
-      - ./data/music/library:/music/library:ro
-
-  aurral3-door:
-    profiles: ["aurral3"]
-    image: node:22-alpine
-    pull_policy: never
-    container_name: magpie-aurral3-door
-    restart: "no"
-    networks: [aurral3_internal, aurral3_door]
-    ports:
-      - "127.0.0.1:4535:4535"                 # always localhost: test-only, never MAGPIE_BIND
-    environment:
-      TARGET_PORT: "${AURRAL3_PORT:-3001}"
-    command:
-      - node
-      - -e
-      - >-
-        const net = require("net");
-        net.createServer((c) => { const u = net.connect(Number(process.env.TARGET_PORT), "aurral3");
-        c.pipe(u); u.pipe(c); u.on("error", () => c.destroy()); c.on("error", () => u.destroy()); })
-        .listen(4535, "0.0.0.0");
-
-networks:
-  aurral3_internal:
-    internal: true                            # Round 29 D (D375): Aurral 3 never reaches the internet
-  aurral3_door: {}
+  # Round 29 D (D375): Aurral 3 for AurralLibraryIT lives in dev/docker-compose.aurral3.yml (scripts/it.sh --aurral3),
+  # so this file needs none of its settings.
 
 volumes:
   navidrome_data:
   lidarr_config:
   slskd_app:
-  aurral3_data:

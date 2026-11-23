@@ -9,6 +9,9 @@ import Foundation
 ///   `p`; Magpie never sends it); no id over 1,024 UTF-8 bytes.
 /// - `updatePlaylist` and `deletePlaylist` take exactly one id, and only a static playlist's (`shared:`), never a flow's
 ///   (`flow:`). Whose it is (an Aurral admin may delete anyone's) is the app's X3 own-playlist check, by Aurral username.
+/// - The one `/rest` address not built here (fix round 1, M1): `rest/artistImage`, Aurral's signed artist picture. It is
+///   never asked for as a method: `LibraryArtOrigin.rebuild` remakes the link Aurral named on the saved address, with
+///   exactly its `id` and `sig` and no token (no `u`, `t` or `s`), or drops it (D373).
 public enum AurralLibraryMethod: String, CaseIterable, Sendable {
     case ping, getUser, getMusicFolders, getScanStatus, getOpenSubsonicExtensions, getArtists, getArtist, getArtistInfo2
     case getAlbum, getAlbumList2, getSong, getRandomSongs, getGenres, getSongsByGenre, search3, getPlaylists, getPlaylist

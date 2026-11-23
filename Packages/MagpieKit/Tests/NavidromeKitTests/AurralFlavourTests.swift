@@ -368,6 +368,30 @@ enum NativeCall: String, CaseIterable, Sendable {
         #expect(response.statusCode == 200 && !data.isEmpty)
     }
 
+    /// Fix round 1 (M2): Aurral has no `auth/login`, so there is no login URL for the offline gate to let out.
+    @Test func aurral_firstLoginURLIsNil() {
+        #expect(aurralClient().firstLoginURL == nil)
+        let (navidrome, _) = makeClient()
+        #expect(navidrome.firstLoginURL?.path == "/navidrome/auth/login")
+    }
+
+    /// Fix round 1 (M7): a connect URL the allow-list refuses is `notOnThisServer` (never a bare `badURL`), and the
+    /// connect's two URLs pass it.
+    @Test func aurral_connectRefusalIsNotOnThisServer() throws {
+        let endpoint = ServerEndpoint(bases: [StubAurralSubsonic.defaultBase])
+        #expect(throws: NavidromeError.notOnThisServer) {
+            _ = try NavidromeClient.aurralConnectURL(endpoint: endpoint, base: StubAurralSubsonic.defaultBase,
+                                                     method: "setRating", query: [])
+        }
+        #expect(throws: NavidromeError.notOnThisServer) {
+            _ = try NavidromeClient.aurralConnectURL(endpoint: endpoint, base: StubAurralSubsonic.defaultBase,
+                                                     method: "ping", query: [URLQueryItem(name: "p", value: "x")])
+        }
+        let ping = try NavidromeClient.aurralConnectURL(endpoint: endpoint, base: StubAurralSubsonic.defaultBase,
+                                                        method: "ping", query: [URLQueryItem(name: "f", value: "json")])
+        #expect(ping.path == "/rest/ping")
+    }
+
     @Test func aurral_descriptionHidesPassword() {
         let flavour = LibraryFlavour.aurral(username: "jordan", password: "secret-not-real")
         #expect(!"\(flavour)".contains("secret-not-real"))

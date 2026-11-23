@@ -10,7 +10,10 @@ public enum LibraryArtOrigin {
     /// A picture refused: off the saved origin, a refused media host, too many hops, or not a picture.
     public struct Refused: Error, Sendable, Equatable {}
 
-    /// Redirects followed for one cover (Aurral's is one hop: `getCoverArt` → its image proxy).
+    /// Redirects `fetchCover` follows itself for one cover, at most. Fix round 1 (M4): over the app's
+    /// `URLSessionTransport`, URLSession follows a same-origin hop on its own (`SameOriginRedirects`) and only hands back
+    /// a 3xx it refused (another origin, a keyed request); only those handed-back 3xx answers (or every 3xx, from a
+    /// transport that never follows) are counted here. Either way an answer is checked where it landed.
     public static let maxHops = 3
     /// A cover bigger than this isn't one.
     public static let maxBytes = 16 * 1024 * 1024
@@ -44,9 +47,10 @@ public enum LibraryArtOrigin {
     }
 
     /// One library cover (`url`: a `coverArtURL` on `base`), through `transport` (the app's gated one). A GET with no
-    /// Authorization header and no cookies; a redirect is followed only when `LibraryArtRedirects` allows its target
-    /// (the saved origin, never a refused media host), at most `maxHops`; an answer that landed elsewhere (a transport
-    /// that followed by itself) is refused. Only a 200 `image/*` of at most `maxBytes` is a cover.
+    /// Authorization header and no cookies. A 3xx handed back to it is followed only when `LibraryArtRedirects` allows
+    /// its target (the saved origin, never a refused media host), at most `maxHops` (hops URLSession followed itself,
+    /// same-origin only, aren't counted); an answer that landed off the saved origin is refused. Only a 200 `image/*`
+    /// of at most `maxBytes` is a cover.
     public static func fetchCover(_ url: URL, base: URL, transport: HTTPTransport) async throws -> Data {
         var target = url
         for _ in 0...maxHops {

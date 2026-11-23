@@ -69,17 +69,35 @@ struct AurralLibraryIT {
         #expect(!(album.songs ?? []).isEmpty)
         let found = try await client.search(String(album.name.prefix(4)))
         #expect(!(found.albums.isEmpty && found.songs.isEmpty))
-        // The four unconfirmed list types (plan §10 risk 10): reported, so LibraryCapabilities can drop an empty one.
-        for type in [AlbumListType.newest, .random] {
-            let list = try await client.albumList(type, size: 5, offset: 0)
-            print("AurralLibraryIT: getAlbumList2 type \(type.rawValue) answered \(list.count) album(s)")
+        // Fix round 1: the four list types that were unconfirmed (plan §10 risk 10), and the other three D369 keeps, each
+        // answer albums on the dev library (41 songs, 6 albums); `starred`, `frequent` and `recent` may be empty there
+        // (nothing starred or played yet), so they are only asked.
+        let byYear = try await client.subsonic("getAlbumList2", [URLQueryItem(name: "type", value: "byYear"),
+                                                                 URLQueryItem(name: "fromYear", value: "1900"),
+                                                                 URLQueryItem(name: "toYear", value: "2100"),
+                                                                 URLQueryItem(name: "size", value: "50")])
+        let genre = try #require(try await client.genres().first)
+        let counts: [(String, Int)] = [
+            ("newest", try await client.albumList(.newest, size: 50, offset: 0).count),
+            ("random", try await client.albumList(.random, size: 50, offset: 0).count),
+            ("byGenre", try await client.albums(genre: genre.name, size: 50, offset: 0).count),
+            ("byYear", byYear.albumList2?.album?.count ?? 0),
+            ("alphabeticalByName", try await client.albumList(.alphabeticalByName, size: 50, offset: 0).count),
+        ]
+        for (type, count) in counts {
+            print("AurralLibraryIT: getAlbumList2 type \(type) answered \(count) album(s)")
+            #expect(count > 0, "\(type) answered no albums")
         }
-        // Plan §5 E2 req 3: whether `search3` with an empty query lists every song (E2's Library › Songs), reported.
+        for type in [AlbumListType.starred, .frequent, .recent] {
+            print("AurralLibraryIT: getAlbumList2 type \(type.rawValue) answered \(try await client.albumList(type, size: 50, offset: 0).count) album(s)")
+        }
+        // Plan §5 E2 req 3: `search3` with an empty query lists every song (E2's Library › Songs): as many as the albums hold.
+        let all = try await client.albumList(.alphabeticalByName, size: 500, offset: 0)
+        var songTotal = 0
+        for a in all { songTotal += try await client.album(id: a.id).songs?.count ?? 0 }
         let everything = try await client.search("", songCount: 500, albumCount: 0, artistCount: 0)
-        print("AurralLibraryIT: search3 with an empty query answered \(everything.songs.count) song(s)")
-        if let genre = try await client.genres().first {
-            print("AurralLibraryIT: getAlbumList2 type byGenre answered \(try await client.albums(genre: genre.name, size: 5, offset: 0).count) album(s)")
-        }
+        print("AurralLibraryIT: search3 with an empty query answered \(everything.songs.count) of \(songTotal) song(s)")
+        #expect(everything.songs.count == songTotal)
     }
 
     @Test func streamRawAndMp3WithOffset() async throws {
@@ -104,10 +122,12 @@ struct AurralLibraryIT {
         do {
             let data = try await LibraryArtOrigin.fetchCover(url, base: cfg.url, transport: URLSessionTransport())
             #expect(!data.isEmpty)
+            print("AurralLibraryIT: cover \(coverId) answered \(data.count) bytes on the saved origin")
         } catch is LibraryArtOrigin.Refused {
             Issue.record("Aurral redirected a cover off its origin (or answered no picture)")
         } catch NavidromeError.http(404) {
             // No art for this album on the dev library: nothing was fetched elsewhere.
+            print("AurralLibraryIT: cover \(coverId) answered 404 (no art); nothing fetched elsewhere")
         }
     }
 

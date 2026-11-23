@@ -1285,8 +1285,7 @@ if [ -z "${G1_SRC:-}" ]; then
     "$(printf '%s\n' \
       "$nc|guard let url = endpoint.url(candidate, path: \"rest/ping\", query: [" \
       "$nc|return endpoint.url(base, path: \"rest/\\(method)\", query: auth + extra)" \
-      "$lf|let url = endpoint.url(candidate, path: \"rest/ping\", query: bare)," \
-      "$lf|let url = endpoint.url(base, path: \"rest/\\(method)\", query: query) else { throw URLError(.badURL) }" \
+      "$lf|guard let url = endpoint.url(base, path: \"rest/\\(method)\", query: query) else { throw URLError(.badURL) }" \
       "$la|return ServerEndpoint(bases: [base]).url(base, path: \"rest/artistImage\"," | sort)"
   for want in '        if flavour.isAurral, !AurralLibraryMethod.allows(method: method, query: auth + extra) { return nil }' \
               '        if flavour.isAurral, !AurralLibraryMethod.allows(method: method, query: extra) { throw NavidromeError.notOnThisServer }' \
@@ -1297,10 +1296,10 @@ if [ -z "${G1_SRC:-}" ]; then
   done
   [ "$(grep -cE 'clientName: clientName, flavour: flavour\)$' "$nc")" = 3 ] ||
     { echo "G1: $nc: a /rest URL (subsonic, stream, cover) built without the flavour's allow-list" >&2; bad=1; }
-  for want in '            guard AurralLibraryMethod.allows(method: "ping", query: bare),' \
-              '            guard AurralLibraryMethod.allows(method: method, query: query),'; do
-    [ "$(grep -cxF -- "$want" "$lf")" = 1 ] || { echo "G1: $lf: Aurral's connect skips the allow-list (missing: $want)" >&2; bad=1; }
-  done
+  # Aurral's connect builds its URLs only through `aurralConnectURL` (its one `endpoint.url`), behind the allow-list.
+  [ "$(grep -cxF -- '        guard AurralLibraryMethod.allows(method: method, query: query) else { throw NavidromeError.notOnThisServer }' "$lf")" = 1 ] &&
+    [ "$(grep -cE 'endpoint\.url\(' "$lf")" = 1 ] && [ "$(grep -cE 'aurralConnectURL\(' "$lf")" = 3 ] ||
+    { echo "G1: $lf: Aurral's connect builds a URL off the allow-list" >&2; bad=1; }
   # Never a `p` or `apiKey` item in product code (the stub for tests aside); in NavidromeKit only the refusal names them.
   if grep -rniE --include='*.swift' 'URLQueryItem\([[:space:]]*name:[[:space:]]*"(p|apikey)"' "${product[@]}" |
        grep -v '^Packages/MagpieKit/Sources/MagpieTestSupport/' | grep -q .; then
