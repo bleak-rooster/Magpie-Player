@@ -81,7 +81,7 @@ extension AppModel {
 
     /// The one Keep, for the phone and the car (AppModel+CarPlay.swift): the runner checks everything on fresh state.
     func keepFind(_ id: RequestID) async throws -> RequestRunner.KeepOutcome {
-        guard let runner else { throw RequestRunner.KeepError.unavailable }
+        guard let runner, !hidesFindsAndTries else { throw RequestRunner.KeepError.unavailable }   // Round 29 E2 (D387)
         defer { pollRequests() }   // a move still going, or a song still to look up, is followed by `tick`
         let outcome = try await runner.keep(id)
         if outcome == .moved { Task { await refreshFinds() } }
@@ -102,6 +102,7 @@ extension AppModel {
     /// A12 / A3: one quick scan of the Finds library (the old folder is gone) and the artist's new folder in
     /// the library it landed in, mapped to Navidrome's paths. Unknown libraries or mapping: one plain scan.
     func rescanMoved(from: String, to: String) async throws {
+        guard libraryGates.scan else { throw NavidromeError.notOnThisServer }   // Round 29 E2 (D387): no startScan
         var targets: [String] = []
         if let finds = findsSetup, let findsLibrary = finds.library,
            let libraries = try? await navidromeLibraries() {

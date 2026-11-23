@@ -139,7 +139,7 @@ extension AppModel {
     // MARK: - Availability (D139)
 
     var libraryActions: LibraryActionsState {
-        guard outsideSongMenuAvailable else { return .hidden }
+        guard outsideSongMenuAvailable, !hidesFindsAndTries else { return .hidden }   // Round 29 E2 (D387): hidden
         if case .available = tryAvailability { return .available }
         return .explained(tryAvailability.message ?? TryCopy.notSetUp)
     }
@@ -500,7 +500,8 @@ extension AppModel {
     /// Releases of library artists on trial that have arrived, and whose ledger entry is still an open trial (a later Try
     /// or Add of the same album supersedes it: review M8): Finds lists them beside the finds.
     var libraryTrials: [MagpieRequest] {
-        requests.filter { r in
+        guard !hidesFindsAndTries else { return [] }   // Round 29 E2 (D387): none shows in Aurral only
+        return requests.filter { r in
             r.isLibraryTrial && r.state == .ready && (songActions.openTrialAlbums.map { r.albumId.map($0.contains) ?? false } ?? true)
         }
     }

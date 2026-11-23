@@ -12,9 +12,11 @@ extension CarPlayLibraryAdapter {
     /// with a token, Discover with Aurral, as on the phone). Offline (round 28 O4, D347): Downloaded, Discover's flows on
     /// the phone and Playlists, in the car's order.
     var homeSections: [HomeSection] {
-        model.preferences.carPlay.visibleHomeSections(phone: model.preferences.layout, offline: model.isOffline,
-                                                      hasListenBrainzToken: model.hasListenBrainzToken,
-                                                      discoverSetUp: model.aurralSetUp)
+        AppModel.homeSections(   // Round 29 E2 fix round 1 (M5, D386, D388): Recently added only with `newest`
+            model.preferences.carPlay.visibleHomeSections(phone: model.preferences.layout, offline: model.isOffline,
+                                                          hasListenBrainzToken: model.hasListenBrainzToken,
+                                                          discoverSetUp: model.aurralSetUp),
+            offersRecentlyAdded: model.libraryOffersRecentlyAdded)
     }
 
     /// The phone's Library rows without Requests; offline, the phone's offline rows (round 28 O4, D347: each opens from

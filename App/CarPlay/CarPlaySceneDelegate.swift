@@ -65,6 +65,8 @@ final class CarPlayLibraryAdapter: CarPlayLibrary {
     private let recents: RecentSearches
     /// The ListenBrainz token generation Made for you was last read for (car Home, T23 fix round 1).
     var madeForYouReadGeneration: Int?
+    /// Round 29 E2 fix round 1 (I1, D388): Aurral only's Songs, read once per index read (`CarPlayLibraryAdapter+Round13`).
+    var aurralOnlySongs: AurralOnlyCarSongs?
 
     init(model: AppModel, recents: RecentSearches = RecentSearches()) {
         self.model = model
