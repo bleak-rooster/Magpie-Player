@@ -93,9 +93,12 @@ public struct AurralAlbumAsked: Sendable, Equatable {
     public var albumId: String?
     public var jobIds: [String]
     public var progress: AurralAlbumProgress?
+    /// Fix round 1 (task I1): Aurral made the album for this request (`createdAlbum`). An album Aurral already had may be
+    /// someone else's request, so only a made one is kept as the user's own (only a JSON `true`).
+    public var createdAlbum: Bool
 
-    public init(albumId: String?, jobIds: [String], progress: AurralAlbumProgress?) {
-        self.albumId = albumId; self.jobIds = jobIds; self.progress = progress
+    public init(albumId: String?, jobIds: [String], progress: AurralAlbumProgress?, createdAlbum: Bool = false) {
+        self.albumId = albumId; self.jobIds = jobIds; self.progress = progress; self.createdAlbum = createdAlbum
     }
 
     static func decode(_ data: Data) throws -> AurralAlbumAsked {
@@ -104,7 +107,7 @@ public struct AurralAlbumAsked: Sendable, Equatable {
         let id = AurralAsk.albumId(album?["id"]) ?? AurralAsk.albumId(o["albumId"])
         let jobs = (o["jobIds"] as? [Any] ?? []).prefix(aurralListCap).compactMap(AurralAsk.jobId)
         let progress = (o.dict("albumStatus") ?? album?.dict("albumStatus")).map(AurralAlbumProgress.init(json:))
-        return AurralAlbumAsked(albumId: id, jobIds: Array(jobs), progress: progress)
+        return AurralAlbumAsked(albumId: id, jobIds: Array(jobs), progress: progress, createdAlbum: o.bool("createdAlbum") == true)
     }
 }
 
@@ -135,6 +138,8 @@ public enum AurralAlbumPhase: Sendable, Equatable {
     case couldntGet(Int)
     /// "Stopped".
     case stopped
+    /// Fix round 1 (task M1): "Can't get this album yet": Aurral has no download source (blocked, `download_source_missing`).
+    case cantGetYet
 }
 
 /// `GET /api/library/albums/:id/status` (3.0.1 `summarizeAlbum`): `{status, counts, recovery, requestGroupId}`.
@@ -169,6 +174,7 @@ public struct AurralAlbumProgress: Sendable, Equatable {
         switch status {
         case "cancelled": return .stopped
         case "failed", "partial": return .couldntGet(max(1, total - available))
+        case "blocked" where sourceConfigured == false: return .cantGetYet
         case "downloading", "queued", "blocked": return total > 0 ? .gettingSongs(done: available, of: total) : .asked
         default: return .asked
         }

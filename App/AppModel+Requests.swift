@@ -24,7 +24,7 @@ enum TryAvailability: Equatable {
         switch self {
         case .available: nil
         case .offline: AppModel.offlineCopy
-        case .aurralOnly: "Use Get this song while your library plays from Aurral only."
+        case .aurralOnly: "Use Get this song instead."   // fix round 1 (I2)
         case .noLidarr: "Bringing songs home isn't set up yet. Set it up in Settings."
         case .addressNotAllowed:
             "Bringing songs home is waiting for your OK on an unencrypted address. Choose \u{201C}Allow This Address\u{201D} in Settings."

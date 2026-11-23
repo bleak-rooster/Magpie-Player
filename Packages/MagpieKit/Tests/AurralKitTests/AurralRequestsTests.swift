@@ -267,3 +267,24 @@ import Testing
         #expect(!items[2].cameThroughLidarr, "Aurral's legacy \"lidarr\" label for any album request isn't the plugin")
     }
 }
+
+/// Round 29 E4 fix round 1 (task I1, M1): whether Aurral made the album for this request, and an album Aurral can't get
+/// for want of a source.
+@Suite struct AurralRequestsFixRound1Tests {
+    @Test func albumAsked_createdAlbumRead() async throws {
+        let stub = StubAurral()
+        stub.useAurral3()
+        let client = AurralClient(base: stub.base, session: stub.signedInSession(), transport: stub)
+        #expect(try await client.askForAlbum(AurralRequestsTests.albumAsk).createdAlbum)
+        stub.setAlbumAlreadyRequested(true)
+        #expect(try await !client.askForAlbum(AurralRequestsTests.albumAsk).createdAlbum, "an album Aurral already had")
+        #expect(try AurralAlbumAsked.decode(Data(#"{"album":{"id":3}}"#.utf8)).createdAlbum == false, "unsaid is not made")
+    }
+
+    @Test func albumPhase_blockedNoSourceIsCantGetYet() throws {
+        let blocked = try AurralAlbumProgress.decode(Data(#"{"status":"blocked","counts":{"total":3,"available":0},"recovery":{"code":"download_source_missing"}}"#.utf8))
+        #expect(blocked.phase == .cantGetYet)
+        let review = try AurralAlbumProgress.decode(Data(#"{"status":"blocked","counts":{"total":3,"available":1},"recovery":{"code":"review_required"}}"#.utf8))
+        #expect(review.phase == .gettingSongs(done: 1, of: 3))
+    }
+}

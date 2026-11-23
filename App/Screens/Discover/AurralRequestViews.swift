@@ -46,7 +46,8 @@ struct AurralGetAlbumLine: View {
                     .font(.subheadline).foregroundStyle(themed.palette.accentInkColor)
                     .frame(minHeight: Tokens.minHitSize)
                     .accessibilityIdentifier("aurral-album-state")
-                if case .couldntGet = phase, !model.isOffline, let group = album.mbid {
+                // Fix round 1 (task M4): only when one of the album's own songs can be tried again.
+                if case .couldntGet = phase, !model.isOffline, let group = album.mbid, model.aurralAlbumRetryable(group) {
                     Button {
                         Task { message = await model.tryAurralAlbumAgain(group) }
                     } label: {
@@ -70,6 +71,8 @@ struct AurralGetAlbumLine: View {
     /// Reads the album's progress every 5 seconds while it is still moving and the page is open (the task ends with it).
     private func follow() async {
         guard let group = album.mbid else { return }
+        model.syncAurralOwn()   // fix round 1 (M2): here, never while the body is computed
+        await model.restoreAurralAlbum(group)   // fix round 1 (M6): asked before a relaunch
         while !Task.isCancelled {
             if model.aurralAlbumStillMoving(group) { await model.refreshAurralAlbum(group) }
             do { try await Task.sleep(for: AppModel.aurralAlbumPollInterval) } catch { return }
@@ -126,7 +129,9 @@ struct AurralRequestsView: View {
         .listStyle(.plain)
         .overlay {
             if rows.isEmpty, model.aurralGetting.activity != nil || model.isOffline {
-                ContentUnavailableView(AurralRequestCopy.nothingYet, systemImage: "tray",
+                // Fix round 1 (task M7): offline before anything was read, it says so instead.
+                ContentUnavailableView(model.aurralRequestsEmptyTitle,
+                                       systemImage: model.aurralGetting.activity == nil ? "wifi.slash" : "tray",
                                        description: Text(AurralRequestCopy.nothingYetDetail))
                     .accessibilityIdentifier("aurral-requests-empty")
             } else if rows.isEmpty, model.aurralGetting.activityFailed {
@@ -155,6 +160,7 @@ struct AurralRequestsView: View {
     }
 
     private func follow() async {
+        model.syncAurralOwn()   // fix round 1 (M2)
         while !Task.isCancelled {
             await model.loadAurralActivity()
             do { try await Task.sleep(for: AppModel.aurralActivityPollInterval) } catch { return }
@@ -179,7 +185,7 @@ struct AurralRequestsView: View {
                         .frame(minWidth: Tokens.minHitSize, minHeight: Tokens.minHitSize)
                 }
                 .buttonStyle(.borderless)
-                .accessibilityLabel(AurralRequestCopy.tryAgain)
+                .accessibilityHidden(true)   // fix round 1 (I4): VoiceOver has it once, as the row's action below
                 .accessibilityIdentifier("aurral-request-try-again-\(item.id)")
             }
         }
@@ -222,12 +228,25 @@ struct AurralGettingSection: View {
     }
 }
 
-/// Settings › Lidarr and Settings › Soulseek in Aurral only: why their pages are empty (D391).
+/// Settings › Lidarr and Settings › Soulseek in Aurral only: nothing is sent to them; fix round 1 (task M11): their
+/// Disconnect stays (it only forgets the address and key on this iPhone), with "Not used while your library plays from
+/// Aurral."
 struct StepsAsideNotice: View {
+    enum Service { case lidarr, slskd }
+    @Environment(AppModel.self) private var model
+    let service: Service
+
     var body: some View {
         Section {
-            Label(AurralRequestCopy.footerHidden, systemImage: "info.circle")
-                .accessibilityIdentifier("steps-aside-notice")
+            if service == .lidarr ? model.lidarr != nil : model.slskd != nil {
+                Button(service == .lidarr ? "Disconnect Lidarr" : "Disconnect slskd", role: .destructive) {
+                    if service == .lidarr { model.disconnectLidarr() } else { model.disconnectSlskd() }
+                }
+                .frame(minHeight: Tokens.minHitSize)
+                .accessibilityIdentifier("steps-aside-disconnect")
+            }
+        } footer: {
+            Text(AurralRequestCopy.notUsed).accessibilityIdentifier("steps-aside-notice")
         }
     }
 }
@@ -246,7 +265,14 @@ struct AurralNotYetSongRow: View {
     private let themed = Themed()
 
     var body: some View {
-        if model.aurralGettingShown, !model.isOffline {
+        if model.aurralNotYetRow == .offline {   // fix round 1 (M8)
+            Label(AppModel.offlineCopy, systemImage: "wifi.slash")
+                .font(.subheadline).foregroundStyle(themed.palette.ink2Color)
+                .padding(.horizontal, Tokens.Spacing.margin)
+                .frame(maxWidth: .infinity, minHeight: Tokens.minHitSize, alignment: .leading)
+                .accessibilityLabel("\(song.title), \(song.artist), \(AppModel.offlineCopy)")
+                .accessibilityIdentifier("aurral-notyet-offline")
+        } else if model.aurralNotYetRow == .getSong {
             SongRow(song: song, state: .notYet, artwork: artwork, detail: detail, label: label,
                     tryTitle: AurralRequestCopy.getSong,
                     onTry: { Task { await model.getAurralSong(OutsideSong(recording)) } })

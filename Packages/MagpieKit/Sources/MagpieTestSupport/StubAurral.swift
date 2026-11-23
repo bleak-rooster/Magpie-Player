@@ -755,7 +755,7 @@ public final class StubAurral: HTTPTransport, @unchecked Sendable {
             }
             return answer(200, ["success": true, "flowId": flowId, "queued": true, "operationId": "op-1"])
         default:
-            if let (status, body) = requestsAnswer(method: method, path: path, request: request, user: user) {   // Round 29 E4
+            if let (status, body) = try await requestsAnswer(method: method, path: path, request: request, user: user) {   // Round 29 E4
                 return answer(status, body)
             }
             if let (status, body) = chartFlowAnswer(method: method, path: path, request: request, user: user) {

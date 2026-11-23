@@ -17,13 +17,16 @@ struct AurralOwnRequests: Codable, Equatable {
     /// The library album id each release group was asked for as (the album page finds its progress again).
     var albums: [String: String] = [:]
 
-    mutating func add(jobs: [String] = [], album: String? = nil, releaseGroup: MBID? = nil) {
+    mutating func add(jobs: [String] = [], album: String? = nil) {
         jobIds = Array((jobIds.filter { !jobs.contains($0) } + jobs).suffix(Self.cap))
-        if let album {
-            albumIds = Array((albumIds.filter { $0 != album } + [album]).suffix(Self.cap))
-            if let releaseGroup { albums[releaseGroup.rawValue] = album }
-            if albums.count > Self.cap { albums = albums.filter { albumIds.contains($0.value) } }
-        }
+        if let album { albumIds = Array((albumIds.filter { $0 != album } + [album]).suffix(Self.cap)) }
+    }
+
+    /// Fix round 1 (task M6): the library album a release group was asked as, so the page finds its progress again after
+    /// a relaunch. Not ownership: an album Aurral already had is remembered here, never in `albumIds`.
+    mutating func remember(album: String, releaseGroup: MBID) {
+        albums[releaseGroup.rawValue] = album
+        if albums.count > Self.cap { albums = Dictionary(uniqueKeysWithValues: albums.sorted { $0.key < $1.key }.suffix(Self.cap)) }
     }
 }
 
@@ -67,8 +70,9 @@ extension AppModel {
     /// The album page's Get this album line for an outside album.
     func aurralAlbumControl(_ album: NotYetAlbum) -> AurralAlbumControl {
         guard isAurralOnly, let group = album.mbid else { return .hidden }
-        syncAurralOwn()
-        if let asked = aurralGetting.albums[group] { return .asked(asked.phase) }
+        if aurralOwnIsCurrent, let asked = aurralGetting.albums[group] { return .asked(asked.phase) }
+        // Fix round 1 (task M6): asked before a relaunch: never offered again; the page restores its progress.
+        if aurralSavedAlbumId(group) != nil { return .asked(.asked) }
         guard aurralGettingShown, album.artistMBID != nil else { return .hidden }
         return isOffline ? .offline : .offer
     }
@@ -79,11 +83,16 @@ extension AppModel {
         discover.connection.map { Self.aurralOwnRequestsKeyPrefix + Self.aurralAccountKey($0) }
     }
 
-    /// Reads this account's saved requests when the account changed (another account starts with nothing).
+    /// Fix round 1 (task M2): the state read is this account's (reads never change it; actions and the screens' tasks
+    /// call `syncAurralOwn` first).
+    var aurralOwnIsCurrent: Bool { aurralGetting.ownAccount != nil && aurralGetting.ownAccount == aurralOwnKey }
+
+    /// Reads this account's saved requests when the account changed (another account starts with nothing). Only the
+    /// per-account state is reset; never called while a view's body is computed.
     func syncAurralOwn() {
         let key = aurralOwnKey
         guard aurralGetting.ownAccount != key else { return }
-        aurralGetting.reset()
+        aurralGetting.resetAccount()
         aurralGetting.ownAccount = key
         guard let key, let data = appDefaults.data(forKey: key),
               let saved = try? JSONDecoder().decode(AurralOwnRequests.self, from: data) else { return }
@@ -99,8 +108,8 @@ extension AppModel {
 
     /// The request is the user's: this phone sent it, or Aurral names the signed-in user as its requester.
     func isOwnAurralRequest(_ item: AurralActivity) -> Bool {
-        syncAurralOwn()
         if let me = discover.bootstrap?.user?.id ?? discover.connection?.login?.user.id, item.requestedBy == me { return true }
+        guard aurralOwnIsCurrent else { return false }   // fix round 1 (M2): another account's ids are never this one's
         if let job = item.jobId, aurralGetting.own.jobIds.contains(job) { return true }
         if item.isAlbum, let album = item.albumId, aurralGetting.own.albumIds.contains(album) { return true }
         return false
@@ -119,9 +128,16 @@ extension AppModel {
         aurralGetting.sending.insert(key)
         defer { aurralGetting.sending.remove(key) }
         let ask = AurralAlbumAsk(albumMbid: group, albumName: album.title, artistMbid: artist, artistName: album.artist)
+        let account = aurralGetting.ownAccount
         do {
             let asked = try await client.askForAlbum(ask)
-            saveAurralOwn { $0.add(jobs: asked.jobIds, album: asked.albumId, releaseGroup: group) }
+            guard aurralOwnKey == account else { return nil }   // fix round 1 (M3): another account meanwhile: dropped
+            // Fix round 1 (task I1): only an album Aurral made for this request is the user's own (its jobs too); one it
+            // already had may be someone else's. Its library id is remembered for the page either way.
+            saveAurralOwn {
+                if asked.createdAlbum { $0.add(jobs: asked.jobIds, album: asked.albumId) }
+                if let id = asked.albumId { $0.remember(album: id, releaseGroup: group) }
+            }
             aurralGetting.albums[group] = AurralAlbumAskState(albumId: asked.albumId, jobIds: asked.jobIds,
                                                               phase: asked.progress?.phase ?? .asked, askedAt: discover.now())
             noteAurralSources(from: asked.progress)
@@ -135,9 +151,41 @@ extension AppModel {
     func refreshAurralAlbum(_ group: MBID) async {
         guard !isOffline, let client = aurralClient, let asked = aurralGetting.albums[group], let id = asked.albumId,
               asked.phase != .inLibrary, asked.phase != .stopped else { return }
-        guard let progress = try? await client.albumProgress(albumId: id) else { return }
+        let account = aurralGetting.ownAccount
+        guard let progress = try? await client.albumProgress(albumId: id), aurralOwnKey == account else { return }   // M3
         aurralGetting.albums[group]?.phase = progress.phase
         noteAurralSources(from: progress)
+        // Fix round 1 (task M4): Try again shows only when the activity names a song of this album to try again.
+        if case .couldntGet = progress.phase { await loadAurralActivity() }
+    }
+
+    /// Fix round 1 (task M6): the library album this account asked for as `group`, as saved: read without changing any
+    /// state, so a page drawn before its task ran never offers Get this album again.
+    func aurralSavedAlbumId(_ group: MBID) -> String? {
+        if aurralOwnIsCurrent { return aurralGetting.own.albums[group.rawValue] }
+        guard let key = aurralOwnKey, let data = appDefaults.data(forKey: key),
+              let saved = try? JSONDecoder().decode(AurralOwnRequests.self, from: data) else { return nil }
+        return saved.albums[group.rawValue]
+    }
+
+    /// Fix round 1 (task M6): an album asked for before a relaunch: its state again, from the saved map, and its progress.
+    func restoreAurralAlbum(_ group: MBID) async {
+        syncAurralOwn()
+        if aurralGetting.albums[group] == nil, let id = aurralGetting.own.albums[group.rawValue] {
+            let jobs = aurralGetting.own.albumIds.contains(id) ? aurralGetting.own.jobIds : []
+            aurralGetting.albums[group] = AurralAlbumAskState(albumId: id, jobIds: jobs, phase: .asked, askedAt: discover.now())
+        }
+        await refreshAurralAlbum(group)
+    }
+
+    /// Fix round 1 (task M4): the album has one of the user's own songs that failed or was stopped, as last read.
+    func aurralAlbumRetryable(_ group: MBID) -> Bool { !aurralAlbumRetryItems(group).isEmpty }
+
+    private func aurralAlbumRetryItems(_ group: MBID) -> [AurralActivity] {
+        guard let asked = aurralGetting.albums[group] else { return [] }
+        return (aurralGetting.activity ?? []).filter {
+            $0.jobId.map(asked.jobIds.contains) == true && canTryAurralRequestAgain($0)
+        }
     }
 
     /// The album page keeps reading while this is true (open, under 10 minutes, not finished).
@@ -157,9 +205,9 @@ extension AppModel {
         aurralGetting.sending.insert(key)
         defer { aurralGetting.sending.remove(key) }
         await loadAurralActivity()
-        let items = (aurralGetting.activity ?? []).filter {
-            $0.jobId.map(asked.jobIds.contains) == true && ($0.state == .couldntGet || $0.state == .stopped)
-        }
+        _ = asked
+        let items = aurralAlbumRetryItems(group)
+        guard !items.isEmpty else { return nil }   // fix round 1 (task M4): nothing to try again: the phase stays
         var message: String?
         for item in items { message = await tryAurralRequestAgain(item) ?? message }
         aurralGetting.albums[group]?.phase = .gettingSongs(done: 0, of: max(1, items.count))
@@ -181,13 +229,16 @@ extension AppModel {
         let ask = AurralSongAsk(artistName: song.artist, trackName: song.title, albumName: song.album,
                                 artistMbid: song.artistMBID, albumMbid: song.releaseGroupMBID, trackMbid: song.recordingMBID,
                                 durationMs: song.duration.flatMap { $0.isFinite && $0 > 0 && $0 < 86_400 ? Int($0 * 1000) : nil })
+        syncAurralOwn()
+        let account = aurralGetting.ownAccount
         do {
             let answer = try await client.askForSong(ask)
+            guard aurralOwnKey == account else { return }   // fix round 1 (M3): another account meanwhile: dropped
             switch answer {
             case .alreadyOwned:
                 libraryEdits.notify(AurralRequestCopy.alreadyInLibrary, symbol: "checkmark.circle")
-            case .alreadyOnTheWay(let job):
-                if let job { saveAurralOwn { $0.add(jobs: [job]) } }
+            case .alreadyOnTheWay:
+                // Fix round 1 (task I1): someone (maybe someone else) asked first: never kept as the user's own.
                 libraryEdits.notify(AurralRequestCopy.alreadyOnTheWay, symbol: "clock")
             case .asked(let job):
                 if let job { saveAurralOwn { $0.add(jobs: [job]) } }
@@ -250,12 +301,14 @@ extension AppModel {
         guard canStopAurralRequest(item), let client = aurralClient, !aurralGetting.sending.contains(item.id) else { return nil }
         aurralGetting.sending.insert(item.id)
         defer { aurralGetting.sending.remove(item.id) }
+        let account = aurralGetting.ownAccount
         do {
             if item.isAlbum, let album = item.albumId {
                 _ = try await client.stopAlbum(albumId: album)
             } else if let job = item.jobId {
                 _ = try await client.stopSong(jobId: job)
             }
+            guard aurralOwnKey == account else { return nil }   // fix round 1 (M3)
             aurralGetting.stopped.insert(item.id)
             return nil
         } catch {
@@ -270,12 +323,26 @@ extension AppModel {
         aurralGetting.sending.insert(item.id)
         defer { aurralGetting.sending.remove(item.id) }
         do {
+            let account = aurralGetting.ownAccount
             _ = try await client.trySongAgain(jobId: job)
+            guard aurralOwnKey == account else { return nil }   // fix round 1 (M3)
             aurralGetting.stopped.remove(item.id)
             return nil
         } catch {
             return aurralRequestMessage(error)
         }
+    }
+
+    /// Fix round 1 (task M7): the empty list's title: "You're offline" before anything was read offline.
+    var aurralRequestsEmptyTitle: String {
+        isOffline && aurralGetting.activity == nil ? Self.offlineCopy : AurralRequestCopy.nothingYet
+    }
+
+    /// Fix round 1 (task M8): what a not-yet song row offers in Aurral only.
+    enum AurralNotYetRowKind: Equatable { case getSong, offline, plain }
+    var aurralNotYetRow: AurralNotYetRowKind {
+        guard aurralGettingShown else { return .plain }
+        return isOffline ? .offline : .getSong
     }
 
     /// What an Aurral refusal says (a 403: the account can't add music; else a calm retry line).
@@ -308,7 +375,9 @@ enum AurralRequestCopy {
     /// Not in plan §8 (a failure it doesn't word): plain, about music, never a service.
     static let failed = "That didn\u{2019}t go through. Try again in a moment."
     static let nothingYet = "Nothing on its way"
-    static let nothingYetDetail = "Music you get from Search, Trending and Discover shows up here until it\u{2019}s in your library."
+    static let nothingYetDetail = "Songs and albums you ask for show up here."   // fix round 1 (M7)
+    static let cantGetYet = "Can\u{2019}t get this album yet"   // fix round 1 (M1)
+    static let notUsed = "Not used while your library plays from Aurral."   // fix round 1 (M11)
     static let footerLidarr = "New music comes through Aurral. Albums come through Lidarr."
     static let footerSources = "New music comes through Aurral, from the download sources it has set up."
     static let footerNoSource = "Aurral can\u{2019}t get new music yet. Whoever runs your Aurral can add a download source in its settings."
@@ -323,6 +392,7 @@ enum AurralRequestCopy {
         case .inLibrary: (inLibrary, "checkmark.circle")
         case .couldntGet(let n): (couldntGet(n), "exclamationmark.circle")
         case .stopped: (stopped, "stop.circle")
+        case .cantGetYet: (cantGetYet, "exclamationmark.circle")
         }
     }
 

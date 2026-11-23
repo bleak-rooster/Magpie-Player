@@ -19,7 +19,7 @@ struct SlskdSettingsView: View {
                 Text(SlskdCopy.intro).font(.footnote)
             }
             if model.slskdStepsAside {   // Round 29 E4 (D391): Soulseek's page steps aside in Aurral only
-                StepsAsideNotice()
+                StepsAsideNotice(service: .slskd)
             } else if let connection = model.slskd {
                 connected(connection)
             } else {

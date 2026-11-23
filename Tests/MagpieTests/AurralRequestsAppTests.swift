@@ -73,7 +73,7 @@ import Testing
         let model = try await f.aurralOnly()
         defer { model.signOut() }
         model.slskd = Self.slskd
-        #expect(model.tryAvailability == .aurralOnly && model.tryAvailability.message != nil)
+        #expect(model.tryAvailability == .aurralOnly && model.tryAvailability.message == "Use Get this song instead.")
         #expect(!model.showsFinishSettingUp)
         let recording = ExternalRecording(recordingMBID: MBID("0383dadf-2a4e-4d10-a46a-e9e041da8eb3"), title: "Low Tide",
                                           artist: "Jordan & the Hum", source: .lidarr)
@@ -351,8 +351,11 @@ extension AurralOnlyMatrix {
                                                  (true, .no, false), (false, .yes, false)] {
                 f.aurral.setRole(canAdd ? "admin" : "user", for: StubAurral.defaultUsername)
                 f.aurral.setPermissions(.init(accessFlow: true, addArtist: true, addAlbum: canAdd), for: StubAurral.defaultUsername)
-                if cell.state == .online { await model.refreshAurralCapabilities(force: true) }
-                guard model.discover.bootstrap?.user?.canAddAlbum == canAdd else { continue }   // offline: the last read stands
+                if !model.isOffline { await model.refreshAurralCapabilities(force: true) }
+                // Fix round 1 (task M10): offline nothing is read, so the last read stands: asserted, never skipped.
+                let read = model.discover.bootstrap?.user?.canAddAlbum == true
+                #expect(model.isOffline ? read : read == canAdd, "\(cell) canAdd=\(canAdd)")
+                let canAdd = read
                 model.noteAurralSources(source, at: .distantFuture)
                 if lidarrSeen {
                     f.aurral.setActivity([StubAurral.activity(id: "l", kind: "album_requested", status: "downloaded",
@@ -367,7 +370,7 @@ extension AurralOnlyMatrix {
                 let footer: AurralGettingFooter = !canAdd ? .noPermission : source == .no ? .noSource
                     : (model.albumsThroughLidarr ? .throughLidarr : .ownSources)
                 #expect(model.aurralGettingFooter == footer, "\(cell) canAdd=\(canAdd) source=\(source)")
-                if lidarrSeen, cell.state == .online { #expect(model.aurralGettingFooter == .throughLidarr, "\(cell)") }
+                if lidarrSeen, !model.isOffline, canAdd { #expect(model.aurralGettingFooter == .throughLidarr, "\(cell)") }
                 model.aurralGetting.sourcesReadAt = nil
             }
             #expect(!model.lidarrInUse && model.lidarrClient == nil && model.slskdAccess == nil, "\(cell)")

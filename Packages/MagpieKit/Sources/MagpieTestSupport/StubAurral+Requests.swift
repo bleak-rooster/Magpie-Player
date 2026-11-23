@@ -27,6 +27,11 @@ public struct StubAurralRequests: Sendable {
     var slskdConfigured = true
     /// The album request answers this status instead (nil: as usual).
     var albumRequestStatus: Int?
+    /// Fix round 1 (task I1): the album was already in Aurral (someone asked first): `createdAlbum` false, and its
+    /// songs' jobs are the earlier request's.
+    var albumAlreadyRequested = false
+    /// Fix round 1 (task M3): each answer of these routes waits this long first.
+    var delay: Duration = .zero
 
     public init() {}
 }
@@ -35,6 +40,8 @@ public extension StubAurral {
     func setSongAnswer(_ answer: StubAurralRequests.SongAnswer) { requestsStub.withLock { $0.songAnswer = answer } }
     func setJobControlStatus(_ status: Int) { requestsStub.withLock { $0.jobControlStatus = status } }
     func setAlbumRequestStatus(_ status: Int?) { requestsStub.withLock { $0.albumRequestStatus = status } }
+    func setAlbumAlreadyRequested(_ on: Bool) { requestsStub.withLock { $0.albumAlreadyRequested = on } }
+    func setRequestsDelay(_ delay: Duration) { requestsStub.withLock { $0.delay = delay } }
     func setSourceFlags(prowlarr: Bool, ytdlp: Bool, deemix: Bool) {
         requestsStub.withLock { $0.prowlarr = prowlarr; $0.ytdlp = ytdlp; $0.deemix = deemix }
     }
@@ -88,8 +95,12 @@ public extension StubAurral {
 
 extension StubAurral {
     /// The routes above, for a signed-in `user` (nil: not one of these).
-    func requestsAnswer(method: String, path: String, request: URLRequest, user: User) -> (Int, Any)? {
+    func requestsAnswer(method: String, path: String, request: URLRequest, user: User) async throws -> (Int, Any)? {
         let parts = path.split(separator: "/").map(String.init)
+        let mine = (parts.count >= 2 && parts[1] == "requests") || path.hasPrefix("/api/library/albums") || path.hasPrefix("/api/library/downloads")
+            || (parts.count == 5 && parts[2] == "jobs" && (parts[4] == "cancel" || parts[4] == "retry"))
+        let delay = requestsStub.withLock { $0.delay }
+        if mine, delay > .zero { try await Task.sleep(for: delay) }
         let canAdd = user.role == "admin" || (user.permissions?["addAlbum"] ?? true)
         let s = requestsStub.withLock { $0 }
         func json(_ data: Data) -> Any { (try? JSONSerialization.jsonObject(with: data)) ?? [:] }
@@ -105,11 +116,12 @@ extension StubAurral {
             let id = requestsStub.withLock { r -> Int in defer { r.nextAlbumId += 1 }; return r.nextAlbumId }
             setAlbumProgress(String(id), status: "queued", total: 2, available: 0)
             let status = requestsStub.withLock { $0.albums[String(id)] } ?? Data()
-            return (201, ["success": true, "createdArtist": false, "createdAlbum": true, "triggeredSearch": true,
+            return (201, ["success": true, "createdArtist": false, "createdAlbum": !s.albumAlreadyRequested, "triggeredSearch": true,
                           "queued": true, "status": "queued", "requestGroupId": "group-\(id)",
                           "artist": ["id": 3, "artistName": body["artistName"] ?? "", "mbid": body["artistMbid"] ?? ""],
                           "album": ["id": id, "albumName": body["albumName"] ?? ""],
-                          "jobIds": ["job-a1", "job-a2"], "albumStatus": json(status)])
+                          "jobIds": s.albumAlreadyRequested ? ["job-sam1", "job-sam2"] : ["job-a1", "job-a2"],
+                          "albumStatus": json(status)])
         case (false, ["api", "library", "downloads", "track"]):
             guard canAdd else { return (403, ["error": "Forbidden", "message": "Missing permission: addAlbum"]) }
             switch s.songAnswer {

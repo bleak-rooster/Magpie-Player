@@ -25,7 +25,7 @@ struct RequestsSettingsView: View {
                 Section { OfflineNotice() }   // just above the Lidarr sections it disables
             }
             if model.lidarrStepsAside {   // Round 29 E4 (D391): Lidarr's page steps aside in Aurral only
-                StepsAsideNotice()
+                StepsAsideNotice(service: .lidarr)
             } else {
                 Group { lidarrSections }.disabled(model.isOffline)
             }

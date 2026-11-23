@@ -34,9 +34,9 @@ enum AurralSourceAnswer: Equatable, Sendable {
     /// The requests this phone sent for that account (AppModel+AurralRequests.swift).
     @ObservationIgnored var own = AurralOwnRequests()
 
-    func reset() {
-        sources = .unknown; sourcesReadAt = nil; activity = nil; activityFailed = false; stopped = []; albums = [:]
-        sending = []; ownAccount = nil; own = AurralOwnRequests()
+    /// Fix round 1 (task M2): only what belongs to one account (the sources and anything sending are left alone).
+    func resetAccount() {
+        activity = nil; activityFailed = false; stopped = []; albums = [:]; ownAccount = nil; own = AurralOwnRequests()
     }
 }
 
@@ -53,8 +53,10 @@ extension AppModel {
 
     /// In Aurral only Magpie sends nothing to Lidarr (its client is nil) or to slskd, even with them still connected;
     /// they come back unchanged with Navidrome (with Aurral).
-    var lidarrStepsAside: Bool { isAurralOnly }
-    var slskdStepsAside: Bool { isAurralOnly }
+    /// Fix round 1 (task M9): also before the session is back (a launch waiting for unlock or finishing a switch), from
+    /// the library source saved for the Aurral account.
+    var lidarrStepsAside: Bool { isAurralOnly || (session == nil && savedLibrarySource == .aurralOnly) }
+    var slskdStepsAside: Bool { lidarrStepsAside }
 
     // MARK: - Aurral's sources (D392)
 
@@ -121,8 +123,8 @@ extension AppModel {
 
     /// Which footer Settings shows, in Aurral only (nil otherwise).
     var aurralGettingFooter: AurralGettingFooter? {
-        guard isAurralOnly else { return nil }
-        if discover.bootstrap?.user?.canAddAlbum != true { return .noPermission }
+        guard isAurralOnly, let bootstrap = discover.bootstrap else { return nil }   // fix round 1 (M5): unread: say nothing
+        if bootstrap.user?.canAddAlbum != true { return .noPermission }
         if !aurralCanGetMusic { return .noSource }
         return albumsThroughLidarr ? .throughLidarr : .ownSources
     }
