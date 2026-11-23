@@ -54,7 +54,8 @@ extension AppModel {
     /// `items`: every Aurral item listed (the user's and other users'); `named`: the Navidrome playlists named as one.
     /// Nil when there is nothing to go by (2.13; the bootstrap not read yet, when the saved claims (D204) and old copies
     /// stand in; Navidrome's native list unreadable). Nothing is sent for it but the one native read.
-    func readDiscoverFiles(items: [AurralFlow], named: [Playlist], scope: String) async -> DiscoverIdentity.FileEvidence? {
+    func readDiscoverFiles(items: [AurralFlow], named: [Playlist],
+                           scope: String) async -> DiscoverIdentity.FileEvidence? {
         guard let aurral3 = discoverOnAurral3 else { return nil }
         guard aurral3 else {
             appDefaults.removeObject(forKey: Self.discoverLeftoversKey(scope))   // 2.13: no old copies (D362 is v2 only)
