@@ -48,6 +48,8 @@ enum LibraryBlock: Equatable, Sendable {
 /// The steps of a library switch, in order (D379). Tests stop a switch after any of them, as a kill would.
 enum LibrarySwitchStep: String, CaseIterable, Sendable {
     case journalSaved, stopped, audioDeleted, deleted, sourceSaved, journalCleared
+    /// Fix round 2 (m1): an account switch's journal is saved, before the new account's sign-in.
+    case accountJournalSaved
 }
 
 /// Round 29 E1: what Aurral only keeps beside the session (one object, so `AppModel` holds a single property for it).
@@ -82,6 +84,10 @@ enum LibrarySwitchStep: String, CaseIterable, Sendable {
     /// Task I4: the wake at `busyUntil` (tests turn it off and wake by hand).
     @ObservationIgnored var busyWakes = true
     @ObservationIgnored var busyWake: Task<Void, Never>?
+    /// Fix round 2 (m3): the seconds the last wake was set for (tests read it with the wake turned off).
+    @ObservationIgnored var busyWakeSeconds: Int?
+    /// Fix round 2 (m2): a switch's journal is waiting for first unlock (the car says locked only then).
+    var waitingForUnlock = false
     /// Design H1: whether protected data is readable (an unreadable journal is "waiting for unlock" only when it isn't).
     @ObservationIgnored var protectedDataAvailable: () -> Bool = { ProtectedDataSnapshot.shared.isAvailable() }
     // Round 29 E1 fix round 1 end
@@ -407,8 +413,10 @@ extension AppModel {
                                             transport: transport).health()
         guard Self.isAurral3(health.appVersion) else { throw AurralOnlyNeedsAurral3() }
         let account = Self.aurralAccountKey(AurralConnection(base: base, username: name, password: nil, login: nil))
-        let journal = librarySwitchJournal(fromScope: fromScope, toSource: .aurralOnly, aurralAccount: account)
+        var journal = librarySwitchJournal(fromScope: fromScope, toSource: .aurralOnly, aurralAccount: account)
+        journal.isAccountSwitch = true   // fix round 2 (m1): resumed only once this account's sign-in has landed
         guard saveLibrarySwitchJournal(journal) else { return .couldNotSave }
+        do { try librarySource.afterStep?(.accountJournalSaved) } catch { return .stopped }   // tests: a kill here
         do {
             _ = try await connectAurral(base: base, username: name, password: password)
         } catch {
@@ -436,7 +444,13 @@ extension AppModel {
     func noteLibraryBusy(seconds: Int) {
         let wait = min(max(seconds, 1), 900)
         librarySource.busyUntil = librarySource.now().addingTimeInterval(TimeInterval(wait))
+        armBusyWake(seconds: wait)
+    }
+
+    /// The wake after `seconds` (fix round 2, m3: also re-armed for the time left by an early wake).
+    private func armBusyWake(seconds wait: Int) {
         librarySource.busyWake?.cancel()
+        librarySource.busyWakeSeconds = wait
         guard librarySource.busyWakes else { return }
         librarySource.busyWake = Task { [weak self] in
             try? await Task.sleep(for: .seconds(wait))
@@ -447,7 +461,10 @@ extension AppModel {
 
     /// Fix round 1 (task I4): the busy spell is over: held downloads and covers go again.
     func libraryBusyEnded() {
-        guard !isLibraryBusy else { return }
+        if isLibraryBusy, let until = librarySource.busyUntil {   // fix round 2 (m3): woken early: wait the rest
+            let left = until.timeIntervalSince(librarySource.now()).rounded(.up)
+            return armBusyWake(seconds: Int(exactly: min(max(left, 1), 900)) ?? 1)
+        }
         librarySource.busyUntil = nil
         librarySource.busyWake = nil
         downloads?.libraryBusyEnded()

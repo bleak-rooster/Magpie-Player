@@ -117,7 +117,8 @@ import Testing
         #expect(seen[.journalSaved]?.journal == true && seen[.journalSaved]?.audio == true, "saved before anything goes")
         #expect(seen[.audioDeleted]?.journal == true && seen[.audioDeleted]?.audio == false)
         #expect(seen[.journalCleared]?.journal == false)
-        #expect(LibrarySwitchStep.allCases.allSatisfy { seen[$0] != nil }, "every step, in one run")
+        #expect(LibrarySwitchStep.allCases.filter { $0 != .accountJournalSaved }.allSatisfy { seen[$0] != nil },
+                "every step of a library switch, in one run (an account switch adds its own)")
     }
 
     @Test func switch_journalSaveFailsNothingChanges() async throws {

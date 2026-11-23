@@ -24,6 +24,8 @@ struct LibrarySwitchJournal: Codable, Equatable, Sendable {
     var signsOutOfAurral = false
     /// Fix round 1 (task M3): the old library's match-index snapshot file (a hash), so only it is deleted.
     var matchIndexFile: String?
+    /// Fix round 2 (m1): a switch to another Aurral account; finished only if that account is the one signed in.
+    var isAccountSwitch: Bool?
 }
 
 /// What reading the journal found.

@@ -110,6 +110,7 @@ extension AppModel {
     func runLibrarySwitch(_ journal: LibrarySwitchJournal, kind: LibrarySwitchKind) async -> LibrarySwitchOutcome {
         librarySource.finishingKind = kind
         librarySource.switchFailed = false
+        librarySource.waitingForUnlock = false   // fix round 2 (m2): the run has started
         do {
             try librarySwitchStep(.journalSaved)
             try await finishLibrarySwitch(journal)
@@ -154,7 +155,9 @@ extension AppModel {
             librarySource.finishingKind = .resuming
             if librarySource.protectedDataAvailable() {
                 librarySource.switchFailed = true   // design H1: readable data, unreadable journal: a failure, Try Again
+                librarySource.waitingForUnlock = false
             } else {
+                librarySource.waitingForUnlock = true   // fix round 2 (m2): the car says locked
                 waitForUnlockToFinishSwitch()
             }
             return true
@@ -172,6 +175,17 @@ extension AppModel {
 
     /// Steps (c)–(f). Each is safe to run again: a kill anywhere leaves the journal, and the next launch runs them all.
     func finishLibrarySwitch(_ journal: LibrarySwitchJournal) async throws {
+        // Fix round 2 (m1): an account switch whose new sign-in never landed (killed before it) deletes nothing: the
+        // journal goes and the library opens as saved. If the journal can't be removed, the next launch checks again.
+        if journal.isAccountSwitch == true,
+           discover.connection.map(Self.aurralAccountKey) != journal.aurralAccount {
+            Log.logger("library").info("account switch never signed in; nothing deleted")
+            try? librarySource.journal.clear()
+            librarySource.finishingSwitch = false
+            librarySource.failedJournal = nil
+            if session == nil { openLibrary() }
+            return
+        }
         librarySource.finishingSwitch = true
         // (c) Playback stops, the queue clears; downloads, pre-downloads, page reads, lyrics and the match index stop.
         endLibrarySessionForSwitch()

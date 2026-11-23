@@ -53,7 +53,14 @@ final class TestJournalStore: LibrarySwitchJournalStoring, @unchecked Sendable {
     func load() -> LibrarySwitchJournalLoad {
         lock.withLock { _notReady ? .notReady : _saved.map { .journal($0) } ?? .none }
     }
-    func clear() throws { lock.withLock { _saved = nil } }
+    private var _failsClear = false
+    func failClears(_ on: Bool) { lock.withLock { _failsClear = on } }
+    func clear() throws {
+        try lock.withLock {
+            if _failsClear { throw CocoaError(.fileWriteNoPermission) }
+            _saved = nil
+        }
+    }
 }
 
 /// Round 29 E1's fixture: Navidrome (with Aurral 3), Aurral only with or without Navidrome, and a relaunch on the same
