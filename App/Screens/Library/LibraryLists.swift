@@ -431,10 +431,9 @@ struct PlaylistsListView: View {
         .accessibilityIdentifier("playlist-show")
     }
 
-    /// What `show` lists of `all` (Yours: Save to playlist's owner rule, D101).
-    private func listed(_ all: [Playlist]) -> [Playlist] {
-        AppModel.shown(all, show, user: model.session?.username ?? "", isDiscover: model.isDiscoverPlaylist)
-    }
+    /// What `show` lists of `all` (Yours: Save to playlist's owner rule, D101). Round 29 C (D366): and the user's own
+    /// Aurral playlists while Settings › Aurral › Aurral playlists is In Playlists.
+    private func listed(_ all: [Playlist]) -> [Playlist] { model.shownPlaylists(all, show) }
 
     /// Round 28 O3 fix round 1 (review I3): offline too, every row's long press and swipes queue its songs on the phone.
     private func row(_ playlist: Playlist) -> some View {
@@ -483,11 +482,9 @@ struct PlaylistsListView: View {
 /// songs, etc."; D340): what Library's lists show offline, read from the phone's catalogue (O2), never the server.
 enum OfflineLists {
     /// Playlists: the downloaded ones and (Q3) the recorded ones holding a download, A–Z; flows and Discover's shared
-    /// playlists stay out (D185: Discover lists them).
-    static func playlists(_ model: AppModel) async -> [Playlist] {
-        await model.offlineCatalog.playlists(includingRecorded: true)
-            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-    }
+    /// playlists stay out (D185: Discover lists them). Round 29 C (D367): unless Settings › Aurral › Aurral playlists
+    /// moves them here (`offlinePlaylistsShown`).
+    static func playlists(_ model: AppModel) async -> [Playlist] { await model.offlinePlaylistsShown() }
 
     /// The albums on the phone, A–Z.
     static func albums(_ model: AppModel) async -> [Album] { await model.offlineCatalog.albums() }

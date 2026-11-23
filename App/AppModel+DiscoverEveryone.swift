@@ -9,7 +9,7 @@ import MagpieCore
 ///   (Aurral shows an admin everyone's, D184) is still Aurral's: kept out of Playlists, just not listed in Discover.
 /// - Settings › Aurral › "Show everyone's flows" (off by default, per account) lists them in Discover too, read-only:
 ///   they carry no flow id, so no Refresh Flow, Edit flow or Search again, and D186 never starts one.
-/// - Either way another user's never shows in Playlists, D188's switch included.
+/// - Either way another user's never shows in Playlists, D188's switch (round 29: the Aurral playlists choice) included.
 /// - Which matched playlists are another user's is saved per account, so before Aurral answers they stay out too.
 ///   Round 24 (D202): "another user's" is the claiming Aurral item's owner (`identifyDiscoverPlaylists`), never a
 ///   name; a playlist no item could claim (Q1's tie) is treated the same way: listed only under everyone's.
@@ -45,9 +45,10 @@ extension AppModel {
     /// Whether Discover lists `playlist` (one of its playlists): the user's own always, another user's only with
     /// "Show everyone's flows" on. Round 26 L (D273): never an empty one no Aurral item claimed (its items are rows of
     /// their own), as last read or, before a read, as saved (fix round 1, I1).
-    func isShownInDiscover(_ playlist: Playlist) -> Bool {
-        !hiddenDiscoverPlaylistIds.contains(playlist.id) && (showEveryonesFlows || !isOthersDiscoverPlaylist(playlist))
-    }
+    /// Round 29 C (owner, 2026-11-23; D366): never the user's own Aurral playlist while Settings › Aurral › Aurral
+    /// playlists is In Playlists; flows always. Fix round 1 (review M2): one playlist; a list filters with
+    /// `placementPass().isShownInDiscover`, read once.
+    func isShownInDiscover(_ playlist: Playlist) -> Bool { placementPass().isShownInDiscover(playlist) }
 
     /// Hook from each read of Aurral (`performDiscoverRead`): the matched playlists Discover lists only under everyone's.
     /// Round 24 (D202): decided by the claiming Aurral item's owner (`identifyDiscoverPlaylists`), never by a name.

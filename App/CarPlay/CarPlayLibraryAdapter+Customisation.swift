@@ -39,6 +39,12 @@ extension CarPlayLibraryAdapter {
     /// D300: Flows with your playlists as it applies now (with Aurral set up); a change rebuilds the car's tabs.
     var flowsWithPlaylists: Bool { model.carFlowsWithPlaylists }
 
+    /// Round 29 C (D368): Settings › Aurral › Aurral playlists as it applies now (with Aurral set up); a change is
+    /// followed in place (Home reloads, the Playlists tab reads again when next chosen; fix round 1, design M3).
+    var aurralPlaylistPlacement: AurralPlaylistPlacement {
+        model.aurralSetUp ? model.aurralPlaylistPlacement : .defaultValue
+    }
+
     /// A play started from a playlist's page in the car: kept when it is a flow (`noteFlowPlayed`).
     func notePlaylistPlayed(id: String) { model.noteFlowPlayed(playlistId: id) }
 
@@ -222,9 +228,10 @@ extension CarPlayLibraryAdapter {
     /// Offline Playlists: the playlists holding a download, downloaded or read online since (Q3), as Playlists lists
     /// them (D185, D188: Discover's stay out); with Flows with your playlists (D300), the flows on the phone joined.
     func offlinePlaylists(combined: Bool) async -> [Playlist] {
-        let listed = await model.offlineCatalog.playlists(includingRecorded: true).filter { !model.leavesOutOfPlaylists($0) }
+        // Round 29 C (D367): by Settings › Aurral › Aurral playlists, as on the phone.
+        let listed = await model.offlinePlaylistsShown()
         guard combined else { return listed }
-        return model.carPlaylistsWithFlows(listed, flows: await model.offlineFlows())
+        return model.carPlaylistsWithFlows(listed, flows: await model.offlineDiscoverFlows())
     }
 
     /// Offline, a playlist's page from the phone (downloaded, or read online holding a download), else a flow's.
@@ -248,9 +255,10 @@ extension CarPlayLibraryAdapter {
         let downloaded = sections.contains(.downloaded) ? ((try? await model.homeShelves(for: [.downloaded])) ?? []) : []
         var flows: [Playlist] = []
         if sections.contains(.discover) {
-            flows = HomeFlowsOrder.lastPlayed.sorted(await model.offlineFlows(), lastPlayed: model.flowPlays)
+            flows = HomeFlowsOrder.lastPlayed.sorted(await model.offlineDiscoverFlows(), lastPlayed: model.flowPlays)
         }
-        let playlists = sections.contains(.playlists) ? await offlinePlaylists(combined: false) : []
+        // Round 29 C (D367): Home's shelves as the phone's, by Settings › Aurral › Aurral playlists.
+        let playlists = sections.contains(.playlists) ? await model.offlinePlaylistsShown(home: true) : []
         return sections.compactMap { section -> CPHomeShelf? in
             let items: [CPHomeShelf.Item]
             var captions: [String: String] = [:]
