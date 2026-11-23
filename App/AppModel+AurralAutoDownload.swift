@@ -122,8 +122,6 @@ extension AppModel {
 enum AurralAutoDownloadCopy {
     static let autoDownload = "Get songs for new flows automatically"
     static let autoDownloadFooter = "When a new flow appears, its songs start downloading on your server by themselves."
-    static let showInPlaylists = "Show Discover playlists in Playlists"
-    static let showInPlaylistsFooter = "Discover’s playlists also appear in Library › Playlists and in the car. They can’t be changed there."
     static func note(_ note: AppModel.AutoDownloadNote) -> String {
         switch note {
         case .noDownloader: "Its songs didn’t start by themselves: no downloader is set up on your server."

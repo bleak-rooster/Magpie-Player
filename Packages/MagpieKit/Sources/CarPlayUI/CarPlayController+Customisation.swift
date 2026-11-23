@@ -148,7 +148,11 @@ extension CarPlayController {
                     self.offlinePopTask = nil
                     self.thirdRoot?.isPlaceholder = true
                 }
-                if change.reloadsHome { self.loadCustomHome() }
+                // Round 29 C fix round 1 (design M3, D368): the Aurral playlists choice is followed in place, as coming
+                // back online is: the Playlists tab reads again the next time it is chosen, Home reloads, and Discover's
+                // list reads when it is next opened; no list is thrown back to the top.
+                if change.refreshesPlaylists { self.thirdRoot?.isPlaceholder = true }
+                if change.reloadsHome || change.refreshesPlaylists { self.loadCustomHome() }
                 if change.redrawsLibrary, let libraryRoot = self.libraryRoot {
                     let rows = CarPlayRows.libraryRoot(layout.library)
                     self.apply(rows, to: libraryRoot, placeholder: CarPlayRows.isPlaceholder(rows))

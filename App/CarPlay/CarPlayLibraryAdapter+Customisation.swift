@@ -39,8 +39,8 @@ extension CarPlayLibraryAdapter {
     /// D300: Flows with your playlists as it applies now (with Aurral set up); a change rebuilds the car's tabs.
     var flowsWithPlaylists: Bool { model.carFlowsWithPlaylists }
 
-    /// Round 29 C (D368): Settings › Aurral › Aurral playlists as it applies now (with Aurral set up); a change rebuilds
-    /// the car's tabs while they show.
+    /// Round 29 C (D368): Settings › Aurral › Aurral playlists as it applies now (with Aurral set up); a change is
+    /// followed in place (Home reloads, the Playlists tab reads again when next chosen; fix round 1, design M3).
     var aurralPlaylistPlacement: AurralPlaylistPlacement {
         model.aurralSetUp ? model.aurralPlaylistPlacement : .defaultValue
     }

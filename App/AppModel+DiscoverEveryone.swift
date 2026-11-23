@@ -46,11 +46,9 @@ extension AppModel {
     /// "Show everyone's flows" on. Round 26 L (D273): never an empty one no Aurral item claimed (its items are rows of
     /// their own), as last read or, before a read, as saved (fix round 1, I1).
     /// Round 29 C (owner, 2026-11-23; D366): never the user's own Aurral playlist while Settings › Aurral › Aurral
-    /// playlists is In Playlists (`placementListsInDiscover`); flows always.
-    func isShownInDiscover(_ playlist: Playlist) -> Bool {
-        !hiddenDiscoverPlaylistIds.contains(playlist.id) && (showEveryonesFlows || !isOthersDiscoverPlaylist(playlist))
-            && placementListsInDiscover(playlist)
-    }
+    /// playlists is In Playlists; flows always. Fix round 1 (review M2): one playlist; a list filters with
+    /// `placementPass().isShownInDiscover`, read once.
+    func isShownInDiscover(_ playlist: Playlist) -> Bool { placementPass().isShownInDiscover(playlist) }
 
     /// Hook from each read of Aurral (`performDiscoverRead`): the matched playlists Discover lists only under everyone's.
     /// Round 24 (D202): decided by the claiming Aurral item's owner (`identifyDiscoverPlaylists`), never by a name.

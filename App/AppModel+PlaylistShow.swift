@@ -80,15 +80,17 @@ extension AppModel {
     /// Round 29 C (D366): `playlists` as `show` lists them, by Settings › Aurral › Aurral playlists (Library › Playlists
     /// and the car's).
     func shownPlaylists(_ playlists: [Playlist], _ show: PlaylistShow) -> [Playlist] {
-        Self.shown(playlists, show, user: session?.username ?? "", isDiscover: leavesOutOfYours, alsoYours: isYoursByPlacement)
+        let pass = placementPass()   // fix round 1 (review M2): read once for the list
+        return Self.shown(playlists, show, user: session?.username ?? "", isDiscover: pass.leavesOutOfYours, alsoYours: pass.isYours)
     }
 
     /// Library › Playlists: every playlist but Discover's (Y6; with "Show Discover playlists in Playlists" on, D188,
     /// Discover's too), A–Z for the letter index (P2). Filtered on the phone, so switching All and Yours reads nothing
     /// again. Round 29 C (D366): which of Discover's show follows Settings › Aurral › Aurral playlists.
     func libraryPlaylists() async throws -> [Playlist] {
-        try await request { try await $0.playlists() }
-            .filter { !leavesOutOfPlaylists($0) }
+        let all = try await request { try await $0.playlists() }
+        let pass = placementPass()   // fix round 1 (review M2): read once, after the read
+        return all.filter { !pass.leavesOutOfPlaylists($0) }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 }

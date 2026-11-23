@@ -33,6 +33,15 @@ struct AurralSettingsView: View {
                 }
             }
             .disabled(model.isOffline)
+            // Round 29 C fix round 1 (design H1): the Aurral playlists choice sends nothing, so it stays usable offline,
+            // outside the disabled group, under the same condition as the signed-in sections.
+            if model.discover.connection != nil, !signsInAgain {
+                placementSection
+            }
+            if let connection = model.discover.connection, !signsInAgain {
+                Group { connectedRest(connection) }
+                    .disabled(model.isOffline)
+            }
         }
         .navigationTitle("Aurral")
         .navigationBarTitleDisplayMode(.inline)
@@ -141,7 +150,11 @@ struct AurralSettingsView: View {
         } footer: {
             Text(AurralAutoDownloadCopy.autoDownloadFooter)
         }
-        placementSection
+    }
+
+    /// Round 29 C fix round 1 (design H1): the signed-in sections after the Aurral playlists choice (which sits between
+    /// the two halves, outside the offline-disabled group).
+    @ViewBuilder private func connectedRest(_ connection: AurralConnection) -> some View {
         // Round 23 R23F (D190): other people's flows in Discover too.
         Section {
             Toggle(EveryonesFlowsCopy.toggle, isOn: Binding(get: { model.showEveryonesFlows },
@@ -249,9 +262,9 @@ struct AurralSettingsView: View {
 }
 
 /// Round 29 C (owner, 2026-11-23, item 2; D365, D368, supersedes D188's toggle): Settings › Aurral › Aurral playlists:
-/// In Discover / In Playlists / In both, one row each with a checkmark on the chosen one (text plus a symbol), the
+/// In Discover / In Playlists / In Discover and Playlists, one row each with a checkmark on the chosen one (text plus a symbol), the
 /// footer saying what the choice does, and (round 29 B, D362) how many old copies of flows Magpie hides. Shown only
-/// with Aurral signed in (inside `connected`). Switching sends nothing.
+/// with Aurral signed in; usable offline too (fix round 1, design H1: switching sends nothing).
 extension AurralSettingsView {
     @ViewBuilder var placementSection: some View {
         Section {
@@ -261,6 +274,7 @@ extension AurralSettingsView {
                     Text(placement.title)
                         .frame(minHeight: Tokens.minHitSize)
                         .tag(placement)
+                        .accessibilityLabel(placement.accessibilityLabel)   // fix round 1 (design M2)
                         .accessibilityIdentifier("aurral-placement-\(placement.rawValue)")
                 }
             }

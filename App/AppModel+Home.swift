@@ -195,7 +195,7 @@ extension AppModel {
                     .prefix(size).map(HomeShelf.Item.playlist)
             }
             let all = try await request { try await $0.playlists() }
-            return Self.homePlaylists(all, username: session?.username, isDiscover: leavesOutOfHomePlaylists)
+            return Self.homePlaylists(all, username: session?.username, isDiscover: placementPass().leavesOutOfHomePlaylists)
                 .prefix(size).map(HomeShelf.Item.playlist)
         case .genres:
             // The groups with the most albums; ties keep the groups' own order.

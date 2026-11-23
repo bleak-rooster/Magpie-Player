@@ -61,17 +61,20 @@ public struct CPLayoutChange: Sendable, Hashable {
     public var reloadsHome: Bool
     public var redrawsLibrary: Bool
     public var rebuildsTabs: Bool
+    /// Round 29 C fix round 1 (design M3, D368): the Aurral playlists choice changed: followed in place (Home reloads,
+    /// the Playlists tab reads again when next chosen), never by building the tabs again.
+    public var refreshesPlaylists: Bool
 
-    public init(reloadsHome: Bool, redrawsLibrary: Bool, rebuildsTabs: Bool = false) {
+    public init(reloadsHome: Bool, redrawsLibrary: Bool, rebuildsTabs: Bool = false, refreshesPlaylists: Bool = false) {
         self.reloadsHome = reloadsHome; self.redrawsLibrary = redrawsLibrary; self.rebuildsTabs = rebuildsTabs
+        self.refreshesPlaylists = refreshesPlaylists
     }
 
     public init(from old: CPLayout, to new: CPLayout) {
         self.init(reloadsHome: old.home != new.home || old.offline != new.offline, redrawsLibrary: old.library != new.library,
                   // Round 27 H (D300): the Playlists tab is read once, so the switch builds the tabs again.
-                  // Round 29 C (D368): so does the Aurral playlists choice (Playlists and Discover both change).
-                  rebuildsTabs: old.tab != new.tab || old.flowsWithPlaylists != new.flowsWithPlaylists
-                      || old.aurralPlaylistPlacement != new.aurralPlaylistPlacement)
+                  rebuildsTabs: old.tab != new.tab || old.flowsWithPlaylists != new.flowsWithPlaylists,
+                  refreshesPlaylists: old.aurralPlaylistPlacement != new.aurralPlaylistPlacement)
     }
 }
 

@@ -8,8 +8,10 @@ import Foundation
 ///   live in Discover only.
 /// - **In Playlists:** flows stay in Discover; the user's own Aurral playlists leave Discover and appear in Library ›
 ///   Playlists (All and Yours), Home's Playlists shelf and the car's Playlists, read-only (D366).
-/// - **In both:** D188's behaviour: flows and the user's own Aurral playlists stay in Discover and also appear in
-///   Library › Playlists (All) and the car's Playlists, read-only; never Yours or Home's Playlists shelf.
+/// - **In both** (shown as "In Discover and Playlists"; fix round 1, design H2): the union of the two: the user's own
+///   Aurral playlists stay in Discover and also appear everywhere In Playlists puts them (All, Yours, Home's Playlists
+///   shelf, the car's Playlists); flows stay in Discover and also appear in Library › Playlists (All) and the car's
+///   Playlists, as D188 had them. Supersedes the part of D188 that kept the user's own playlists out of Yours.
 /// - Another user's flows and playlists never enter Playlists, whatever the choice (D189); Discover lists them only with
 ///   "Show everyone's flows" on (D190), which this type leaves to the caller.
 public enum AurralPlaylistPlacement: String, CaseIterable, Sendable, Hashable {
@@ -48,10 +50,10 @@ public enum AurralPlaylistPlacement: String, CaseIterable, Sendable, Hashable {
         }
     }
 
-    /// Whether Library › Playlists (Yours) lists `item`: only the user's own playlists, only In Playlists.
-    public func listsInYours(_ item: Item) -> Bool { self == .inPlaylists && item == .ownPlaylist }
+    /// Whether Library › Playlists (Yours) lists `item`: only the user's own playlists, In Playlists and In both.
+    public func listsInYours(_ item: Item) -> Bool { self != .inDiscover && item == .ownPlaylist }
 
-    /// Whether Home's Playlists shelf lists `item`: as Yours.
+    /// Whether Home's Playlists shelf lists `item`: as Yours (flows have Home's Your flows shelf).
     public func listsOnHomePlaylists(_ item: Item) -> Bool { listsInYours(item) }
 
     /// The picker's words (plan §8).
@@ -59,7 +61,16 @@ public enum AurralPlaylistPlacement: String, CaseIterable, Sendable, Hashable {
         switch self {
         case .inDiscover: "In Discover"
         case .inPlaylists: "In Playlists"
-        case .inBoth: "In both"
+        case .inBoth: "In Discover and Playlists"
+        }
+    }
+
+    /// Fix round 1 (design M2): what VoiceOver reads for the choice's row, saying what it is about.
+    public var accessibilityLabel: String {
+        switch self {
+        case .inDiscover: "Aurral playlists in Discover"
+        case .inPlaylists: "Aurral playlists in Playlists"
+        case .inBoth: "Aurral playlists in Discover and Playlists"
         }
     }
 
@@ -68,9 +79,9 @@ public enum AurralPlaylistPlacement: String, CaseIterable, Sendable, Hashable {
         switch self {
         case .inDiscover: "Flows and Aurral playlists live in Discover."
         case .inPlaylists:
-            "Flows stay in Discover. Your Aurral playlists move to Library \u{203A} Playlists and the car\u{2019}s Playlists."
+            "Flows stay in Discover. Your Aurral playlists move to Library \u{203A} Playlists, Home\u{2019}s Playlists shelf and the car\u{2019}s Playlists. They can\u{2019}t be changed there."
         case .inBoth:
-            "Flows and Aurral playlists stay in Discover and also appear in Library \u{203A} Playlists and the car. They can\u{2019}t be changed there."
+            "Flows and Aurral playlists stay in Discover and also appear in Library \u{203A} Playlists and the car\u{2019}s Playlists. Your Aurral playlists show on Home\u{2019}s Playlists shelf too. They can\u{2019}t be changed there."
         }
     }
 }

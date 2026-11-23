@@ -1,5 +1,6 @@
 import AurralKit
-import CarPlayUI
+import CarPlay
+@testable import CarPlayUI
 import Foundation
 import MagpieCore
 import MagpieTestSupport
@@ -10,7 +11,8 @@ import Testing
 @testable import Magpie
 
 /// Round 29 C (owner, 2026-11-23, item 2): "There should be a setting to ensure it is all within Discover or have it as
-/// it currently is." Settings › Aurral › Aurral playlists: In Discover (default, Q5) / In Playlists / In both, on the
+/// it currently is." Settings › Aurral › Aurral playlists: In Discover (default, Q5) / In Playlists / In Discover and
+/// Playlists (`inBoth`), on the
 /// phone, in the car and offline (D365–D368). Against the stub Aurral and a small Navidrome (never the owner's).
 @MainActor @Suite(.serialized) final class AurralPlaylistPlacementAppTests {
     let tmp = FileManager.default.temporaryDirectory.appending(path: "AurralPlaylistPlacementAppTests-\(UUID().uuidString)")
@@ -198,14 +200,17 @@ import Testing
         }
     }
 
-    @Test func inBoth_isD188() async throws {
+    /// Fix round 1 (design H2): In Discover and Playlists is the union: the user's own Aurral playlists in Discover and
+    /// everywhere In Playlists puts them; flows in Discover and Playlists › All and the car (D188).
+    @Test func inBoth_isTheUnion() async throws {
         let model = try await signedIn()
         defer { model.signOut() }
         model.aurralPlaylistPlacement = .inBoth
         let l = try await lists(model)
-        #expect(l.discover == ["pl-dw", "pl-sp"] && l.carDiscover == l.discover, "still under Discover: \(l)")
+        #expect(l.discover == ["pl-dw", "pl-sp"] && l.carDiscover == l.discover && l.homeFlows == l.discover,
+                "still under Discover: \(l)")
         #expect(l.all == ["pl-dw", "pl-road", "pl-sp"] && l.car == ["pl-dw", "pl-road", "pl-sp"], "All and the car: \(l)")
-        #expect(l.yours == ["pl-road"] && l.home == ["pl-road"], "never Yours or Home's shelf: \(l)")
+        #expect(l.yours == ["pl-road", "pl-sp"] && l.home == ["pl-road", "pl-sp"], "own playlists in Yours and Home's shelf, flows not: \(l)")
         #expect(l.pickers == ["pl-road"])
         #expect(model.showDiscoverInPlaylists, "D188's switch reads as In both")
     }
@@ -269,7 +274,7 @@ import Testing
         o = await offline()
         #expect(o.discover == ["pl-dw", "pl-sp"] && o.playlists == ["pl-dw", "pl-sp"] && o.car == ["pl-dw", "pl-sp"],
                 "In both: \(o)")
-        #expect(o.yours.isEmpty && o.home.isEmpty, "In both: never Yours or Home's shelf: \(o)")
+        #expect(o.yours == ["pl-sp"] && o.home == ["pl-sp"], "In both: own playlists in Yours and Home's shelf: \(o)")
         var outcome: PlaylistView.Outcome?
         await PlaylistView.load(model, playlistId: "pl-sp", fromPhone: false) { outcome = $0 }
         guard case .shown(let shown)? = outcome else { Issue.record("the Aurral playlist didn't open offline"); return }
@@ -288,8 +293,27 @@ import Testing
         let before = CPLayout(home: [], library: [], offline: false, aurralPlaylistPlacement: .inDiscover)
         var after = before
         after.aurralPlaylistPlacement = .inPlaylists
-        #expect(CPLayoutChange(from: before, to: after).rebuildsTabs, "switching rebuilds the car's tabs (D68's rule)")
-        #expect(!CPLayoutChange(from: before, to: before).rebuildsTabs)
+        let change = CPLayoutChange(from: before, to: after)
+        #expect(!change.rebuildsTabs && change.refreshesPlaylists, "fix round 1 (design M3): followed in place, never rebuilt")
+        #expect(!CPLayoutChange(from: before, to: before).refreshesPlaylists)
+    }
+
+    /// Fix round 1 (design M3, D368): with the car's tabs showing, a switch keeps the tab bar (no list is thrown to the
+    /// top): the Playlists tab is marked to read again when next chosen and Home reloads.
+    @Test func car_switchRefreshesInPlaceWithoutRebuildingTabs() async throws {
+        let model = try await signedIn()
+        defer { model.signOut() }
+        let interface = FakeCarInterface()
+        let controller = CarPlayController(interfaceController: interface, library: CarPlayLibraryAdapter(model: model),
+                                           player: model.player)
+        defer { controller.disconnect() }
+        controller.setAvailability(.ready(account: "a"))
+        #expect(await eventually { controller.tabBar != nil && controller.thirdRoot?.isPlaceholder == false },
+                "the tabs show, the Playlists tab read")
+        let tabs = try #require(controller.tabBar)
+        model.aurralPlaylistPlacement = .inPlaylists
+        #expect(await eventually { controller.thirdRoot?.isPlaceholder == true }, "Playlists reads again when next chosen")
+        #expect(controller.tabBar === tabs, "the tab bar isn't built again")
     }
 
     /// D300's Flows with your playlists adds flows to the car's Playlists, whatever the choice; never twice.
@@ -319,6 +343,44 @@ import Testing
                 "Library › Playlists and Library › Discover list again")
         model.aurralPlaylistPlacement = .inPlaylists
         #expect(transport.count == sent)
+    }
+
+    /// Review M1: Home's slot is told, so its Playlists and Your flows shelves read again.
+    @Test func switch_tellsHomesShelves() async throws {
+        let model = try await signedIn()
+        defer { model.signOut() }
+        var reads: [[HomeSection]] = []
+        let feed = HomeFeed(cache: nil, read: { sections in
+            reads.append(sections)
+            return AppModel.HomeRead(shelves: [], failed: [])
+        }, sleep: { _ in })
+        model.homeFeedSlot = feed
+        await feed.show(HomeLoad.Key.make(sections: [.discover, .playlists], offline: false, onPhone: nil, genres: .defaultValue))
+        let before = reads.count
+        model.aurralPlaylistPlacement = .inBoth
+        #expect(await eventually { reads.count > before }, "Home reads again")
+        #expect(Set(reads.dropFirst(before).flatMap { $0 }).isSuperset(of: [.discover, .playlists]), "\(reads)")
+    }
+
+    /// Fix round 1 (design H1): offline, the choice can still change, and offline Library › Playlists and Library ›
+    /// Discover list again by it.
+    @Test func offline_switchRelistsPlaylistsAndDiscover() async throws {
+        let model = try await signedIn()
+        defer { model.signOut() }
+        model.updatePreferences { $0.downloads.preDownload = 0 }
+        _ = try await model.discoverPlaylists()
+        _ = try await model.openDiscoverPage(playlistId: "pl-sp", fresh: false, waitForRead: false) { _ in }
+        model.download([Song(id: "a-summer", title: "Summer", artist: "Low", album: "A", duration: 200)], reason: .song)
+        await model.downloads!.settled()
+        model.updatePreferences { $0.downloads.offlineMode = .on }
+        #expect(model.isOffline)
+        #expect(await OfflineLists.playlists(model).isEmpty)
+        #expect(await DiscoverListView.offlineFlows(model).map(\.id) == ["pl-sp"])
+        let revision = model.libraryEdits.playlistsRevision, everyone = model.discover.everyoneRevision
+        model.aurralPlaylistPlacement = .inPlaylists
+        #expect(model.libraryEdits.playlistsRevision > revision && model.discover.everyoneRevision > everyone, "re-listed")
+        #expect(await OfflineLists.playlists(model).map(\.id) == ["pl-sp"])
+        #expect(await DiscoverListView.offlineFlows(model).isEmpty)
     }
 
     @Test func leftoverLineShownOnlyWithCount() {

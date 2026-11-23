@@ -76,7 +76,8 @@ final class AurralPlaylistPlacementUITests: XCTestCase {
         app.launchArguments = ["-MagpieResetState", "YES", "-MagpieUITesting", "YES", "-MagpieNetwork", "wifi"] + extra
         app.launch()
         signIn(app, s)
-        let names = ["In Discover", "In Playlists", "In both"]
+        // Fix round 1 (design M2): each row reads as what it is about.
+        let names = ["Aurral playlists in Discover", "Aurral playlists in Playlists", "Aurral playlists in Discover and Playlists"]
         let rows = names.map { app.buttons[$0].firstMatch }
         for _ in 0..<8 where !rows[2].isHittable { app.swipeUp() }
         for (name, row) in zip(names, rows) {
@@ -88,7 +89,7 @@ final class AurralPlaylistPlacementUITests: XCTestCase {
         XCTAssertTrue(footer.exists, "the footer says what In Discover does")
         rows[1].tap()
         let moved = app.staticTexts[
-            "Flows stay in Discover. Your Aurral playlists move to Library \u{203A} Playlists and the car\u{2019}s Playlists."]
+            "Flows stay in Discover. Your Aurral playlists move to Library \u{203A} Playlists, Home\u{2019}s Playlists shelf and the car\u{2019}s Playlists. They can\u{2019}t be changed there."]
         XCTAssertTrue(moved.waitForExistence(timeout: 5), "the footer follows the choice")
         XCTAssertTrue(rows[1].isSelected && !rows[0].isSelected, "the chosen row is marked (text plus a checkmark)")
         rows[0].tap()

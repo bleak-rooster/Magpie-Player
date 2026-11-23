@@ -103,7 +103,9 @@ final class CarPlayLibraryAdapter: CarPlayLibrary {
         // O4 (D347): the playlists holding a download (Q3), and with D300 the flows on the phone.
         if model.isOffline { return await offlinePlaylists(combined: combined) }
         // Round 29 C (D366, D367): which of Discover's follow Settings › Aurral › Aurral playlists, as on the phone.
-        let all = try await model.request { try await $0.playlists() }.filter { !model.leavesOutOfPlaylists($0) }   // Y6, D188
+        let read = try await model.request { try await $0.playlists() }
+        let pass = model.placementPass()   // fix round 1 (review M2): read once for the list
+        let all = read.filter { !pass.leavesOutOfPlaylists($0) }   // Y6, D188
         let shown = model.shownPlaylists(all)   // All or Yours, as on the phone (D179)
         guard combined else { return shown }
         return model.carPlaylistsWithFlows(shown, flows: try await model.discoverPlaylists())

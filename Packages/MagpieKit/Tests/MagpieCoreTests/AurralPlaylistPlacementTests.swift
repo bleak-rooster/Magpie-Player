@@ -47,11 +47,17 @@ import Testing
                 "flows stay in Discover only")
     }
 
-    @Test func inBoth_isD188() {
+    /// Fix round 1 (design H2): In both is the union of In Discover and In Playlists; flows also in All, as D188.
+    @Test func inBoth_isTheUnion() {
         let p = AurralPlaylistPlacement.inBoth
-        for item in [AurralPlaylistPlacement.Item.flow, .ownPlaylist] {
-            #expect(p.listsInDiscover(item) && p.listsInPlaylistsAll(item), "\(item): Discover and Playlists › All")
-            #expect(!p.listsInYours(item) && !p.listsOnHomePlaylists(item), "\(item): never Yours or Home's shelf (D188)")
+        #expect(p.listsInDiscover(.ownPlaylist) && p.listsInPlaylistsAll(.ownPlaylist) && p.listsInYours(.ownPlaylist)
+                && p.listsOnHomePlaylists(.ownPlaylist), "own playlists: Discover and everywhere In Playlists puts them")
+        #expect(p.listsInDiscover(.flow) && p.listsInPlaylistsAll(.flow), "flows: Discover and Playlists › All (D188)")
+        #expect(!p.listsInYours(.flow) && !p.listsOnHomePlaylists(.flow), "flows: never Yours or Home's Playlists shelf")
+        for item in [AurralPlaylistPlacement.Item.flow, .ownPlaylist, .others] {
+            let union = AurralPlaylistPlacement.inDiscover.listsInDiscover(item) || AurralPlaylistPlacement.inPlaylists.listsInDiscover(item)
+            #expect(p.listsInDiscover(item) == union, "\(item)")
+            #expect(p.listsInYours(item) == AurralPlaylistPlacement.inPlaylists.listsInYours(item), "\(item)")
         }
     }
 
@@ -67,12 +73,15 @@ import Testing
 
     @Test func copyIsThePlans() {
         #expect(AurralPlaylistPlacementCopy.title == "Aurral playlists")
-        #expect(AurralPlaylistPlacement.allCases.map(\.title) == ["In Discover", "In Playlists", "In both"])
+        #expect(AurralPlaylistPlacement.allCases.map(\.title) == ["In Discover", "In Playlists", "In Discover and Playlists"])
+        #expect(AurralPlaylistPlacement.allCases.map(\.accessibilityLabel)
+                == ["Aurral playlists in Discover", "Aurral playlists in Playlists", "Aurral playlists in Discover and Playlists"])
+        #expect(AurralPlaylistPlacement.inBoth.rawValue == "inBoth", "the saved value stays (D188's migration)")
         #expect(AurralPlaylistPlacement.inDiscover.footer == "Flows and Aurral playlists live in Discover.")
         #expect(AurralPlaylistPlacement.inPlaylists.footer
-                == "Flows stay in Discover. Your Aurral playlists move to Library \u{203A} Playlists and the car\u{2019}s Playlists.")
+                == "Flows stay in Discover. Your Aurral playlists move to Library \u{203A} Playlists, Home\u{2019}s Playlists shelf and the car\u{2019}s Playlists. They can\u{2019}t be changed there.")
         #expect(AurralPlaylistPlacement.inBoth.footer
-                == "Flows and Aurral playlists stay in Discover and also appear in Library \u{203A} Playlists and the car. They can\u{2019}t be changed there.")
+                == "Flows and Aurral playlists stay in Discover and also appear in Library \u{203A} Playlists and the car\u{2019}s Playlists. Your Aurral playlists show on Home\u{2019}s Playlists shelf too. They can\u{2019}t be changed there.")
     }
 
     @Test func leftoverLineShownOnlyWithCount() {

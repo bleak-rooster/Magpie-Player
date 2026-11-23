@@ -83,64 +83,36 @@ extension AppModel {
 
     func isOwnAurralPlaylist(id: String) -> Bool { ownAurralPlaylistIds.contains(id) }
 
-    /// What `playlist` is, for placing it; nil when it isn't one of Discover's (an ordinary playlist).
-    func aurralPlacementItem(_ playlist: Playlist, own: Set<String>? = nil) -> AurralPlaylistPlacement.Item? {
-        guard isDiscoverPlaylist(playlist) else { return nil }
-        if isOthersDiscoverPlaylist(playlist) { return .others }
-        return (own ?? ownAurralPlaylistIds).contains(playlist.id) ? .ownPlaylist : .flow
-    }
-
     // MARK: - The lists
 
-    /// Whether Discover lists `playlist` by the choice (Home's Your flows, Library › Discover, the car's Discover):
-    /// everything but the user's own Aurral playlists with In Playlists. Hook from `isShownInDiscover`.
-    func placementListsInDiscover(_ playlist: Playlist) -> Bool {
-        aurralPlaylistPlacement != .inPlaylists || !isOwnAurralPlaylist(id: playlist.id)
+    /// Fix round 1 (design M5, review M2): everything one list pass needs to place playlists, read once (the user's own
+    /// Aurral playlists, Discover's, others', the hidden ones, the choice), so a pass over hundreds of playlists builds
+    /// no set per row. The own ids are read only when the choice moves anything.
+    func placementPass() -> AurralPlacementPass {
+        let placement = aurralPlaylistPlacement
+        return AurralPlacementPass(placement: placement, discoverIds: discoverPlaylistIds, othersIds: othersDiscoverPlaylistIds,
+                                   ownIds: placement == .inDiscover ? [] : ownAurralPlaylistIds,
+                                   hiddenIds: hiddenDiscoverPlaylistIds, showsEveryone: showEveryonesFlows)
     }
 
-    /// D188, D366: whether Library › Playlists (All) and the car's Playlists leave `playlist` out: one of Discover's,
-    /// unless the choice lists it there too. Another user's always (D189). Moved from `AppModel+AurralAutoDownload.swift`.
-    func leavesOutOfPlaylists(_ playlist: Playlist) -> Bool {
-        guard let item = aurralPlacementItem(playlist) else { return false }
-        return !aurralPlaylistPlacement.listsInPlaylistsAll(item)
-    }
-
-    /// D366: whether Library › Playlists (Yours) leaves `playlist` out: one of Discover's, unless it is the user's own
-    /// Aurral playlist and the choice is In Playlists.
-    func leavesOutOfYours(_ playlist: Playlist) -> Bool {
-        guard let item = aurralPlacementItem(playlist) else { return false }
-        return !aurralPlaylistPlacement.listsInYours(item)
-    }
-
-    /// D366: whether Home's Playlists shelf leaves `playlist` out (as Yours).
-    func leavesOutOfHomePlaylists(_ playlist: Playlist) -> Bool {
-        guard let item = aurralPlacementItem(playlist) else { return false }
-        return !aurralPlaylistPlacement.listsOnHomePlaylists(item)
-    }
-
-    /// D366: one of the user's own Aurral playlists Yours lists whoever Navidrome names as its owner (Aurral's imports
-    /// belong to Navidrome's first admin; it is the user's by Aurral's item, D189).
-    func isYoursByPlacement(_ playlist: Playlist) -> Bool {
-        aurralPlacementItem(playlist).map(aurralPlaylistPlacement.listsInYours) ?? false
-    }
+    /// D188, D366: whether Library › Playlists (All) and the car's Playlists leave `playlist` out (one playlist; a list
+    /// uses `placementPass()`). Moved from `AppModel+AurralAutoDownload.swift`.
+    func leavesOutOfPlaylists(_ playlist: Playlist) -> Bool { placementPass().leavesOutOfPlaylists(playlist) }
 
     // MARK: - Offline (D367)
 
     /// Offline Playlists (Library › Playlists, Home's shelf with `home`, the car's): the playlists on the phone as
-    /// Playlists lists them, and the flows on the phone (O2's saved Discover file) the choice moves there: the user's
-    /// own Aurral playlists with In Playlists; with In both, the user's own flows too (Home's shelf: In Playlists only).
+    /// Playlists lists them, and the flows on the phone (D283's saved Discover rows, via O2's `offlineFlows`) the choice
+    /// moves there: the user's own Aurral playlists with In Playlists and In Discover and Playlists; with the latter, the
+    /// user's own flows too (never on Home's shelf).
     func offlinePlaylistsShown(home: Bool = false) async -> [Playlist] {
         let onPhone = await offlineCatalog.playlists(includingRecorded: true)
-        let placement = aurralPlaylistPlacement, own = ownAurralPlaylistIds
-        let listed = onPhone.filter { playlist in
-            guard let item = aurralPlacementItem(playlist, own: own) else { return true }
-            return home ? placement.listsOnHomePlaylists(item) : placement.listsInPlaylistsAll(item)
-        }
-        guard aurralSetUp, placement != .inDiscover else { return listed }
-        let others = othersDiscoverPlaylistIds
+        let pass = placementPass()
+        let listed = onPhone.filter { home ? !pass.leavesOutOfHomePlaylists($0) : !pass.leavesOutOfPlaylists($0) }
+        guard aurralSetUp, pass.placement != .inDiscover else { return listed }
         let moved = await offlineFlows().filter { flow in
-            let item: AurralPlaylistPlacement.Item = others.contains(flow.id) ? .others : own.contains(flow.id) ? .ownPlaylist : .flow
-            return home ? placement.listsOnHomePlaylists(item) : placement.listsInPlaylistsAll(item)
+            let item = pass.item(flow, knownDiscover: true)
+            return home ? pass.placement.listsOnHomePlaylists(item) : pass.placement.listsInPlaylistsAll(item)
         }
         var seen = Set<String>()
         return (listed + moved).filter { seen.insert($0.id).inserted }
@@ -161,4 +133,59 @@ extension AppModel {
     /// The old copies of flows Discover hides, for the picker's footer. Round 29 B produces `discoverLeftoverCount`;
     /// until it is merged this reads none (the line stays hidden).
     var placementOldCopiesCount: Int { 0 }
+}
+
+/// Round 29 C fix round 1 (design M5, review M2; D366): one list pass's view of where Aurral's playlists go, read once by
+/// `AppModel.placementPass()`. Every check is a set lookup.
+struct AurralPlacementPass {
+    let placement: AurralPlaylistPlacement
+    /// Discover's playlists (D185), another user's (D189), the user's own Aurral playlists, the hidden ones (D273).
+    let discoverIds: Set<String>
+    let othersIds: Set<String>
+    let ownIds: Set<String>
+    let hiddenIds: Set<String>
+    /// Settings › Aurral › Show everyone's flows (D190).
+    let showsEveryone: Bool
+
+    /// What `playlist` is, for placing it; nil when it isn't one of Discover's (an ordinary playlist). `knownDiscover`:
+    /// it is one (a flow on the phone, from the saved Discover rows).
+    func item(_ playlist: Playlist) -> AurralPlaylistPlacement.Item? {
+        discoverIds.contains(playlist.id) ? item(playlist, knownDiscover: true) : nil
+    }
+
+    func item(_ playlist: Playlist, knownDiscover: Bool) -> AurralPlaylistPlacement.Item {
+        if othersIds.contains(playlist.id) { return .others }
+        return ownIds.contains(playlist.id) ? .ownPlaylist : .flow
+    }
+
+    /// Whether Discover (Home's Your flows, Library › Discover, the car's Discover) lists one of its playlists: not
+    /// hidden (D273), another user's only with everyone's on (D189, D190), and the user's own Aurral playlist unless the
+    /// choice is In Playlists (D366).
+    func isShownInDiscover(_ playlist: Playlist) -> Bool {
+        !hiddenIds.contains(playlist.id) && (showsEveryone || !othersIds.contains(playlist.id))
+            && placement.listsInDiscover(ownIds.contains(playlist.id) ? .ownPlaylist : .flow)
+    }
+
+    /// D188, D366: whether Library › Playlists (All) and the car's Playlists leave `playlist` out: one of Discover's,
+    /// unless the choice lists it there too. Another user's always (D189).
+    func leavesOutOfPlaylists(_ playlist: Playlist) -> Bool {
+        item(playlist).map { !placement.listsInPlaylistsAll($0) } ?? false
+    }
+
+    /// D366: whether Library › Playlists (Yours) leaves `playlist` out: one of Discover's, unless it is the user's own
+    /// Aurral playlist and the choice is In Playlists or In Discover and Playlists.
+    func leavesOutOfYours(_ playlist: Playlist) -> Bool {
+        item(playlist).map { !placement.listsInYours($0) } ?? false
+    }
+
+    /// D366: whether Home's Playlists shelf leaves `playlist` out (as Yours).
+    func leavesOutOfHomePlaylists(_ playlist: Playlist) -> Bool {
+        item(playlist).map { !placement.listsOnHomePlaylists($0) } ?? false
+    }
+
+    /// D366: the user's own Aurral playlist Yours lists whoever Navidrome names as its owner (Aurral's imports belong to
+    /// Navidrome's first admin; it is the user's by Aurral's item, D189).
+    func isYours(_ playlist: Playlist) -> Bool {
+        item(playlist).map(placement.listsInYours) ?? false
+    }
 }

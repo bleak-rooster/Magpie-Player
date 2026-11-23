@@ -118,7 +118,7 @@ extension AppModel {
         guard aurralSetUp, !isOffline else { return nil }
         restoreSavedDiscover()
         guard !discover.flowsNotPermitted, !discover.playlists.isEmpty else { return nil }
-        return discoverRows(playlists: discover.playlists.map(\.playlist).filter(isShownInDiscover))
+        return discoverRows(playlists: discover.playlists.map(\.playlist).filter(placementPass().isShownInDiscover))   // Round 29 C fix round 1 (M2)
     }
 
     private func discoverRows(playlists listed: [Playlist]) -> [DiscoverRow] {
