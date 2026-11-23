@@ -60,7 +60,7 @@ struct GenreGroupView: View {
                     .padding(.horizontal, Tokens.Spacing.largeTitleMargin)
             }
 
-            GenreAlbumControls(browser: browser)
+            if model.libraryOffersGenreSort { GenreAlbumControls(browser: browser) }   // Round 29 E2 (D386)
             GenreAlbumList(browser: browser, emptyText: "No albums in this group.")
         }
         .padding(.vertical, Tokens.Spacing.l)

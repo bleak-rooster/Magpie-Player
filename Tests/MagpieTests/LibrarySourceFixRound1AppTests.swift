@@ -381,6 +381,9 @@ import Testing
         defer { f.clean() }
         let model = try await AurralOnlyMatrix.setUp(f, cell)
         defer { model.setOfflineMode(on: false); model.signOut() }
+        // Round 29 E2 (plan §7.2; fix round 1, M7): first, while the cell is in the state its set-up made (E1's checks
+        // run a reconnect check, which answers).
+        for (_, check) in AurralModeMatrix.checks { try await check(model, f, cell) }
         for (_, check) in AurralOnlyMatrix.checks { try await check(model, f, cell) }
     }
 

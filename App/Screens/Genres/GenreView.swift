@@ -25,7 +25,7 @@ struct GenreView: View {
                     .accessibilityAddTraits(.isHeader)
                     .padding(.horizontal, Tokens.Spacing.largeTitleMargin)
                 playShuffle
-                GenreAlbumControls(browser: browser)
+                if model.libraryOffersGenreSort { GenreAlbumControls(browser: browser) }   // Round 29 E2 (D386)
                 GenreAlbumList(browser: browser, emptyText: "No albums in this genre.")
             }
             .padding(.vertical, Tokens.Spacing.l)

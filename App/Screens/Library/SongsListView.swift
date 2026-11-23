@@ -34,7 +34,9 @@ struct SongsListView: View {
                     }
                 }
             }
-            .letterIndex(available: list?.availableLetters ?? [], hidden: list?.items.value?.isEmpty != false) { letter in
+            // Round 29 E2 (D386): no letter index where the library has no A–Z list (Aurral only).
+            .letterIndex(available: list?.availableLetters ?? [],
+                         hidden: list?.items.value?.isEmpty != false || !model.libraryOffersLetterIndex) { letter in
                 pick(letter)
             }
             .overlay { if list?.seeking == true { ProgressView().accessibilityLabel("Finding songs") } }

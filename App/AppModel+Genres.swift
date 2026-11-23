@@ -161,6 +161,7 @@ extension AppModel {
         switch error as? NavidromeError {
         case .http(let status)?: status != 401 && status != 408 && status != 429 && status < 500
         case .unexpectedResponse?, .unexpectedData?: true
+        case .notOnThisServer?: true   // Round 29 E2 (D386): Aurral only has no native list (nothing was sent)
         default: false
         }
     }

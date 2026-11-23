@@ -73,8 +73,10 @@ extension AppModel {
     /// Round 28 O3 (D340): offline, the greeting, the quick grid, Your flows, Playlists and Recently downloaded, each
     /// from the phone.
     var homeSections: [HomeSection] {
-        preferences.layout.visibleHomeSections(offline: isOffline, hasListenBrainzToken: hasListenBrainzToken,
-                                               discoverSetUp: aurralSetUp, outside: homeOutsideSections)   // Y6
+        Self.homeSections(   // Round 29 E2 fix round 1 (M5, D386): Recently added only with `newest`
+            preferences.layout.visibleHomeSections(offline: isOffline, hasListenBrainzToken: hasListenBrainzToken,
+                                                   discoverSetUp: aurralSetUp, outside: homeOutsideSections),   // Y6
+            offersRecentlyAdded: libraryOffersRecentlyAdded)
     }
 
     /// A read of Home's sections: the shelves with something in them, in the order asked, and the sections that

@@ -66,7 +66,7 @@ extension AppModel {
 
     /// The More menu's items for `song`. `lyricsMode`: the star is hidden, so Favourite is in the menu.
     func nowPlayingMoreItems(_ song: Song, lyricsMode: Bool, links: NowPlayingLinks) -> NowPlayingMoreItems {
-        let isFind = isFind(song)
+        let isFind = !hidesFindsAndTries && isFind(song)   // Round 29 E2 (D387): no Keep or Not for me in Aurral only
         let keep = isFind && findsSetup?.library != nil ? FindsShelf.keepRequest(for: song, in: requests) : nil
         let notForMe = isFind ? FindsShelf.notForMeRequest(for: song, in: requests, songs: findSongs) : nil
         let download: NowPlayingMoreItems.DownloadItem = switch downloadStatus([song.id]) {
