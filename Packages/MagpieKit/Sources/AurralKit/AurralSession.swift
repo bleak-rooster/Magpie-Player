@@ -49,8 +49,10 @@ public struct AurralPermissions: Sendable, Equatable, Hashable, Codable {
         self.accessFlow = accessFlow; self.addArtist = addArtist; self.addAlbum = addAlbum
     }
 
+    /// Round 29 A (owner, 2026-11-23): Aurral 3 renamed `accessFlow` to `accessPlaylists`; the v3 key decides when
+    /// sent, else 2.13's. The Swift name stays (saved users decode unchanged). (D352)
     init(json p: [String: Any]) {
-        self.init(accessFlow: p.bool("accessFlow") == true, addArtist: p.bool("addArtist") == true,
+        self.init(accessFlow: (p.bool("accessPlaylists") ?? p.bool("accessFlow")) == true, addArtist: p.bool("addArtist") == true,
                   addAlbum: p.bool("addAlbum") == true)
     }
 }
