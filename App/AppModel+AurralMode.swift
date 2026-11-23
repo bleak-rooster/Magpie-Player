@@ -43,8 +43,12 @@ extension AppModel {
 
     /// D374, D385: in Aurral only only a static playlist (`shared:`) is ever edited, never a flow (`flow:`) or anything
     /// else, whoever Aurral names as its owner (the edit's own-playlist check still runs).
+    /// Fix round 1 (I2): nor a `shared:` playlist no status read for this account has classified as the user's own
+    /// hand-made one (before the first read, after a launch with none saved): when in doubt, no edit.
     func aurralOnlyNeverEdits(_ playlist: Playlist) -> Bool {
-        isAurralOnly && !playlist.id.hasPrefix("shared:")   // AurralLibraryMethod's edit-id rule, as the app sees it
+        guard isAurralOnly else { return false }
+        return !playlist.id.hasPrefix("shared:")   // AurralLibraryMethod's edit-id rule, as the app sees it
+            || !aurralOnlyOwnPlaylistIds.contains(playlist.id)
     }
 
     // MARK: - Library › Songs and the car's Songs (D386)
@@ -63,35 +67,77 @@ extension AppModel {
         return PagedRead(items: songs, next: start + size, end: songs.count < size)
     }
 
-    /// The car's Songs in Aurral only: every song (at most `aurralOnlyCarSongCap`), each once, in the library's order;
-    /// the car puts them in title order.
-    func aurralOnlyAllSongs() async throws -> [Song] {
-        var all: [Song] = [], seen = Set<String>(), offset = 0
+    /// The car's Songs in Aurral only: every song (at most `aurralOnlyCarSongCap`, read in at most cap / page pages),
+    /// each once, in the library's order; the car puts them in title order. `capped`: the library holds more (the last
+    /// page was full, or more than the cap came back).
+    func aurralOnlyAllSongs() async throws -> (songs: [Song], capped: Bool) {
+        var all: [Song] = [], seen = Set<String>(), offset = 0, lastFull = false
         let size = Self.aurralOnlySongPage
         while offset < Self.aurralOnlyCarSongCap {
             let page = try await request { [offset] in
                 try await $0.search("", songCount: size, albumCount: 0, artistCount: 0, songOffset: offset)
             }.songs
             all += page.filter { seen.insert($0.id).inserted }
-            if page.count < size { break }
+            lastFull = page.count >= size
+            if !lastFull { break }
             offset += size
         }
-        return Array(all.prefix(Self.aurralOnlyCarSongCap))
+        return (Array(all.prefix(Self.aurralOnlyCarSongCap)), all.count > Self.aurralOnlyCarSongCap || lastFull)
+    }
+
+    // MARK: - Fix round 1 (task review I2): Playlists before Discover is read
+
+    nonisolated static let aurralOnlyOwnPlaylistsKeyPrefix = "magpie.aurralOnlyOwnPlaylists."
+
+    /// D385: the user's own hand-made `shared:` playlists as the last status read for this account classified them
+    /// (saved, so a launch knows them before Aurral answers), and those Magpie's New playlist made since.
+    var aurralOnlyOwnPlaylistIds: Set<String> {
+        guard let scope = navidromeScope else { return [] }
+        return Set(appDefaults.stringArray(forKey: Self.aurralOnlyOwnPlaylistsKeyPrefix + scope) ?? [])
+    }
+
+    func saveAurralOnlyOwnPlaylists(_ ids: Set<String>, scope: String) {
+        appDefaults.set(ids.sorted(), forKey: Self.aurralOnlyOwnPlaylistsKeyPrefix + scope)
+    }
+
+    /// A playlist Magpie's New playlist just made on Aurral is the user's own hand-made one.
+    func noteAurralOnlyOwnPlaylist(_ id: String) {
+        guard isAurralOnly, id.hasPrefix("shared:"), let scope = navidromeScope else { return }
+        saveAurralOnlyOwnPlaylists(aurralOnlyOwnPlaylistIds.union([id]), scope: scope)
     }
 }
 
-// RED stubs (fix round 1)
+/// Round 29 E2 fix round 1 (task review M1, M2, M5).
 extension AppModel {
-    var librarySourceFooterLines: [String] { [] }
-    nonisolated static func homeShowsSignedOutBanner(block: LibraryBlock?, feed: Loadable<HomeLoad>) -> Bool { block == .signedOut }
-    nonisolated static func homeSections(_ sections: [HomeSection], offersRecentlyAdded: Bool) -> [HomeSection] { sections }
+    /// M1 (D386): Settings › Aurral › Your library's footer: E1's line for the choice, then, in Aurral only, "Aurral
+    /// keeps one library." (where Navidrome's libraries list would be).
+    var librarySourceFooterLines: [String] {
+        guard let choice = libraryChoice else { return [] }
+        return [LibrarySourceCopy.footer(choice), navidromeLibrariesHidden ? AurralModeCopy.oneLibrary : nil].compactMap { $0 }
+    }
+
+    /// M2: Home's signed-out line shows while Aurral signed the library out, unless Home's own failure already says so
+    /// with its Sign In Again (`LoadableView`): one Sign In Again on Home.
+    static func homeShowsSignedOutBanner(block: LibraryBlock?, feed: Loadable<HomeLoad>) -> Bool {
+        guard block == .signedOut else { return false }
+        if case .failed(let message) = feed, message == BrowseErrorCopy.signedOut { return false }
+        return true
+    }
+
+    var homeShowsSignedOutBanner: Bool { Self.homeShowsSignedOutBanner(block: libraryBlock, feed: homeFeed.state) }
+
+    /// M5 (D386): Home's (and the car's) sections without Recently added where the library has no `newest` list.
+    nonisolated static func homeSections(_ sections: [HomeSection], offersRecentlyAdded: Bool) -> [HomeSection] {
+        offersRecentlyAdded ? sections : sections.filter { $0 != .recentlyAdded }
+    }
 }
 
 /// Round 29 E2: the words (plan §8, final; British).
 enum AurralModeCopy {
     /// Where a libraries list would be (Settings may name the service).
     static let oneLibrary = "Aurral keeps one library."
-    static let moreSongsInSearch = ""
+    /// Fix round 1 (I1): the car's Songs read only part of a big library (no count of the rest to show "N of M").
+    static let moreSongsInSearch = "Find more songs with Search."
     /// B's non-admin hint's symbol (text plus a symbol, never colour alone).
     static let hintSymbol = "info.circle"
     /// Home's signed-out line's symbol (E1's D378 line, `BrowseErrorCopy.signedOut`).

@@ -10,7 +10,7 @@ struct LibrarySignedOutBanner: View {
     private let themed = Themed()
 
     var body: some View {
-        if model.libraryBlock == .signedOut {
+        if model.homeShowsSignedOutBanner {   // fix round 1 (M2): not while Home's own failure offers it
             VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
                 Label(BrowseErrorCopy.signedOut, systemImage: AurralModeCopy.signedOutSymbol)
                     .font(.subheadline).foregroundStyle(themed.palette.inkColor)

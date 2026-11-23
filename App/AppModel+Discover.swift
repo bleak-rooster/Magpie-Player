@@ -171,6 +171,7 @@ extension AppModel {
             appDefaults.removeObject(forKey: Self.discoverHiddenPlaylistsKey(scope))   // R26L (D273)
             appDefaults.removeObject(forKey: Self.discoverLeftoversKey(scope))   // Round 29 B (D362)
             appDefaults.removeObject(forKey: Self.discoverLeftoversUncountedKey(scope))   // Round 29 B fix round 1 (M7)
+            appDefaults.removeObject(forKey: Self.aurralOnlyOwnPlaylistsKeyPrefix + scope)   // Round 29 E2 fix round 1 (I2)
             forgetAutoDownloadRecords(scope: scope)   // R22A (D186)
         }
         syncLibraryScope()

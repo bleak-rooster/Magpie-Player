@@ -32,6 +32,11 @@ extension AppModel {
             await reload()
             return PageRefreshOutcome(scanned: false, scanFinished: false, reloads: 1)
         }
+        // Round 29 E2 fix round 1 (M4, D387): a library that scans itself (Aurral only): no scan, no status, the page again.
+        guard libraryGates.scan else {
+            await reload()
+            return PageRefreshOutcome(scanned: false, scanFinished: false, reloads: 1)
+        }
         // A scan already under way (the owner's own): no second one and no wait, just the page again.
         if (try? await request({ try await $0.scanStatus() })) == true {
             await reload()
@@ -61,6 +66,7 @@ extension AppModel {
     /// A quick scan (`fullScan=false`) of the main library and Finds (every library while no main one is known);
     /// false when the server refused it (an account that isn't an admin) or didn't answer.
     private func startQuickScan() async -> Bool {
+        guard libraryGates.scan else { return false }   // Round 29 E2 fix round 1 (M4, D387)
         let targets: [String]
         switch matchIndexLibraries {
         case .only(let ids): targets = ids.map { "\($0):" }

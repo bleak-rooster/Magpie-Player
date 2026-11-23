@@ -142,10 +142,15 @@ extension AppModel {
                 .contains { !before.contains($0.id) && $0.name == name && Self.isOwn($0, by: user) }
         })
         playlistsChanged(songIds.isEmpty ? nil : PlaylistCopy.added(to: name))
-        if let id = made.withLock({ $0 }) { return id }
+        if let id = made.withLock({ $0 }) {
+            noteAurralOnlyOwnPlaylist(id)   // Round 29 E2 fix round 1 (I2): made here, so the user's own hand-made one
+            return id
+        }
         let fresh = try? await request { try await $0.playlists() }
             .filter { !before.contains($0.id) && $0.name == name && Self.isOwn($0, by: user) }
-        return fresh?.count == 1 ? fresh?.first?.id : nil
+        guard fresh?.count == 1, let id = fresh?.first?.id else { return nil }
+        noteAurralOnlyOwnPlaylist(id)   // Round 29 E2 fix round 1 (I2)
+        return id
     }
 
     func renamePlaylist(_ playlist: Playlist, to name: String) async throws {

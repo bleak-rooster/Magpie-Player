@@ -178,7 +178,7 @@ extension CarPlayRows {
                 (.songRange(title: title, ranges: slice(ranges, range)), nil)
             }
         }
-        return bandScreen(columns, kind: .songs, maxItems: maxItems)
+        return bandScreen(columns, kind: .songs, maxItems: maxItems, note: index.note)   // Round 29 E2 fix round 1 (I1)
     }
 
     /// A song group's page (a leaf): letter sections in the order read, each song playing the page from it. Round 24

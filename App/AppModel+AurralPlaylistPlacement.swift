@@ -97,7 +97,8 @@ extension AppModel {
         let own: Set<String> = placement == .inDiscover ? [] : ownAurralPlaylistIds.subtracting(leftovers)
         // Round 29 B end
         return AurralPlacementPass(placement: placement, discoverIds: discoverPlaylistIds, othersIds: others,
-                                   ownIds: own, hiddenIds: hiddenDiscoverPlaylistIds, showsEveryone: showEveryonesFlows)
+                                   ownIds: own, hiddenIds: hiddenDiscoverPlaylistIds, showsEveryone: showEveryonesFlows,
+                                   aurralOnlyUser: isAurralOnly ? discover.connection?.username : nil)   // Round 29 E2 fix round 1 (I2)
     }
 
     /// D188, D366: whether Library › Playlists (All) and the car's Playlists leave `playlist` out (one playlist; a list
@@ -150,11 +151,24 @@ struct AurralPlacementPass {
     let hiddenIds: Set<String>
     /// Settings › Aurral › Show everyone's flows (D190).
     let showsEveryone: Bool
+    // Round 29 E2 fix round 1 (task review I2, D385)
+    /// In Aurral only, the signed-in Aurral username: a playlist Discover hasn't read yet (or isn't Discover's) is
+    /// another user's unless Aurral names exactly this user as its owner, and a flow (`flow:`) is a flow, so neither
+    /// enters Playlists before the first read.
+    var aurralOnlyUser: String? = nil
+    // Round 29 E2 end
 
     /// What `playlist` is, for placing it; nil when it isn't one of Discover's (an ordinary playlist). `knownDiscover`:
     /// it is one (a flow on the phone, from the saved Discover rows).
     func item(_ playlist: Playlist) -> AurralPlaylistPlacement.Item? {
-        discoverIds.contains(playlist.id) ? item(playlist, knownDiscover: true) : nil
+        if discoverIds.contains(playlist.id) { return item(playlist, knownDiscover: true) }
+        // Round 29 E2 fix round 1 (I2): Aurral only, by Aurral's exact owner and the id's kind.
+        if let user = aurralOnlyUser {
+            guard let owner = playlist.owner, owner.caseInsensitiveCompare(user) == .orderedSame else { return .others }
+            if playlist.id.hasPrefix("flow:") { return .flow }
+        }
+        // Round 29 E2 end
+        return nil
     }
 
     func item(_ playlist: Playlist, knownDiscover: Bool) -> AurralPlaylistPlacement.Item {

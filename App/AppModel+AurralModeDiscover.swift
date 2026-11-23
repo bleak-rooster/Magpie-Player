@@ -9,6 +9,8 @@ struct AurralOnlyDiscoverRead: Equatable {
     var playlists: [DiscoverPlaylist] = []
     var others: Set<String> = []
     var owners: [String: String] = [:]
+    /// Fix round 1 (I2): the user's own hand-made static playlists this read classified (editable, D385).
+    var ownPlaylists: Set<String> = []
 }
 
 /// Round 29 E2 (owner, 2026-11-23, item 1 "do everything through Aurral", item 3 "I want to only see it once based on
@@ -53,6 +55,7 @@ extension AppModel {
         discover.hiddenRead = true
         discover.playlistOwners = read.owners
         noteOthersPlaylists(read.others, scope: scope)
+        saveAurralOnlyOwnPlaylists(read.ownPlaylists, scope: scope)   // fix round 1 (I2): classified, for edits
         discover.playlists = read.playlists
         appDefaults.set(read.playlists.map(\.playlist.id), forKey: Self.discoverPlaylistsKey(scope))
         let idsChanged = Set(read.playlists.map(\.playlist.id)) != before
@@ -77,7 +80,10 @@ extension AppModel {
             let isMine = !owner.isEmpty && !username.isEmpty && owner.caseInsensitiveCompare(username) == .orderedSame
             let statusItem = everyone.first { $0.id == item.id }
             if isMine {
-                if item.kind == .playlist, Self.isHandMadeAurralPlaylist(statusItem) { continue }   // D385: the user's own
+                if item.kind == .playlist, Self.isHandMadeAurralPlaylist(statusItem) {   // D385: the user's own
+                    read.ownPlaylists.insert(playlist.id)
+                    continue
+                }
                 let flow = mine.first { $0.id == item.id }
                     ?? AurralFlow(id: item.id, name: playlist.name, ownerUsername: owner)
                 read.playlists.append(DiscoverPlaylist(flow: flow, playlist: playlist))
