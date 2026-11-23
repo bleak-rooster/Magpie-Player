@@ -352,6 +352,7 @@ import Testing
             #expect(f.navidromeAsked == before, "\(cell)")
             #expect((model.mirrorNavidromeClient != nil) == cell.navidrome, "\(cell): only the mirror's client")
          })]
+            + AurralModeMatrix.checks   // Round 29 E2 (plan §7.2): every feature hidden, explained or Aurral's
     }
 
     static func setUp(_ f: AurralOnlyFixture, _ cell: Cell) async throws -> AppModel {
