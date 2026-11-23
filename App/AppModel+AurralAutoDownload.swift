@@ -27,7 +27,6 @@ extension AppModel {
     nonisolated static let autoDownloadKeyPrefix = "magpie.aurralAutoDownload."
     nonisolated static let handledFlowsKeyPrefix = "magpie.aurralHandledFlows."
     nonisolated static let autoDownloadNotesKeyPrefix = "magpie.aurralAutoDownloadNotes."
-    nonisolated static let showDiscoverInPlaylistsKeyPrefix = "magpie.showDiscoverInPlaylists."
 
     /// Settings › Aurral › "Get songs for new flows automatically": on by default, per account.
     var autoDownloadNewFlows: Bool {
@@ -41,24 +40,7 @@ extension AppModel {
         }
     }
 
-    /// D188: Settings › Aurral › "Show Discover playlists in Playlists": off by default, per account.
-    var showDiscoverInPlaylists: Bool {
-        get {
-            guard let scope = navidromeScope else { return false }
-            return appDefaults.object(forKey: Self.showDiscoverInPlaylistsKeyPrefix + scope) as? Bool ?? false
-        }
-        set {
-            guard let scope = navidromeScope else { return }
-            appDefaults.set(newValue, forKey: Self.showDiscoverInPlaylistsKeyPrefix + scope)
-            libraryEdits.playlistsRevision += 1   // Library › Playlists reads again
-        }
-    }
-
-    /// D188: whether Library › Playlists and the car's Playlists leave `playlist` out: Discover's, unless the switch
-    /// shows them there too. Round 23 R23F (D189): another user's always (the switch shows only the user's own).
-    func leavesOutOfPlaylists(_ playlist: Playlist) -> Bool {
-        isDiscoverPlaylist(playlist) && !(showDiscoverInPlaylists && !isOthersDiscoverPlaylist(playlist))
-    }
+    // Round 29 C (D365): D188's switch and `leavesOutOfPlaylists` moved to `AppModel+AurralPlaylistPlacement.swift`.
 
     /// The note on a flow's page when its songs couldn't start by themselves.
     func autoDownloadNote(flowId: String) -> AutoDownloadNote? {

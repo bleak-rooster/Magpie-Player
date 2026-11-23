@@ -188,12 +188,14 @@ extension AppModel {
         case .randomAlbums: return try await albums(.random)
         case .playlists:
             // Round 28 O3 (owner, 2026-11-15; D340): offline, the playlists on the phone (downloaded, and recorded per Q3).
+            // Round 29 C (D366, D367): the user's own Aurral playlists too while Settings › Aurral › Aurral playlists is
+            // In Playlists, online and offline.
             guard !isOffline else {
-                return Self.homePlaylists(await offlineCatalog.playlists(includingRecorded: true), username: session?.username)
+                return Self.homePlaylists(await offlinePlaylistsShown(home: true), username: session?.username)
                     .prefix(size).map(HomeShelf.Item.playlist)
             }
             let all = try await request { try await $0.playlists() }
-            return Self.homePlaylists(all, username: session?.username, isDiscover: isDiscoverPlaylist)
+            return Self.homePlaylists(all, username: session?.username, isDiscover: leavesOutOfHomePlaylists)
                 .prefix(size).map(HomeShelf.Item.playlist)
         case .genres:
             // The groups with the most albums; ties keep the groups' own order.
@@ -223,7 +225,8 @@ extension AppModel {
         case .discover:   // Y6: Aurral's flow playlists (AppModel+Discover.swift)
             // Round 28 O3 (D340, D343): offline, the flows on the phone (O2's `offlineFlows`), in the same order; nothing
             // from Aurral (For you).
-            if isOffline { return homeFlowsSorted(await offlineFlows()).prefix(size).map(HomeShelf.Item.playlist) }
+            // Round 29 C (D367): without the user's own Aurral playlists while they live in Playlists.
+            if isOffline { return homeFlowsSorted(await offlineDiscoverFlows()).prefix(size).map(HomeShelf.Item.playlist) }
             // Round 27 H (D298): in Settings › Home & Library's order, Last played or A to Z (AppModel+FlowPlays.swift).
             let flows = homeFlowsSorted(try await discoverPlaylists()).prefix(size).map(HomeShelf.Item.playlist)
             return flows + (await forYouOnHome(limit: size - flows.count)).map(HomeShelf.Item.outside)   // round 14 A4
