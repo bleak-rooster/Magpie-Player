@@ -524,14 +524,13 @@ final class Aurral3Routing: HTTPTransport, @unchecked Sendable {
         #expect(!all.contains { $0.key == "pl-s" && $0.caption == nil }, "sam's copy is never shown as jordan's: \(all)")
         let wanted = [Row(name: jordansFile, caption: nil, key: "pl-j"), Row(name: samsFile, caption: "sam", key: "pl-s")]
         let note = "everyone's: \(all); saved \(saved); pl-s Aurral's: \(model.isDiscoverPlaylist(id: "pl-s"))"
-        if samListedFirst {
-            // Outside B: D182's `keptDiscoverPlaylists` judges a bare "Chill" by the first same-named flow's songs
-            // (`DiscoverRules.flowPlaylists` picks jordan's), so sam's copy is told "the owner's own" and leaves Discover;
-            // sam's item is then a row of its own (D271). Reported to the controller (fix round 1 report, F1).
-            withKnownIssue("D182 judges sam's bare copy by jordan's same-named flow") { #expect(all == wanted, "\(note)") }
-        } else {
-            #expect(all == wanted, "\(note)")
-        }
+        // Fix round 2 (F1, D182 amended): sam's bare "Chill" is judged against every same-named flow's songs, sam's
+        // included, so it stays Aurral's (never the signed-in user's own) and D203's songs step gives it to sam.
+        #expect(all == wanted, "\(note)")
+        #expect(model.isDiscoverPlaylist(id: "pl-s"), "sam's copy never leaves Discover as jordan's own")
+        #expect(!model.ownPlaylistIds.contains("pl-s"))
+        let library = try await model.libraryPlaylists()
+        #expect(!model.shownPlaylists(library, .all).map(\.id).contains("pl-s"), "never in jordan's Playlists")
         #expect(model.discoverLeftoverCount == 0)
     }
 

@@ -273,7 +273,8 @@ extension AppModel {
         let unknown = knownAurralSongIds.isEmpty && savedDiscoverLibraryIds.isEmpty
         var evidence = Set<String>()
         var matched = keptDiscoverPlaylists(flows: flows, all: all, candidates: candidates, entries: entries,
-                                            before: before, jobsRead: jobs != nil, evidence: &evidence)
+                                            before: before, jobsRead: jobs != nil, evidence: &evidence,
+                                            others: status.othersPlaylists, allJobs: jobs)   // Round 29 B fix round 2 (D182)
         for id in evidence { noteFlowSongs(entries[id] ?? []) }
         let aurralSongs = evidence.sorted().flatMap { entries[$0] ?? [] }
         if unknown {
@@ -282,7 +283,8 @@ extension AppModel {
             if !(knownAurralSongIds.isEmpty && savedDiscoverLibraryIds.isEmpty) {
                 matched = keptDiscoverPlaylists(flows: flows, all: all, candidates: candidates, entries: entries,
                                                 before: Set(matched.map(\.playlist.id)), jobsRead: jobs != nil,
-                                                evidence: &evidence)
+                                                evidence: &evidence, others: status.othersPlaylists,
+                                                allJobs: jobs)   // Round 29 B fix round 2 (D182)
             }
         }
         // Round 24 (D202–D204): each playlist's Aurral item by identity, then whose it is (D189), before Discover lists them.
