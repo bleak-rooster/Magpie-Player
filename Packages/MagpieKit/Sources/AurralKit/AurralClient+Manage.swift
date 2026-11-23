@@ -39,8 +39,9 @@ public extension AurralClient {
         guard AurralRoute.isPlainId(Substring(playlistId)) else {
             throw AurralError.forbidden("delete playlist \(playlistId.count) chars")
         }
+        let contract = await contract   // round 29 A (D353): Aurral 3's spelling on contract 2
         do {
-            let data = try await ok(method: AurralRoute.chartFlowDeleteMethod, path: "api/playlists/shared-playlists/" + playlistId)
+            let data = try await ok(method: AurralRoute.chartFlowDeleteMethod, path: AurralSpelling.playlists(contract: contract) + "/" + playlistId)
             return .queued(operationId: (try? AurralQueued.decode(data))?.operationId)
         } catch AurralError.notFound { return .alreadyGone }
     }

@@ -139,6 +139,13 @@ public actor AurralSession: CustomDebugStringConvertible {
     public var currentToken: String? { login?.token }
     public var user: AurralUser? { login?.user }
 
+    /// Round 29 A (owner, 2026-11-23, D353): the app contract the last bootstrap read through this session named
+    /// (`AurralClient.bootstrap()` notes it), so every client made from it spells Aurral 3's renamed paths as this
+    /// Aurral does. `.none` until then: 2.13's spelling, and none of those features offered.
+    public private(set) var contract = AurralContract.none
+
+    func noteContract(_ contract: AurralContract) { self.contract = contract }
+
     // MARK: - Round 14 A7 (D111): picture links Aurral returned this session
 
     /// Every absolute picture link an Aurral answer named this session: the only `src` values the image proxy may be

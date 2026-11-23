@@ -8,9 +8,12 @@ import MagpieCore
 extension AurralClient {
     // MARK: - What this Aurral can do (D79, D80)
 
-    /// `GET /api/health/bootstrap`, signed in (so it names the user's permissions and the download sources).
+    /// `GET /api/health/bootstrap`, signed in (so it names the user's permissions and the download sources). Round 29 A
+    /// (D353): the session keeps the contract it names, which spells every renamed path from then on.
     public func bootstrap() async throws -> AurralBootstrap {
-        try AurralBootstrap.decode(try await ok(method: "GET", path: "api/health/bootstrap"))
+        let bootstrap = try AurralBootstrap.decode(try await ok(method: "GET", path: "api/health/bootstrap"))
+        await session.noteContract(bootstrap.capabilities.contract)
+        return bootstrap
     }
 
     /// `GET /api/auth/me`: the signed-in user and their permissions.
@@ -41,24 +44,34 @@ extension AurralClient {
         catch AurralError.notFound { return nil }
     }
 
-    /// `GET /api/discover/editorial`: the Discover playlists ("For you", then a shelf per genre).
+    /// `GET /api/discover/editorial`: the Discover playlists ("For you", then a shelf per genre). Round 29 A (D356): on
+    /// Aurral 3 `GET /api/discover/playlists` (`forYou`, then `categories`), spelled by `AurralSpelling`.
     public func editorialShelf() async throws -> AurralEditorialShelf {
-        try AurralEditorialShelf.decode(try await ok(method: "GET", path: "api/discover/editorial"))
+        let contract = await contract
+        return try AurralEditorialShelf.decode(try await ok(method: "GET", path: AurralSpelling.browseShelf(contract: contract)))
     }
 
-    /// `GET /api/discover/editorial/:id`: a Discover playlist's songs (`id` is Deezer's, digits only).
+    /// `GET /api/discover/editorial/:id`: a Discover playlist's songs (`id` is Deezer's, digits only). Round 29 A
+    /// (D356): on Aurral 3 `GET /api/discover/playlists/deezer/:id` (a country's chart and every Discover playlist).
     public func editorialPlaylist(_ id: String) async throws -> AurralEditorialPlaylist {
-        guard AurralRoute.isDigits(Substring(id), max: 20) else { throw AurralError.forbidden("editorial \(id.count) chars") }
-        return try AurralEditorialPlaylist.decode(try await ok(method: "GET", path: "api/discover/editorial/" + id))
+        let contract = await contract
+        guard AurralRoute.isDigits(Substring(id), max: 20),
+              let path = AurralSpelling.browseDetail(provider: "deezer", id: id, contract: contract) else {
+            throw AurralError.forbidden("editorial \(id.count) chars")
+        }
+        return try AurralEditorialPlaylist.decode(try await ok(method: "GET", path: path))
     }
 
     /// `GET /api/discover/editorial/links?artist&album&albumId`: the artist's and album's MBIDs for a Deezer song.
+    /// Round 29 A (D356): on Aurral 3 `GET /api/discover/playlists/links` (same query, same answer).
     public func editorialLinks(artist: String, album: String?, deezerAlbumId: String?) async throws -> AurralEditorialLinks {
         guard let artist = Self.queryText(artist) else { throw AurralError.forbidden("links without an artist") }
         var query = [URLQueryItem(name: "artist", value: artist)]
         if let album = Self.queryText(album) { query.append(URLQueryItem(name: "album", value: album)) }
         if let id = deezerAlbumId, AurralRoute.isDigits(Substring(id), max: 20) { query.append(URLQueryItem(name: "albumId", value: id)) }
-        return try AurralEditorialLinks.decode(try await ok(method: "GET", path: "api/discover/editorial/links", query: query))
+        let contract = await contract
+        return try AurralEditorialLinks.decode(try await ok(method: "GET", path: AurralSpelling.browseLinks(contract: contract),
+                                                            query: query))
     }
 
     /// `GET /api/artists/:mbid/preview?artistName=`: the artist's top songs with previews (up to 6).
@@ -133,11 +146,15 @@ extension AurralClient {
 
     /// Add flow: `POST /api/discover/editorial/:id/library` (no body; Aurral's accessFlow). Aurral makes a synced
     /// playlist, queues every song through its own download sources, publishes it to Navidrome and re-syncs it daily.
-    /// Adding one that is already there answers `alreadyAdded` (nothing new is queued).
+    /// Adding one that is already there answers `alreadyAdded` (nothing new is queued). Round 29 A (D356): on Aurral 3
+    /// `POST /api/discover/playlists/deezer/:id/library` (accessPlaylists; same answer).
     public func addEditorialPlaylist(_ id: String) async throws -> AurralEditorialAddResult {
-        guard AurralRoute.isDigits(Substring(id), max: 20) else { throw AurralError.forbidden("editorial \(id.count) chars") }
-        return try AurralEditorialAddResult.decode(
-            try await ok(method: AurralRoute.discoverWriteMethod, path: "api/discover/editorial/" + id + "/library"))
+        let contract = await contract
+        guard AurralRoute.isDigits(Substring(id), max: 20),
+              let path = AurralSpelling.browseAdd(provider: "deezer", id: id, contract: contract) else {
+            throw AurralError.forbidden("editorial \(id.count) chars")
+        }
+        return try AurralEditorialAddResult.decode(try await ok(method: AurralRoute.discoverWriteMethod, path: path))
     }
 
     /// Not for me: `POST /api/discover/feedback` with `action: "block_artist"`, so Aurral leaves the artist out of this
@@ -169,12 +186,14 @@ extension AurralClient {
 
     /// Retry a song that couldn't download: `POST /api/playlists/shared-playlists/:playlistId/tracks/:jobId/research`
     /// (no body). Add flow makes a synced playlist, and Aurral 2.13 re-searches a synced playlist's song on this route
-    /// (the flows route is for rule-based flows). Aurral answers 409 while the song is still being fetched.
+    /// (the flows route is for rule-based flows). Aurral answers 409 while the song is still being fetched. Round 29 A
+    /// (D353): on Aurral 3 `…/static-playlists/…` (`AurralSpelling`).
     public func retrySong(playlistId: String, jobId: String) async throws -> AurralQueued {
         guard AurralRoute.isPlainId(Substring(playlistId)), AurralRoute.isPlainId(Substring(jobId)) else {
             throw AurralError.forbidden("research \(playlistId.count)/\(jobId.count) chars")
         }
+        let contract = await contract
         return try AurralQueued.decode(try await ok(method: AurralRoute.discoverWriteMethod,
-            path: "api/playlists/shared-playlists/" + playlistId + "/tracks/" + jobId + "/research"))
+            path: AurralSpelling.playlists(contract: contract) + "/" + playlistId + "/tracks/" + jobId + "/research"))
     }
 }

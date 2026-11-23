@@ -18,6 +18,8 @@ import MagpieCore
 //   the list left the removed songs' files behind for good);
 // - removed with `DELETE …/:id` (the same file rules).
 // Aurral matches, downloads (its own download sources) and publishes it to Navidrome, as for Add flow.
+// Round 29 A (owner, 2026-11-23, D353): Aurral 3 serves the same four as `/api/playlists/static-playlists…` (same
+// bodies and answers); each send spells its path through `AurralSpelling` for the Aurral it talks to.
 
 /// One song sent to Aurral for a chart flow: only the fields Aurral 2.13's playlist track takes and the chart gives.
 public struct ChartFlowTrack: Sendable, Equatable, Hashable, Codable {
@@ -238,8 +240,9 @@ extension AurralClient {
               let body = Self.chartFlowBody(name: name, tracks: tracks) else {
             throw AurralError.forbidden("chart flow \(name.count) chars, \(tracks.count) songs")
         }
+        let contract = await contract   // round 29 A (D353): Aurral 3's spelling on contract 2
         return try AurralChartFlowCreated.decode(
-            try await ok(method: AurralRoute.chartFlowCreateMethod, path: "api/playlists/shared-playlists", body: body))
+            try await ok(method: AurralRoute.chartFlowCreateMethod, path: AurralSpelling.playlists(contract: contract), body: body))
     }
 
     /// Songs that come in (Songs: N higher, Refresh now): `POST /api/playlists/shared-playlists/:id/tracks {tracks}`.
@@ -249,8 +252,9 @@ extension AurralClient {
               let body = Self.chartFlowBody(name: nil, tracks: tracks) else {
             throw AurralError.forbidden("chart flow \(playlistId.count) chars, \(tracks.count) songs")
         }
+        let contract = await contract   // round 29 A (D353)
         return try AurralQueued.decode(try await ok(method: AurralRoute.chartFlowAppendMethod,
-                                                    path: "api/playlists/shared-playlists/" + playlistId + "/tracks", body: body))
+                                                    path: AurralSpelling.playlists(contract: contract) + "/" + playlistId + "/tracks", body: body))
     }
 
     /// Songs that leave (Songs: N lower, Refresh now): `POST /api/playlists/shared-playlists/:id/track-removals
@@ -262,8 +266,9 @@ extension AurralClient {
               let body = try? JSONSerialization.data(withJSONObject: ["jobIds": jobIds], options: [.sortedKeys]) else {
             throw AurralError.forbidden("chart flow removal \(playlistId.count) chars, \(jobIds.count) songs")
         }
+        let contract = await contract   // round 29 A (D353)
         let data = try await ok(method: AurralRoute.chartFlowRemoveSongsMethod,
-                                path: "api/playlists/shared-playlists/" + playlistId + "/track-removals", body: body)
+                                path: AurralSpelling.playlists(contract: contract) + "/" + playlistId + "/track-removals", body: body)
         let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
         return (o?["acceptedJobIds"] as? [String] ?? []).filter(jobIds.contains)
     }

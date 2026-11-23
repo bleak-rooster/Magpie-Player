@@ -1,11 +1,24 @@
 import Foundation
 import MagpieCore
 
+/// Round 29 A (owner, 2026-11-23): the app contract this Aurral speaks, as far as Magpie vouches for it (D352).
+/// `AurralSpelling` reads it to name the paths Aurral 3 renamed, and `AurralRoute` refuses a path spelled for the other
+/// contract. Anything Magpie never checked is `.none`, which keeps 2.13's spelling (none of those features is on then).
+public enum AurralContract: Sendable, Equatable, Hashable {
+    /// Aurral 2.13 or a later 2.x on app contract 1.
+    case v1_213
+    /// Aurral 3.x on app contract 2.
+    case v2_3x
+    /// 2.10–2.12, a contract 2 before Aurral 3, contract 3 or later, or nothing read yet.
+    case none
+}
+
 /// Round 14 A1 (D79): what this Aurral can do, from `GET /api/health/bootstrap`'s API contract
 /// (`api.version`, `api.features`, Aurral 2.13 `config/apiContract.ts`) and its version. Every round-14 route was
 /// checked against 2.13.0's source, so each capability needs 2.13 or later, API contract version 1, and its feature
-/// flag. Anything else (2.10, which has no contract; 2.11 and 2.12, whose shapes Magpie never checked; a contract
-/// version 2) gets `.none`: today's behaviour.
+/// flag. Round 29 A (D352): Aurral 3.x on contract 2 has every one of them (implied there). Anything else (2.10,
+/// which has no contract; 2.11 and 2.12, whose shapes Magpie never checked; contract 2 before 3.0; contract 3 or
+/// later) gets `.none`: today's behaviour.
 public struct AurralCapabilities: Sendable, Equatable {
     /// `GET /api/discover` (per-user recommended artists).
     public var recommendations = false
@@ -34,17 +47,35 @@ public struct AurralCapabilities: Sendable, Equatable {
     /// (`POST /api/playlists/jobs/:jobId/approve`, `/deny`), all checked against 2.13's flows.
     public var manage = false
 
+    /// Round 29 A (D352): which contract the routes are spelled for (`.none` with every capability off).
+    public var contract = AurralContract.none
+
     /// Nothing new: Aurral 2.10 (and anything Magpie can't vouch for).
     public static let none = AurralCapabilities()
 
     /// The minimum version every round-14 route was checked against.
     public static let checkedAgainst = (major: 2, minor: 13)
+    /// Round 29 A (D352): the first Aurral on app contract 2, checked against 3.0.1.
+    public static let contract2Since = (major: 3, minor: 0)
 
     init() {}
 
     public init(appVersion: String?, apiVersion: Int?, features: Set<String>) {
+        // Round 29 A (owner, 2026-11-23, D352): contract 2 implies every capability contract 1 listed (Aurral 3.0.1's
+        // app contract: `features` names only what came after). Each route was re-checked against 3.0.1 (plan §2.3):
+        // the renamed ones are spelled by `AurralSpelling`, the rest are unchanged. Contract 2 before Aurral 3, and
+        // contract 3 or later, are shapes Magpie never checked: `.none`.
+        if apiVersion == 2, let version = AurralVersion.numbers(appVersion),
+           version >= (Self.contract2Since.major, Self.contract2Since.minor) {
+            contract = .v2_3x
+            recommendations = true; editorialPlaylists = true; editorialLinks = true; artistPreview = true
+            search = true; releaseGroupTracks = true; discoverFeedback = true; trending = true
+            flowDownload = true; trackResearch = true; playlistJobsById = true; manage = true
+            return
+        }
         guard apiVersion == 1, let version = AurralVersion.numbers(appVersion),
               version >= (Self.checkedAgainst.major, Self.checkedAgainst.minor) else { return }
+        contract = .v1_213
         let discover = features.contains("discover")
         let flows = features.contains("flows")
         recommendations = discover
@@ -109,8 +140,12 @@ public struct AurralBootstrap: Sendable, Equatable {
     /// The sources that are set up and switched on, in priority order.
     public var configuredDownloaders: [AurralDownloadSource] { (downloadSources ?? []).filter { $0.configured && $0.enabled } }
 
-    /// Whether Aurral can download songs for a flow: nil when it didn't say (Add flow then doesn't warn).
-    public var hasDownloader: Bool? { downloadSources.map { _ in !configuredDownloaders.isEmpty } }
+    /// Whether Aurral can download songs for a flow: nil when it didn't say (Add flow then doesn't warn). Round 29 A
+    /// (D352): always nil on contract 2 (Aurral 3 sends no `downloadSources`; its download sources are plugins).
+    public var hasDownloader: Bool? {
+        guard capabilities.contract != .v2_3x else { return nil }
+        return downloadSources.map { _ in !configuredDownloaders.isEmpty }
+    }
 
     public static func decode(_ data: Data) throws -> AurralBootstrap {
         guard let o = object(data) as? [String: Any] else { throw AurralError.decoding }

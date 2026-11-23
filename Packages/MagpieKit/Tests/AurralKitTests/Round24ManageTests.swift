@@ -81,7 +81,8 @@ import Testing
 
     @Test func routes_noOtherDelete() async throws {
         let deletes = AurralRoute.allCases.filter { $0.method == "DELETE" }
-        #expect(Set(deletes) == [.chartFlowDelete, .recipeFlowDelete], "only a flow's and a shared playlist's delete")
+        #expect(Set(deletes) == [.chartFlowDelete, .recipeFlowDelete, .staticPlaylistDelete],
+                "only a flow's and a shared playlist's delete (round 29 A: and its Aurral 3 spelling)")
         for path in ["api/playlists/jobs/job-1", "api/playlists/jobs/all", "api/playlists/jobs",
                      "api/playlists/shared-playlists/pl-1/tracks/job-1", "api/playlists/shared-playlists",
                      "api/playlists/flows", "api/playlists/flows/flow-1/enabled", "api/library/tracks/1",
@@ -103,8 +104,8 @@ import Testing
             }
         }
         let writes = AurralRoute.allCases.filter { $0.method != "GET" }
-        #expect(writes.count == 18, "round 16's sixteen writes plus approve and deny")
-        #expect(AurralRoute.allCases.count == 37)
+        #expect(writes.count == 24, "round 16's sixteen writes plus approve and deny, and round 29 A's six v3 spellings")
+        #expect(AurralRoute.allCases.count == 46)
     }
 
     // MARK: - Delete (D208)

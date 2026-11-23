@@ -113,6 +113,10 @@ public final class StubAurral: HTTPTransport, @unchecked Sendable {
         var creationDelayReads = 1
         /// Round 24 B: the jobs whose held copy was denied.
         var denied: [String] = []
+        /// Round 29 A (D357): the app contract served (`api.version`): 1 as 2.13, 2 as Aurral 3 (`useAurral3()`).
+        var contract = 1
+        /// Round 29 A: the login answers this status instead (Aurral 3's 403: a suspended or disabled account).
+        var loginStatus: Int?
     }
 
     struct PendingSynced {
@@ -524,6 +528,20 @@ public final class StubAurral: HTTPTransport, @unchecked Sendable {
     public func useAurral213() {
         state.withLock { $0.version = "2.13.0"; $0.features = Self.features213 }
     }
+    /// Round 29 A (owner, 2026-11-23, D357): Aurral 3.0.1 on app contract 2. The bootstrap says `api.version` 2 with
+    /// only the features added since (no `downloadSources`); the user's flow permission is `accessPlaylists`; the
+    /// status names the playlists `staticPlaylists`; the playlists' routes are `/api/playlists/static-playlists…` and
+    /// the Discover playlists' `/api/discover/playlists` (`forYou`, `categories`), `/links`, `/deezer/:id` (each song
+    /// with `owned`) and `/deezer/:id/library`; 2.13's spellings answer 404, as do the other providers.
+    public func useAurral3() {
+        state.withLock { $0.version = "3.0.1"; $0.features = Self.features3; $0.contract = 2 }
+    }
+    /// Aurral 3.0.1's `config/apiContract.ts` features (what came after contract 2).
+    public static let features3 = ["libraryStatusFilter", "albumEditions", "activityCauses", "librarySorts", "queueCancelAll",
+                                   "queuePause", "streamTranscoding", "communityPlaylists", "friends", "playlistMembers",
+                                   "blends", "localPeople", "friendProfiles", "friendBlends", "pairing"]
+    /// Round 29 A: the login answers this status (nil: as usual).
+    public func setLoginStatus(_ status: Int?) { state.withLock { $0.loginStatus = status } }
     /// Round 14: the API contract's feature list (nil: none, as 2.10).
     public func setFeatures(_ features: [String]?) { state.withLock { $0.features = features } }
     /// Round 14: a download source configured (Soulseek) or none at all.
@@ -624,7 +642,7 @@ public final class StubAurral: HTTPTransport, @unchecked Sendable {
             return (data, http)
         }
         let method = request.httpMethod ?? "GET"
-        let path = url.path
+        var path = url.path
         if path == "/api/health" {
             var body: [String: Any] = ["status": "ok", "library": ["artistCount": 3]]
             if let version = snapshot.version { body["appVersion"] = version }
@@ -634,6 +652,7 @@ public final class StubAurral: HTTPTransport, @unchecked Sendable {
             state.withLock { $0.logins += 1 }
             if snapshot.loginDown { throw URLError(.cannotConnectToHost) }
             if snapshot.loginRateLimited { return answer(429, ["error": "Too many requests"]) }
+            if let status = snapshot.loginStatus { return answer(status, ["error": "This account is suspended"]) }
             let body = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
             let username = (body["username"] as? String ?? "").trimmingCharacters(in: .whitespaces).lowercased()
             let password = body["password"] as? String ?? ""
@@ -643,7 +662,7 @@ public final class StubAurral: HTTPTransport, @unchecked Sendable {
             }
             let token = issueToken(username: user.username)
             let expiresAt = (Date().timeIntervalSince1970 + 30 * 86_400) * 1000
-            return answer(200, ["token": token, "expiresAt": expiresAt, "user": Self.userBody(user)])
+            return answer(200, ["token": token, "expiresAt": expiresAt, "user": Self.userBody(user, contract: snapshot.contract)])
         }
         let header = request.value(forHTTPHeaderField: "Authorization") ?? ""
         let bearer = header.hasPrefix("Bearer ") ? String(header.dropFirst(7)) : nil
@@ -660,6 +679,10 @@ public final class StubAurral: HTTPTransport, @unchecked Sendable {
               let user = snapshot.users.first(where: { $0.id == userId }) else {
             return answer(401, ["error": "Unauthorized", "code": bearer == nil ? "AUTH_REQUIRED" : "SESSION_INVALID"])
         }
+        // Round 29 A (D357): Aurral 3's spellings served as 2.13's routes inside the stub; 2.13's are 404 there.
+        let wirePath = url.path
+        guard let served = Self.servedPath(wirePath, contract: snapshot.contract) else { return answer(404, ["error": "Not found"]) }
+        path = served
         if let (status, body) = imageProxyAnswer(method: method, path: path, request: request) { return answer(status, body) }
         func visible(_ flowId: String?) -> Bool {
             if user.role == "admin" { return true }   // Aurral: an admin sees everything
@@ -672,7 +695,7 @@ public final class StubAurral: HTTPTransport, @unchecked Sendable {
             state.withLock { _ = $0.sessions.removeValue(forKey: bearer) }
             return answer(200, ["success": true])
         case ("GET", "/api/auth/me"):
-            return answer(200, ["user": Self.userBody(user), "expiresAt": NSNull()])
+            return answer(200, ["user": Self.userBody(user, contract: snapshot.contract), "expiresAt": NSNull()])
         // Round 14: Aurral 2.13 guards the flow reads with accessFlow (`requireFlowAccess`; an admin passes).
         case ("GET", "/api/playlists/status") where !Self.mayAccessFlows(user, snapshot),
              ("GET", "/api/playlists/jobs") where !Self.mayAccessFlows(user, snapshot):
@@ -715,7 +738,7 @@ public final class StubAurral: HTTPTransport, @unchecked Sendable {
             if let (status, body) = heldSongAnswer(method: method, path: path, user: user) { return answer(status, body) }
             if let (status, body) = try await discoverAnswer(method: method, path: path, url: url, request: request,
                                                              user: user, version: snapshot.version) {
-                return answer(status, body)
+                return answer(status, snapshot.contract == 2 ? Self.contract2Body(body, wirePath: wirePath) : body)
             }
             return answer(404, ["error": "Not found"])
         }
@@ -745,9 +768,61 @@ public final class StubAurral: HTTPTransport, @unchecked Sendable {
     }
 
     /// The user as Aurral's login, `/api/auth/me` and bootstrap name them (2.13: with permissions).
-    private static func userBody(_ user: User) -> [String: Any] {
+    /// Round 29 A (D357): on contract 2 the flow permission is named `accessPlaylists` (the stub keeps it as
+    /// `accessFlow` inside).
+    private static func userBody(_ user: User, contract: Int) -> [String: Any] {
         let defaults: [String: Bool] = ["accessFlow": false, "addArtist": true, "addAlbum": true, "changeMonitoring": false]
-        return ["id": user.id, "username": user.username, "role": user.role, "permissions": user.permissions ?? defaults]
+        var permissions = user.permissions ?? defaults
+        if contract == 2 { permissions["accessPlaylists"] = permissions.removeValue(forKey: "accessFlow") ?? false }
+        return ["id": user.id, "username": user.username, "role": user.role, "permissions": permissions]
+    }
+
+    /// Round 29 A (D357): the path the stub serves for `wirePath` on `contract`: Aurral 3's spellings as 2.13's routes
+    /// (contract 2), 2.13's spellings and the browse providers Magpie never names refused (nil: 404).
+    public static func servedPath(_ wirePath: String, contract: Int) -> String? {
+        let shared = "/api/playlists/shared-playlists", stat = "/api/playlists/static-playlists"
+        let editorial = "/api/discover/editorial", browse = "/api/discover/playlists"
+        func under(_ path: String, _ prefix: String) -> Bool { path == prefix || path.hasPrefix(prefix + "/") }
+        guard contract == 2 else { return wirePath }
+        if under(wirePath, shared) || under(wirePath, editorial) { return nil }
+        if under(wirePath, stat) { return shared + wirePath.dropFirst(stat.count) }
+        guard under(wirePath, browse) else { return wirePath }
+        let rest = wirePath.dropFirst(browse.count).split(separator: "/").map(String.init)
+        switch rest.count {
+        case 0: return editorial
+        case 1 where rest[0] == "links": return editorial + "/links"
+        case 2 where rest[0] == "deezer": return editorial + "/" + rest[1]
+        case 3 where rest[0] == "deezer" && rest[2] == "library": return editorial + "/" + rest[1] + "/library"
+        default: return nil
+        }
+    }
+
+    /// Round 29 A (D357): a Discover answer as Aurral 3.0.1 shapes it (`services/discovery/browsePlaylists.ts`): the
+    /// shelf's playlists carry their `provider` and its shelves are `categories` (`genre-<id>`, then a mood), and a
+    /// Deezer playlist's songs carry `owned` (the library's copy for the first, with a `streamPath` Magpie never uses).
+    static func contract2Body(_ body: Any, wirePath: String) -> Any {
+        guard var o = body as? [String: Any] else { return body }
+        func deezer(_ list: Any?) -> [[String: Any]] {
+            (list as? [[String: Any]] ?? []).map { var p = $0; p["provider"] = "deezer"; return p }
+        }
+        if wirePath == "/api/discover/playlists" {
+            o["forYou"] = deezer(o["forYou"])
+            var categories = (o.removeValue(forKey: "genres") as? [[String: Any]] ?? []).map { g -> [String: Any] in
+                ["id": "genre-\(g["id"] ?? "")", "name": g["name"] ?? "", "group": "genre", "playlists": deezer(g["playlists"])]
+            }
+            categories.append(["id": "mood-chill", "name": "Chill", "group": "mood",
+                               "playlists": deezer([StubAurralDiscover.editorialSummary("1282483246", "Chill Vibes")])])
+            o["categories"] = categories
+        } else if wirePath.hasPrefix("/api/discover/playlists/deezer/"), o["tracks"] != nil {
+            o["provider"] = "deezer"
+            o["tracks"] = (o["tracks"] as? [[String: Any]] ?? []).enumerated().map { index, track -> [String: Any] in
+                var t = track
+                t["owned"] = index == 0 ? ["libraryTrackId": 1, "libraryAlbumId": 1, "streamPath": "/api/library/tracks/1/stream?token=stub"]
+                    : NSNull()
+                return t
+            }
+        }
+        return o
     }
 
     private static func bootstrapBody(_ s: State, user: User?) -> [String: Any] {
@@ -755,13 +830,14 @@ public final class StubAurral: HTTPTransport, @unchecked Sendable {
                                    "timestamp": "2026-11-04T00:00:00.000Z"]
         if let version = s.version { body["appVersion"] = version }
         if let features = s.features {
-            body["api"] = ["version": 1, "features": features]
+            body["api"] = ["version": s.contract, "features": features]
             body["matcher"] = ["available": true, "policyVersion": "aurral-native-6"]
         }
         if let user {
-            body["user"] = userBody(user)
+            body["user"] = userBody(user, contract: s.contract)
             body["authUser"] = user.username
-            if s.features != nil {
+            if s.features != nil, s.contract == 1 {   // round 29 A: Aurral 3 has no downloadSources
+
                 let on = s.downloadSourcesConfigured
                 body["downloadSources"] = [
                     "slskd": ["id": "slskd", "label": "Soulseek", "enabled": on, "configured": on, "priority": 1],
@@ -811,7 +887,8 @@ public final class StubAurral: HTTPTransport, @unchecked Sendable {
             },
             // Round 14 A4: the synced playlists Add flow made (Aurral 2.13 lists them beside the flows).
             // Fix round 1 (M1): upstream 2.13's shape (playlistStatusSnapshot.ts staticPlaylistsWithOwners).
-            "sharedPlaylists": s.synced.map { p in
+            // Round 29 A (D357): Aurral 3 names them `staticPlaylists`.
+            s.contract == 2 ? "staticPlaylists" : "sharedPlaylists": s.synced.map { p in
                 ["id": p.id, "name": p.name, "ownerUserId": p.ownerUserId.map { $0 as Any } ?? NSNull(),
                  "ownerUsername": (s.users.first { $0.id == p.ownerUserId }?.username).map { $0 as Any } ?? NSNull(),
                  "trackCount": s.jobs.filter { $0.flowId == p.id }.count, "sourceName": (s.syncedSourceNames[p.id] ?? (s.syncedProviders[p.id] == "deezer-playlist" ? "Deezer" : nil)).map { $0 as Any } ?? NSNull(), "sourceFlowId": NSNull(),
