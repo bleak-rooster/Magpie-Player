@@ -130,13 +130,17 @@ import Testing
     @Test func mirror_pendingRetriedThenDropped() {
         var ledger = FavouriteMirrorLedger(navidromeAccount: "acct")
         ledger.ask(.song, "song:1", wants: true, now: Self.t0)
-        // A pass is due at once, then at most once a day.
-        #expect(ledger.passDue(now: Self.t0))
-        ledger.notePass(now: Self.t0)
-        #expect(!ledger.passDue(now: Self.t0.addingTimeInterval(86_399)))
-        #expect(ledger.passDue(now: Self.t0.addingTimeInterval(86_400)))
-        // A clock that went back never stops the passes.
-        #expect(ledger.passDue(now: Self.t0.addingTimeInterval(-60)))
+        // Due at once; once tried, at most once a day.
+        #expect(ledger.due(now: Self.t0).map(\.aurralId) == ["song:1"])
+        ledger.noteTried(.song, "song:1", now: Self.t0)
+        #expect(ledger.due(now: Self.t0.addingTimeInterval(86_399)).isEmpty)
+        #expect(ledger.due(now: Self.t0.addingTimeInterval(86_400)).map(\.aurralId) == ["song:1"])
+        // A clock that went back never stops the tries.
+        #expect(ledger.due(now: Self.t0.addingTimeInterval(-60)).map(\.aurralId) == ["song:1"])
+        // Each item on its own day: one tried now isn't held back by another's try.
+        ledger.ask(.album, "album:1", wants: true, now: Self.t0.addingTimeInterval(3_600))
+        #expect(ledger.due(now: Self.t0.addingTimeInterval(7_200)).map(\.aurralId) == ["album:1"])
+        ledger.remove(.album, "album:1")
         // Fourteen days on, it is still kept; after that it is dropped.
         ledger.expire(now: Self.t0.addingTimeInterval(14 * 86_400))
         #expect(ledger.waitingCount == 1)

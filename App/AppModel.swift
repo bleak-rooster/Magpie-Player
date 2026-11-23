@@ -310,6 +310,13 @@ final class AppModel {
     /// (AppModel+LibrarySource.swift, AppModel+LibrarySwitch.swift).
     @ObservationIgnored let librarySource: LibrarySourceState
     // Round 29 E1 end
+    // Round 29 E3
+    /// Round 29 E3 (owner, 2026-11-23, Q4; D389, D390): favourites in Aurral only, mirrored into the Navidrome kept
+    /// beside it (AppModel+FavouriteMirror.swift).
+    @ObservationIgnored let favouriteMirror = FavouriteMirrorState()
+    /// The session's generation: the mirror's work stops at a sign-out or a library switch.
+    var favouriteMirrorGeneration: Int { sessionGeneration }
+    // Round 29 E3 end
     /// Downloads for the signed-in scope (AppModel+Downloads.swift); nil when signed out.
     @ObservationIgnored var downloads: DownloadManager?
     /// What the player plays from the phone (Task 13); set from `downloads.localFiles`, built before `player`.
@@ -869,6 +876,9 @@ final class AppModel {
         librarySource.busyWake?.cancel()
         forgetLibrarySourceChoices()   // fix round 1 (task I3): no stale Aurral-only choice for a later sign-in
         // Round 29 E1 end
+        // Round 29 E3
+        forgetMirrorLedger(scope: signedOutScope)   // D389: the mirror's list and the flow-song note's mark
+        // Round 29 E3 end
         rebuildRunner()
         forgetDiscover(scope: signedOutScope)   // Y6; R24A fix round 1 (I1): with the account's scope
         RecentSearches(defaults: appDefaults).clear()   // shared with the car

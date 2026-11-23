@@ -35,6 +35,7 @@ struct NavidromeBesideAurralOnly: View {
                     }
                     LabeledContent("Signed in as", value: saved.credentials.username)
                 }
+                FavouriteMirrorWaitingSection()   // Round 29 E3 (D389): favourites not in Navidrome yet
                 Section {
                     Button("Sign out", role: .destructive) { confirmsSignOut = true }
                         .accessibilityIdentifier("navidrome-beside-sign-out")

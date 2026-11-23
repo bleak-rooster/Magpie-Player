@@ -104,11 +104,13 @@ public struct FavouriteMirrorEntry: Codable, Sendable, Hashable {
     public var done: Bool
     /// When the owner asked: a favourite still waiting 14 days later is dropped.
     public var since: Date
+    /// When the mirror last tried it: the daily pass tries it again a day later at the soonest.
+    public var tried: Date?
 
     public init(kind: FavouriteMirrorKind, aurralId: String, wants: Bool, item: FavouriteMirrorItem? = nil,
-                navidromeId: String? = nil, sending: Bool = false, done: Bool = false, since: Date) {
+                navidromeId: String? = nil, sending: Bool = false, done: Bool = false, since: Date, tried: Date? = nil) {
         self.kind = kind; self.aurralId = aurralId; self.wants = wants; self.item = item
-        self.navidromeId = navidromeId; self.sending = sending; self.done = done; self.since = since
+        self.navidromeId = navidromeId; self.sending = sending; self.done = done; self.since = since; self.tried = tried
     }
 }
 
@@ -119,14 +121,12 @@ public struct FavouriteMirrorLedger: Codable, Sendable, Equatable {
     public static let version = 1
     public static let maxEntries = 5_000
     public static let keepWaiting: TimeInterval = 14 * 86_400
-    public static let passEvery: TimeInterval = 86_400
+    public static let tryEvery: TimeInterval = 86_400
 
     public var version = FavouriteMirrorLedger.version
     /// The Navidrome account (a hash) the pairs belong to: another account never inherits them.
     public var navidromeAccount: String
     public var entries: [FavouriteMirrorEntry] = []
-    /// The last pass over the waiting entries.
-    public var lastPass: Date?
     /// The last time Navidrome was tried it didn't answer: the next answer from it starts a pass.
     public var unanswered = false
 
@@ -170,13 +170,15 @@ public struct FavouriteMirrorLedger: Codable, Sendable, Equatable {
     /// Entries with something still to do, oldest first.
     public var unfinished: [FavouriteMirrorEntry] { entries.filter { !$0.done }.sorted { $0.since < $1.since } }
 
-    /// A pass over the waiting is due: never run, a day since the last, or the clock went back.
-    public func passDue(now: Date) -> Bool {
-        guard let lastPass else { return true }
-        return lastPass > now || now.timeIntervalSince(lastPass) >= Self.passEvery
+    /// What the daily pass tries: still to do, and never tried, tried a day ago or more, or tried "later" than now
+    /// (the clock went back). Oldest first.
+    public func due(now: Date) -> [FavouriteMirrorEntry] {
+        unfinished.filter { e in e.tried.map { $0 > now || now.timeIntervalSince($0) >= Self.tryEvery } ?? true }
     }
 
-    public mutating func notePass(now: Date) { lastPass = now }
+    public mutating func noteTried(_ kind: FavouriteMirrorKind, _ id: String, now: Date) {
+        update(kind, id) { $0.tried = now }
+    }
 
     /// Drops what has waited more than 14 days. A done pair stays: an unfavourite follows it.
     public mutating func expire(now: Date) {
