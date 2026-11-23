@@ -106,36 +106,68 @@ extension AppModel {
     /// Discover's order, each with its songs on the phone counted and its owner from the saved caption (D205: shown by
     /// `OwnerCaption`, which leaves the user's own out). None without Aurral (a downloaded Discover playlist is then an
     /// ordinary playlist, D75), or signed out.
+    /// Round 29 B (owner, 2026-11-23, item 3; D363, amends D335): one row per Aurral item offline too. The saved rows are
+    /// grouped by their saved Aurral item id: a row whose item another row listed first, and an old copy (D362) named as
+    /// that item, fold into the first one's row (its name, the songs of all of them, once each). An old copy downloaded
+    /// before Aurral 3 (H5) is so one row with the new copy. Still read only.
     func offlineFlows() async -> [Playlist] {
         guard let snapshot = await savedDiscoverSnapshot(), let store = downloads?.store else { return [] }
         let onPhone = Set(await store.entries().filter { $0.kind == .download }.map(\.songId))
-        return snapshot.rows.compactMap { row -> Playlist? in
-            guard isListedOffline(row, in: snapshot), let page = snapshot.pages[row.playlist.id] else { return nil }
-            let count = Self.onPhoneIds(page, onPhone).count
+        return offlineFlowGroups(snapshot).compactMap { group -> Playlist? in
+            guard isListedOffline(group.row, in: snapshot) else { return nil }
+            let count = Self.onPhoneIds(group.pages, onPhone).count
             guard count > 0 else { return nil }
-            var playlist = row.playlist.playlist
+            var playlist = group.row.playlist.playlist
             playlist.songCount = count
-            playlist.owner = row.caption
+            playlist.owner = group.row.caption
             return playlist
         }
     }
 
     /// A flow's page from the phone: its songs on the phone in the flow's order (the library copy where it's the one
     /// downloaded), with how many the flow has. Nil when it isn't listed by `offlineFlows`.
+    /// Round 29 B (D363): with the songs of the rows folded into it, once each.
     func offlineFlowPage(id: String) async -> OfflinePlaylistPage? {
         guard let snapshot = await savedDiscoverSnapshot(),
-              let row = snapshot.rows.first(where: { $0.playlist.id == id }), isListedOffline(row, in: snapshot),
-              let page = snapshot.pages[id] else { return nil }
+              let group = offlineFlowGroups(snapshot).first(where: { $0.row.playlist.id == id }),
+              isListedOffline(group.row, in: snapshot) else { return nil }
+        let row = group.row
         let catalog = await offlineCatalog
         let onPhone = Set(catalog.songs().map(\.id))
-        let songs = Self.onPhoneIds(page, onPhone).compactMap { catalog.song(id: $0) }
+        let songs = Self.onPhoneIds(group.pages, onPhone).compactMap { catalog.song(id: $0) }
         guard !songs.isEmpty else { return nil }
         var playlist = row.playlist.playlist
         playlist.songCount = songs.count
         playlist.duration = songs.reduce(0) { $0 + $1.duration }
         playlist.owner = row.caption
+        let total = Set(group.pages.flatMap(\.songIds)).count
         return OfflinePlaylistPage(playlist: playlist, kind: row.item.kind == .playlist ? .sharedPlaylist : .flow,
-                                   songs: songs, onPhone: songs.count, total: max(page.songIds.count, songs.count))
+                                   songs: songs, onPhone: songs.count, total: max(total, songs.count))
+    }
+
+    /// Round 29 B (D363): the saved rows with a page, one per Aurral item (in Discover's order), each with the pages of
+    /// the rows folded into it: a later row of the same saved item id, and a saved old copy named as that item. An old
+    /// copy whose item has no row of its own isn't listed (it is never a row, D362).
+    private func offlineFlowGroups(_ snapshot: DiscoverSnapshot) -> [(row: DiscoverSnapshot.Row, pages: [DiscoverSnapshot.Page])] {
+        let leftovers = discoverLeftovers
+        var groups: [(row: DiscoverSnapshot.Row, pages: [DiscoverSnapshot.Page])] = []
+        var byItem: [String: Int] = [:]
+        for row in snapshot.rows where leftovers[row.playlist.id] == nil {
+            guard let page = snapshot.pages[row.playlist.id] else { continue }
+            let item = row.item.id
+            if !item.isEmpty, let at = byItem[item] {
+                groups[at].pages.append(page)
+                continue
+            }
+            if !item.isEmpty { byItem[item] = groups.count }
+            groups.append((row, [page]))
+        }
+        for row in snapshot.rows {
+            guard let item = leftovers[row.playlist.id], !item.isEmpty, let at = byItem[item],
+                  let page = snapshot.pages[row.playlist.id] else { continue }
+            groups[at].pages.append(page)
+        }
+        return groups
     }
 
     /// Each saved entry's id on the phone: its library copy's, else its own.
@@ -144,6 +176,12 @@ extension AppModel {
             if let copy = entry.copy?.id, onPhone.contains(copy) { return copy }
             return onPhone.contains(entry.song.id) ? entry.song.id : nil
         }
+    }
+
+    /// Round 29 B (D363): the pages' songs on the phone in order, the first page's first, each once.
+    private static func onPhoneIds(_ pages: [DiscoverSnapshot.Page], _ onPhone: Set<String>) -> [String] {
+        var seen = Set<String>()
+        return pages.flatMap { onPhoneIds($0, onPhone) }.filter { seen.insert($0).inserted }
     }
 
     /// Hook from `openDiscoverPage` (Q4): a flow downloaded as a whole follows its refreshed page (library copies where

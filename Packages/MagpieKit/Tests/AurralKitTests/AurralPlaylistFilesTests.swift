@@ -83,6 +83,33 @@ import Testing
         #expect(AurralPlaylistFiles.currentFileName(path: "/music/_playlists/.m3u") == nil)
     }
 
+    /// Seeded: whatever the names, owners and dates, every item gets a file name, no two alike (case folded), each one
+    /// either the sanitised name or its owner's prefixed form, with or without a copy number; and each item's own
+    /// candidates (a non-admin's) hold its exact name.
+    @Test func files_seededNamesAreUniqueAndCandidatesHoldThem() {
+        var seed: UInt64 = 0x5EED_2029
+        func next(_ n: Int) -> Int {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            return Int((seed >> 33) % UInt64(n))
+        }
+        let words = ["Chill", "chill", "Mix", "Rock/Pop", "Rock:Pop", " Focus ", "Caf\u{E9}", "A|B"]
+        let users = [(1, "jordan"), (2, "sam"), (3, "alex")]
+        for _ in 0..<200 {
+            let items = (0..<next(12) + 1).map { index -> AurralFlow in
+                let user = users[next(users.count)]
+                return item("i\(index)", words[next(words.count)], owner: user.0, user.1,
+                            created: next(4) == 0 ? nil : TimeInterval(next(5)))
+            }
+            let names = AurralPlaylistFiles.names(items: items)
+            #expect(names.count == items.count)
+            #expect(Set(names.values.map { $0.lowercased() }).count == names.count, "\(names)")
+            for flow in items {
+                let name = names[flow.id] ?? ""
+                #expect(AurralPlaylistFiles.candidates(for: flow).contains(name), "\(flow.name) → \(name)")
+            }
+        }
+    }
+
     @Test func contract2_isAurral3WithApiVersion2() {
         #expect(AurralPlaylistFiles.isContract2(appVersion: "3.0.1", apiVersion: 2))
         #expect(AurralPlaylistFiles.isContract2(appVersion: "v3.1.0", apiVersion: 2))

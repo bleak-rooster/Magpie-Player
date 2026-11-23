@@ -169,6 +169,7 @@ extension AppModel {
             appDefaults.removeObject(forKey: Self.othersPlaylistsKeyPrefix + scope)   // R23F (D189)
             appDefaults.removeObject(forKey: Self.discoverClaimsKey(scope))   // R24A (D204)
             appDefaults.removeObject(forKey: Self.discoverHiddenPlaylistsKey(scope))   // R26L (D273)
+            appDefaults.removeObject(forKey: Self.discoverLeftoversKey(scope))   // Round 29 B (D362)
             forgetAutoDownloadRecords(scope: scope)   // R22A (D186)
         }
         syncLibraryScope()
@@ -240,12 +241,20 @@ extension AppModel {
             AurralFlow(id: "", name: $0.name, ownerUserId: $0.ownerUserId, ownerUsername: $0.ownerUsername)
         }
         let candidates = DiscoverRules.flowPlaylists(flows: flows + others, playlists: all)
+        // Round 29 B (D360, D361): on Aurral 3, each named playlist's file path (Navidrome's native list, read only), and
+        // what it proves: step 0's claims and the old copies. An old copy saved before is never read for songs again (D362).
+        let files = await readDiscoverFiles(items: flows + status.othersPlaylists, named: candidates.map(\.playlist),
+                                            scope: scope)
+        guard navidromeScope == scope, discover.connection?.account == account else { return }
+        let savedLeftovers = discoverLeftoverIds
+        // Round 29 B end
         var entries: [String: [Song]] = [:]
         // Round 13 Z2: the known Discover playlists no flow is named as now are read too (`discoverPlaylistsToRead`).
         // Round 27 D1 (D284): four at a time, not one after another.
         await withTaskGroup(of: (String, [Song]?).self) { group in
             var started = 0
-            for id in Self.discoverPlaylistsToRead(candidates: candidates, before: before, all: all) {
+            for id in Self.discoverPlaylistsToRead(candidates: candidates, before: before, all: all)
+            where !savedLeftovers.contains(id) {   // Round 29 B (D362)
                 if started >= 4, let done = await group.next(), let songs = done.1 { entries[done.0] = songs }
                 started += 1
                 group.addTask { [weak self] in
@@ -277,14 +286,20 @@ extension AppModel {
         }
         // Round 24 (D202–D204): each playlist's Aurral item by identity, then whose it is (D189), before Discover lists them.
         // Round 25 J (D251): with the songs of each item left unproven, read for it.
-        let named = Set(candidates.map(\.playlist.id))
+        // Round 29 B (D361, D362): the old copies are named as nothing (never claimed, never a row), and an item its file
+        // copy proves needs no songs read for it.
+        let leftovers = noteDiscoverLeftovers(files, kept: matched, scope: scope)
+        let fileClaimed = Set(files?.claims.values.map { $0 } ?? [])
+        let named = Set(candidates.map(\.playlist.id)).subtracting(leftovers)
+        let toProve = matched.map(\.playlist).filter { named.contains($0.id) && !fileClaimed.contains($0.id) }
         let proof = await readDiscoverItemProof(client: client, mine: flows, others: status.othersPlaylists,
-                                                playlists: matched.map(\.playlist).filter { named.contains($0.id) },
-                                                jobs: jobs ?? [], entries: entries, scope: scope)
+                                                playlists: toProve, jobs: jobs ?? [], entries: entries, scope: scope)
         guard navidromeScope == scope, discover.connection?.account == account else { return }
         let identified = identifyDiscoverPlaylists(matched, mine: flows, others: status.othersPlaylists,
                                                    named: named, jobs: jobs ?? [], entries: entries,
-                                                   proof: proof, scope: scope)
+                                                   proof: proof, scope: scope,
+                                                   fileClaims: files?.claims ?? [:], leftovers: leftovers)
+        // Round 29 B end
         matched = identified.playlists
         noteOthersPlaylists(identified.notMine, scope: scope)
         discover.playlists = matched

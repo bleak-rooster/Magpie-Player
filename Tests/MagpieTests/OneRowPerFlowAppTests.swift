@@ -101,17 +101,18 @@ final class Aurral3Routing: HTTPTransport, @unchecked Sendable {
     /// each flow twice with the same songs, at `/music/_playlists/<name>.m3u` and at 2.13's old
     /// `/music/aurral-weekly-flow/_playlists/<name>.m3u`, and each playlist once at `/music/_playlists/<name>.m3u`; plus
     /// the owner's own "Mixtape" (made in Navidrome: no file).
-    func q6Fixture() {
+    /// `chillOld`: the old copy's songs (H5: last week's, "c0" is "Chill Zero", a song of the flow's last run).
+    func q6Fixture(chillOld: [String] = ["c1", "c2"]) {
         func song(_ id: String, _ title: String, library: Int = 2) -> DiscoverNavidrome.Entry {
             DiscoverNavidrome.Entry(id: id, title: title, artist: "Low", duration: 200, mbid: nil, library: library)
         }
-        let songs = [song("c1", "Chill One"), song("c2", "Chill Two"), song("f1", "Focus One"), song("f2", "Focus Two"),
+        let songs = [song("c0", "Chill Zero"), song("c1", "Chill One"), song("c2", "Chill Two"), song("f1", "Focus One"), song("f2", "Focus Two"),
                      song("g1", "Gym One"), song("g2", "Gym Two"), song("r1", "Road One"), song("r2", "Road Two"),
                      song("i1", "Indie One"), song("i2", "Indie Two"), song("m1", "Mine One", library: 1),
                      song("m2", "Mine Two", library: 1)]
         nav.songs = Dictionary(uniqueKeysWithValues: songs.map { ($0.id, $0) })
         nav.lists = [
-            "pl-chill": ("Chill", ["c1", "c2"]), "pl-chill-old": ("Chill", ["c1", "c2"]),
+            "pl-chill": ("Chill", ["c1", "c2"]), "pl-chill-old": ("Chill", chillOld),
             "pl-focus": ("Focus", ["f1", "f2"]), "pl-focus-old": ("Focus", ["f1", "f2"]),
             "pl-gym": ("Gym", ["g1", "g2"]), "pl-gym-old": ("Gym", ["g1", "g2"]),
             "pl-road": ("Road Trip", ["r1", "r2"]), "pl-indie": ("Indie Picks", ["i1", "i2"]),
@@ -140,7 +141,8 @@ final class Aurral3Routing: HTTPTransport, @unchecked Sendable {
             .init(flowId: "flow-focus", artistName: "Low", trackName: "Focus Two", durationMs: 200_000),
             .init(flowId: "flow-gym", artistName: "Low", trackName: "Gym One", durationMs: 200_000),
             .init(flowId: "flow-gym", artistName: "Low", trackName: "Gym Two", durationMs: 200_000),
-        ])
+        ] + (chillOld.contains("c0")
+            ? [StubAurral.Job(flowId: "flow-chill", artistName: "Low", trackName: "Chill Zero", durationMs: 200_000)] : []))
         aurral.addSharedPlaylist(id: "sp-road", name: "Road Trip", provider: nil, owner: 3,
                                  songs: [("Road One", "Low", 200_000), ("Road Two", "Low", 200_000)])
         aurral.addSharedPlaylist(id: "sp-indie", name: "Indie Picks", provider: "spotify-playlist", owner: 2,
@@ -295,5 +297,189 @@ final class Aurral3Routing: HTTPTransport, @unchecked Sendable {
                 #expect(model.isDiscoverPlaylist(id: "pl-chill-old"), "an old copy is still Aurral's")
             }
         }
+    }
+
+    // MARK: - D362: old copies
+
+    /// An old copy is never in Playlists, whatever the choice (In Discover and Playlists lists flows there: never an old
+    /// copy), and never the user's own Aurral playlist.
+    @Test func leftover_neverInPlaylists() async throws {
+        q6Fixture()
+        let model = try await signedIn()
+        defer { model.signOut() }
+        model.aurralPlaylistPlacement = .inBoth
+        let l = try await lists(model)
+        #expect(l.all.isSuperset(of: ["pl-chill", "pl-focus"]), "In both lists the user's flows in All: \(l)")
+        #expect(l.all.intersection(Self.oldCopies).isEmpty && l.car.intersection(Self.oldCopies).isEmpty, "\(l)")
+        #expect(model.ownAurralPlaylistIds.intersection(Self.oldCopies).isEmpty)
+        #expect(model.placementPass().leavesOutOfPlaylists(Playlist(id: "pl-chill-old", name: "Chill", songCount: 2, duration: 0)))
+    }
+
+    /// The old copies are saved per account (a relaunch hides and counts them before any read), never read for songs
+    /// again, and forgotten at sign-out.
+    @Test func leftover_countSavedAndForgotten() async throws {
+        q6Fixture()
+        let model = try await signedIn()
+        let scope = try #require(model.navidromeScope)
+        #expect(model.discoverLeftovers == ["pl-chill-old": "flow-chill", "pl-focus-old": "flow-focus", "pl-gym-old": "flow-gym"])
+        func songReads(_ id: String) -> Int {
+            navidrome.requests.filter { $0.url?.path.hasSuffix("/rest/getPlaylist") == true
+                && URLComponents(url: $0.url!, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "id" }?.value == id }.count
+        }
+        let readsBefore = songReads("pl-chill-old")
+        await model.refreshDiscover(force: true)
+        #expect(songReads("pl-chill-old") == readsBefore, "an old copy is never read for songs again")
+        #expect(model.discoverLeftoverCount == 3)
+        aurral.setStatusFailure(500)   // a cold start with Aurral not answering: as saved
+        let relaunched = makeModel()
+        relaunched.resumeSavedSession()
+        #expect(relaunched.aurralSetUp && relaunched.navidromeScope == scope)
+        await relaunched.refreshDiscover(force: true)
+        #expect(relaunched.discoverLeftoverCount == 3 && relaunched.hiddenDiscoverPlaylistIds.isSuperset(of: Self.oldCopies))
+        relaunched.showEveryonesFlows = true
+        let phone = Set(try await relaunched.discoverPlaylists().map(\.id))
+        #expect(phone.intersection(Self.oldCopies).isEmpty, "\(phone)")
+        aurral.setStatusFailure(nil)
+        model.signOut()
+        #expect(defaults.object(forKey: AppModel.discoverLeftoversKey(scope)) == nil)
+    }
+
+    /// Nothing is ever sent about an old copy: every request to Navidrome stays a read (no playlist edit or delete).
+    @Test func leftover_nothingSent() async throws {
+        q6Fixture()
+        let model = try await signedIn()
+        defer { model.signOut() }
+        let writes = navidrome.requests.filter { request in
+            let path = request.url?.path ?? ""
+            return ["updatePlaylist", "deletePlaylist", "createPlaylist"].contains { path.hasSuffix("/rest/" + $0) }
+                || (request.httpMethod ?? "GET") != "GET" && !path.hasSuffix("/auth/login")
+        }
+        #expect(writes.isEmpty, "\(writes.compactMap(\.url))")
+        #expect(nativeAsks >= 1)
+    }
+
+    // MARK: - D363: offline
+
+    /// H5: last week's old copy of Chill (downloaded on Aurral 2.13) beside Aurral 3's new one: one offline row, the new
+    /// copy's, with the songs of both once each; it opens with all of them.
+    @Test func h5_offlineOneRowPerFlow() async throws {
+        q6Fixture(chillOld: ["c0", "c1"])
+        transport.contract2 = false   // before the upgrade: 2.13, and no Aurral 3 file yet
+        nav.lists["pl-chill"] = nil
+        let model = try await signedIn()
+        defer { model.signOut() }
+        model.updatePreferences { $0.downloads.preDownload = 0 }
+        _ = try await model.discoverPlaylists()
+        _ = try await model.openDiscoverPage(playlistId: "pl-chill-old", fresh: false, waitForRead: false) { _ in }
+        model.download([Self.song("c0", "Chill Zero")], reason: .song)
+        await model.downloads!.settled()
+        // The upgrade: Aurral 3 writes `_playlists/Chill.m3u` and Navidrome imports it.
+        transport.contract2 = true
+        nav.lists["pl-chill"] = ("Chill", ["c1", "c2"])
+        await model.refreshAurralCapabilities(force: true)
+        await model.refreshDiscover(force: true)
+        #expect(model.isDiscoverLeftover("pl-chill-old"))
+        _ = try await model.discoverPlaylists()
+        _ = try await model.openDiscoverPage(playlistId: "pl-chill", fresh: false, waitForRead: false) { _ in }
+        model.download([Self.song("c1", "Chill One"), Self.song("c2", "Chill Two")], reason: .song)
+        await model.downloads!.settled()
+        model.updatePreferences { $0.downloads.offlineMode = .on }
+        #expect(model.isOffline)
+        let flows = await model.offlineFlows()
+        let chills = flows.filter { $0.name == "Chill" }
+        #expect(chills.map(\.id) == ["pl-chill"], "one row: \(flows.map(\.id))")
+        #expect(chills.first?.songCount == 3)
+        #expect(!(await model.offlineDiscoverFlows()).map(\.id).contains("pl-chill-old"))
+        let page = try #require(await model.offlineFlowPage(id: "pl-chill"))
+        #expect(page.songs.map(\.id) == ["c1", "c2", "c0"])
+        #expect(await model.offlineFlowPage(id: "pl-chill-old") == nil, "the old copy is never a row of its own")
+    }
+
+    // MARK: - D361: only on Aurral 3; 2.13 unchanged
+
+    /// 2.13 (contract 1): no native read, no step 0, no old copies: Discover as it was (the tie stands, D202–D205).
+    @Test func v213_identityUnchanged() async throws {
+        q6Fixture()
+        transport.contract2 = false
+        let model = try await signedIn()
+        defer { model.signOut() }
+        #expect(nativeAsks == 0, "nothing is asked of Navidrome's native playlist list on 2.13")
+        #expect(model.discoverLeftoverCount == 0 && model.discoverOnAurral3 == false)
+        model.showEveryonesFlows = true
+        let shown = try await rows(model)
+        #expect(shown.filter { $0.name == "Chill" }.count == 2, "2.13's rules as before: \(shown)")
+    }
+
+    /// No file evidence (Navidrome refuses its native list): D203 decides as before, and nothing is hidden as old.
+    @Test func step0_nativeFailureMeansNoEvidence() async throws {
+        q6Fixture()
+        natives = nil
+        let model = try await signedIn()
+        defer { model.signOut() }
+        #expect(nativeAsks >= 1)
+        #expect(model.discoverLeftoverCount == 0)
+        model.showEveryonesFlows = true
+        #expect(try await rows(model).filter { $0.name == "Chill" }.count == 2)
+    }
+
+    /// Step 0's claims are saved like proven ones (D204): before the next read's native answer (here: never again), the
+    /// file copy stays the flow's and the old copy stays hidden.
+    @Test func step0_claimSavedAsProven() async throws {
+        q6Fixture()
+        let model = try await signedIn()
+        defer { model.signOut() }
+        let scope = try #require(model.navidromeScope)
+        let claims = try #require(model.savedDiscoverClaims(scope: scope))
+        #expect(claims["flow-chill"] == "pl-chill" && claims["flow-focus"] == "pl-focus" && claims["flow-gym"] == "pl-gym")
+        natives = nil
+        await model.refreshDiscover(force: true)
+        #expect(try await rows(model).map(\.key) == ["pl-chill", "pl-focus", "pl-road"])
+    }
+
+    // MARK: - D364: others' playlists, the non-admin hint
+
+    /// A user who isn't Navidrome's admin sees none of Aurral 3's private copies: their own items keep D271's rows ("Not
+    /// ready yet"); the hint stays hidden while playing the library from Aurral only can't be chosen (no dead pointer).
+    @Test func nonAdmin_itemRowsWithoutHint() async throws {
+        q6Fixture()
+        nav.lists = ["pl-own": ("Mixtape", ["m1", "m2"])]
+        natives = [NativeRow(id: "pl-own", name: "Mixtape", path: "", sync: false)]
+        aurral.setRole("user", for: "jordan")
+        aurral.setPermissions(AurralPermissions(accessFlow: true, addArtist: true, addAlbum: true), for: "jordan")
+        let model = try await signedIn()
+        defer { model.signOut() }
+        let shown = try await rows(model)
+        #expect(Set(shown.map(\.key)) == ["item:flow-chill", "item:flow-focus", "item:sp-road"], "\(shown)")
+        for row in model.discover.itemRows {
+            #expect(model.discoverItemState(row.item, mine: row.mine).text == DiscoverPagesCopy.notReady)
+            #expect(model.discoverItemHint(row.item, mine: row.mine) == nil)
+        }
+        #expect(DiscoverLeftoversCopy.aurralOnlyHint
+                == "Plays when your library plays from Aurral only. You can switch in Settings \u{203A} Aurral.")
+    }
+
+    // MARK: - Setups
+
+    /// Without Aurral the copies are ordinary playlists and nothing of this runs (no native read, nothing hidden); with
+    /// Aurral 3, the Q6 fix. (Lidarr takes no part in either.)
+    @Test func fourSetups_identity() async throws {
+        q6Fixture()
+        nav.install(on: navidrome)
+        installNatives()
+        let alone = makeModel()
+        try await alone.signIn(urls: [Self.server], username: "admin", password: "pw")
+        await alone.refreshMusicFolders()
+        let library = try await alone.libraryPlaylists()
+        #expect(Set(alone.shownPlaylists(library, .all).map(\.id)) == Self.aurralCopies.union(["pl-own"]))
+        #expect(nativeAsks == 0 && alone.discoverLeftoverCount == 0 && alone.discoverOnAurral3 == nil)
+        _ = try await alone.connectAurral(base: aurral.base, username: "jordan", password: Self.jordanPassword)
+        await alone.refreshDiscover(force: true)
+        defer { alone.signOut() }
+        #expect(try await rows(alone).map(\.key) == ["pl-chill", "pl-focus", "pl-road"])
+        #expect(alone.discoverLeftoverCount == 3)
+    }
+
+    static func song(_ id: String, _ title: String) -> Song {
+        Song(id: id, title: title, artist: "Low", album: "A", duration: 200)
     }
 }

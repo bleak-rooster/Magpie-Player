@@ -90,9 +90,14 @@ extension AppModel {
     /// no set per row. The own ids are read only when the choice moves anything.
     func placementPass() -> AurralPlacementPass {
         let placement = aurralPlaylistPlacement
-        return AurralPlacementPass(placement: placement, discoverIds: discoverPlaylistIds, othersIds: othersDiscoverPlaylistIds,
-                                   ownIds: placement == .inDiscover ? [] : ownAurralPlaylistIds,
-                                   hiddenIds: hiddenDiscoverPlaylistIds, showsEveryone: showEveryonesFlows)
+        // Round 29 B (D362): an old copy is another user's for placing (never in Playlists, whatever the choice) and
+        // never the user's own Aurral playlist; it is hidden from Discover too (`hiddenDiscoverPlaylistIds`).
+        let leftovers = discoverLeftoverIds
+        let others = othersDiscoverPlaylistIds.union(leftovers)
+        let own: Set<String> = placement == .inDiscover ? [] : ownAurralPlaylistIds.subtracting(leftovers)
+        // Round 29 B end
+        return AurralPlacementPass(placement: placement, discoverIds: discoverPlaylistIds, othersIds: others,
+                                   ownIds: own, hiddenIds: hiddenDiscoverPlaylistIds, showsEveryone: showEveryonesFlows)
     }
 
     /// D188, D366: whether Library › Playlists (All) and the car's Playlists leave `playlist` out (one playlist; a list
@@ -130,9 +135,8 @@ extension AppModel {
 
     // MARK: - Round 29 B → C (D362)
 
-    /// The old copies of flows Discover hides, for the picker's footer. Round 29 B produces `discoverLeftoverCount`;
-    /// until it is merged this reads none (the line stays hidden).
-    var placementOldCopiesCount: Int { 0 }
+    /// The old copies of flows Discover hides, for the picker's footer. Round 29 B produces `discoverLeftoverCount`.
+    var placementOldCopiesCount: Int { discoverLeftoverCount }   // Round 29 B (D362)
 }
 
 /// Round 29 C fix round 1 (design M5, review M2; D366): one list pass's view of where Aurral's playlists go, read once by

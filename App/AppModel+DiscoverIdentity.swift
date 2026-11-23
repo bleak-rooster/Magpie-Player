@@ -32,10 +32,13 @@ extension AppModel {
     /// With no items listed at all (Z1's fail-closed status) nothing is reassigned or saved.
     /// Round 25 J (D251): `proof`: the songs read for each item left unproven, and the items asked for that gave none
     /// (`readDiscoverItemProof`; fix round 1, I1).
+    /// Round 29 B (D361, D362): `fileClaims`: step 0's claims (Aurral 3's file paths), first and proven; `leftovers`: the
+    /// old copies, which are nobody's (another user's for every list: never in Playlists, never mine) and never rows.
     func identifyDiscoverPlaylists(_ matched: [DiscoverPlaylist], mine: [AurralFlow], others: [AurralFlow],
                                    named: Set<String>, jobs: [AurralJob], entries: [String: [Song]],
                                    proof: DiscoverItemProof = DiscoverItemProof(),
-                                   scope: String) -> (playlists: [DiscoverPlaylist], notMine: Set<String>) {
+                                   scope: String, fileClaims: [String: String] = [:],
+                                   leftovers: Set<String> = []) -> (playlists: [DiscoverPlaylist], notMine: Set<String>) {
         let before = othersDiscoverPlaylistIds
         func keptAsItWas(_ m: DiscoverPlaylist) -> Bool {   // R23F's rule for a playlist kept without a known flow
             m.flow.id.isEmpty && (m.flow.ownerUserId != nil || m.flow.ownerUsername != nil || before.contains(m.playlist.id))
@@ -43,7 +46,7 @@ extension AppModel {
         let items = mine + others
         guard !items.isEmpty else {
             noteDiscoverItemRows(nil)   // R26L (D271): no items listed, no rows of their own
-            return (matched, Set(matched.filter(keptAsItWas).map(\.playlist.id)))
+            return (matched, Set(matched.filter(keptAsItWas).map(\.playlist.id)).union(leftovers))
         }
         let saved = discoverClaimsToResolve(scope: scope, items: items, playlists: matched.map(\.playlist))
         // Fix round 1 (I2): a run under way isn't evidence against a saved claim (D75); only proof is saved, never a
@@ -52,7 +55,7 @@ extension AppModel {
                                                   playlists: matched.map(\.playlist).filter { named.contains($0.id) },
                                                   jobs: jobs, saved: saved, entries: entries,
                                                   running: Set(mine.map(\.id).filter(isFlowRunActive)),
-                                                  itemJobs: proof.jobs, unread: proof.unread)
+                                                  itemJobs: proof.jobs, unread: proof.unread, fileClaims: fileClaims)
         let claims = assignment.claims
         appDefaults.set(assignment.proven, forKey: Self.discoverClaimsKey(scope))
         let claimedBy = Dictionary(claims.map { ($0.value, $0.key) }, uniquingKeysWith: { a, _ in a })
@@ -63,6 +66,10 @@ extension AppModel {
         defer { discover.playlistOwners = owners }   // M6: the captions' lookup
         let playlists = matched.map { m -> DiscoverPlaylist in
             let id = m.playlist.id
+            if leftovers.contains(id) {   // Round 29 B (D362): an old copy is nobody's
+                notMine.insert(id)
+                return DiscoverPlaylist(flow: AurralFlow(id: "", name: m.playlist.name), playlist: m.playlist)
+            }
             guard named.contains(id) else {
                 if keptAsItWas(m) { notMine.insert(id) }
                 return m
