@@ -630,8 +630,10 @@ final class AppModel {
         reloadScrobbleQueue()   // a launch before first unlock couldn't read it (T17 fix round 1)
         reloadPreferences()     // nor the preferences, so the car showed the default layout (T23)
         reloadReachabilityChoice()   // Round 28 O1 fix round 1 (security L5): nor Go offline automatically's choice
-        // Round 29 E1 (D379): or a switch's journal, which waited with "Finishing the switch…"
-        guard isWaitingForUnlock || (librarySource.finishingSwitch && librarySource.resuming == nil) else { return }
+        // Round 29 E1 (D379): or a switch's journal, which waited with "Finishing the switch…". Crash hunt R29X2 (hunt
+        // 2): only one waiting for unlock or whose run failed; a run under way (Try Again, or in the app) never twice.
+        guard isWaitingForUnlock || ((librarySource.waitingForUnlock || librarySource.switchFailed)
+                                     && librarySource.resuming == nil) else { return }
         resumeSavedSession()
     }
 
