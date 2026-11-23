@@ -423,6 +423,13 @@ extension AppModel {
             try? librarySource.journal.clear()   // nothing changed: the old account is still signed in
             throw error
         }
+        // Crash hunt R29X2 (hunt 3): signed out (or the library changed) while the new sign-in ran: no switch, and the
+        // new account isn't left signed in behind the sign-out.
+        guard navidromeScope == fromScope else {
+            disconnectAurral()
+            try? librarySource.journal.clear()
+            return .notAllowed
+        }
         return await runLibrarySwitch(journal, kind: .changing)
     }
 
