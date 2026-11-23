@@ -151,6 +151,10 @@ extension AppModel {
     func resumeLibrarySwitchIfNeeded() -> Bool {
         switch librarySource.journal.load() {
         case .none:
+            // Crash hunt R29X2 (hunt 6): a journal that waited for unlock and then read as damaged (removed, nothing
+            // deleted) leaves no switch finishing: the car isn't locked for good, and later switches can be made.
+            librarySource.finishingSwitch = false
+            librarySource.waitingForUnlock = false
             return false
         case .notReady:
             librarySource.finishingSwitch = true

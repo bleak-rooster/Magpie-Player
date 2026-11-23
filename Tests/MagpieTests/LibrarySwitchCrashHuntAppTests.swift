@@ -1,4 +1,5 @@
 import AurralKit
+import CarPlayUI
 import Foundation
 import MagpieCore
 import MagpieTestSupport
@@ -36,7 +37,10 @@ final class LockableJournal: LibrarySwitchJournalStoring, @unchecked Sendable {
         set { lock.withLock { _notReady = newValue } }
     }
     func save(_ journal: LibrarySwitchJournal) throws { try file.save(journal) }
-    func load() -> LibrarySwitchJournalLoad { notReady ? .notReady : file.load() }
+    /// Like the real file before first unlock: there (but unreadable), or not there at all.
+    func load() -> LibrarySwitchJournalLoad {
+        notReady && FileManager.default.fileExists(atPath: file.url.path) ? .notReady : file.load()
+    }
     func clear() throws { try file.clear() }
 }
 
@@ -172,6 +176,27 @@ extension AurralOnlyFixture {
         #expect(cleared == 1, "one run of the switch")
         _ = await model.reconnect(rebuildAlways: false)
         #expect(model.isAurralOnly && model.session?.username == "sam" && model.discover.connection?.username == "sam")
+    }
+
+    // MARK: - Hunt 6
+
+    /// A journal waited for first unlock and then read as damaged (removed, deleting nothing, D379): the library opens,
+    /// and the switch isn't left "finishing" (the car locked for good, every later switch refused).
+    @Test func hunt6_damagedJournalAfterUnlockLeavesNoSwitchFinishing() async throws {
+        let model = try await f.navidromeWithAurral()
+        let folder = try await f.downloadOne(model, id: "s1")
+        let file = LibrarySwitchJournalFile(root: f.tmp)
+        try fm.createDirectory(at: file.url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(#"{"version":2,"fromScope":"0a1b2c"}"#.utf8).write(to: file.url)   // a later build's, or damaged
+        var waited = false
+        let next = await f.lockedRelaunch { waited = $0.librarySource.waitingForUnlock }
+        defer { next.signOut() }
+        #expect(waited, "it waited for unlock")
+        #expect(next.session != nil && next.librarySourceInUse == .navidrome && fm.fileExists(atPath: folder.path))
+        #expect(!next.librarySource.finishingSwitch && !next.librarySource.waitingForUnlock, "no switch is finishing")
+        #expect(CarPlaySceneDelegate.availability(next) != .locked && CarPlaySceneDelegate.availability(next) != .switching)
+        await next.refreshAurralCapabilities(force: true)   // Aurral's contract, read as Settings does
+        #expect(await next.switchLibrary(to: .aurralOnly) == .switched, "a later switch can be made")
     }
 
     // MARK: - Hunt 4
