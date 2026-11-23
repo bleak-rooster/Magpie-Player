@@ -5,7 +5,7 @@ import XCTest
 /// `MAGPIE_IT=1` and `MAGPIE_AURRAL3_URL` on 127.0.0.1), signing in with Aurral alone reaches the tabs, no Navidrome.
 /// Guard G0: the dev stack on localhost only.
 final class AurralOnlyFirstRunUITests: XCTestCase {
-    private func launch() -> XCUIApplication {
+    @MainActor private func launch() -> XCUIApplication {   // R29X2: main-actor-isolated, as the tests that call it
         let app = XCUIApplication()
         app.launchArguments = ["-MagpieResetState", "YES", "-MagpieUITesting", "YES", "-MagpieNetwork", "wifi"]
         app.launch()

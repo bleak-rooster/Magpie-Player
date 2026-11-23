@@ -91,6 +91,8 @@ enum LibrarySwitchStep: String, CaseIterable, Sendable {
     /// Design H1: whether protected data is readable (an unreadable journal is "waiting for unlock" only when it isn't).
     @ObservationIgnored var protectedDataAvailable: () -> Bool = { ProtectedDataSnapshot.shared.isAvailable() }
     // Round 29 E1 fix round 1 end
+    /// Crash hunt R29X2 (hunt 5): an account switch is signing in (before `finishingSwitch`): no second switch starts.
+    @ObservationIgnored var accountSwitchSigningIn = false
 
     init(journal: any LibrarySwitchJournalStoring) { self.journal = journal }
 }
@@ -405,7 +407,9 @@ extension AppModel {
     /// the old library's downloads go and the new account's library opens. An Aurral before 3 is refused before anything.
     func switchAurralAccount(base: URL, username: String, password: String) async throws -> LibrarySwitchOutcome {
         guard isAurralAccountChange(base: base, username: username), !librarySource.finishingSwitch,
-              let fromScope = navidromeScope else { return .notAllowed }
+              !librarySource.accountSwitchSigningIn, let fromScope = navidromeScope else { return .notAllowed }
+        librarySource.accountSwitchSigningIn = true   // crash hunt R29X2 (hunt 5): until the finish takes over
+        defer { librarySource.accountSwitchSigningIn = false }
         if atsBlocks(base) { throw Self.atsError(base) }
         guard aurralAllows(base) else { throw PlainHTTPConsentRequired(urls: [base]) }
         let name = username.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -422,6 +426,13 @@ extension AppModel {
         } catch {
             try? librarySource.journal.clear()   // nothing changed: the old account is still signed in
             throw error
+        }
+        // Crash hunt R29X2 (hunt 3): signed out (or the library changed) while the new sign-in ran: no switch, and the
+        // new account isn't left signed in behind the sign-out.
+        guard navidromeScope == fromScope else {
+            disconnectAurral()
+            try? librarySource.journal.clear()
+            return .notAllowed
         }
         return await runLibrarySwitch(journal, kind: .changing)
     }
@@ -473,7 +484,10 @@ extension AppModel {
     /// The library said it is busy and its `Retry-After` hasn't passed.
     var isLibraryBusy: Bool {
         guard let until = librarySource.busyUntil else { return false }
-        return librarySource.now() < until
+        // Crash hunt R29X2 (hunt 4): more than the longest wait (900 s) left means the clock was set back: not busy,
+        // or every request would be refused unsent for as long as the clock moved.
+        let left = until.timeIntervalSince(librarySource.now())
+        return left > 0 && left <= 900
     }
 }
 
