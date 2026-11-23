@@ -71,7 +71,8 @@ extension AppModel {
     /// Steps (b)–(f) for a switch the owner confirmed. Only this (and an account switch, which also saves first) saves
     /// the journal, and nothing is deleted before that save succeeded (pinned by check-writes).
     func switchLibrary(to target: LibrarySource, signingOutOfAurral: Bool = false) async -> LibrarySwitchOutcome {
-        guard !librarySource.finishingSwitch, target != librarySourceInUse, let connection = discover.connection,
+        guard !librarySource.finishingSwitch, !librarySource.accountSwitchSigningIn,   // crash hunt R29X2 (hunt 5)
+              target != librarySourceInUse, let connection = discover.connection,
               let fromScope = navidromeScope, libraryChoice?.availability(target) == .selectable
         else { return .notAllowed }
         let journal = librarySwitchJournal(fromScope: fromScope, toSource: target,
@@ -127,7 +128,8 @@ extension AppModel {
 
     /// Design H1: Try Again: the idempotent steps again, from the journal (read again if it couldn't be before).
     func retryLibrarySwitch() async {
-        guard librarySource.switchFailed else { return }
+        // Crash hunt R29X2 (hunt 2): not beside a resumed run an unlock has just started.
+        guard librarySource.switchFailed, librarySource.resuming == nil else { return }
         let journal: LibrarySwitchJournal
         if let failed = librarySource.failedJournal {
             journal = failed
@@ -149,6 +151,10 @@ extension AppModel {
     func resumeLibrarySwitchIfNeeded() -> Bool {
         switch librarySource.journal.load() {
         case .none:
+            // Crash hunt R29X2 (hunt 6): a journal that waited for unlock and then read as damaged (removed, nothing
+            // deleted) leaves no switch finishing: the car isn't locked for good, and later switches can be made.
+            librarySource.finishingSwitch = false
+            librarySource.waitingForUnlock = false
             return false
         case .notReady:
             librarySource.finishingSwitch = true
@@ -177,8 +183,10 @@ extension AppModel {
     func finishLibrarySwitch(_ journal: LibrarySwitchJournal) async throws {
         // Fix round 2 (m1): an account switch whose new sign-in never landed (killed before it) deletes nothing: the
         // journal goes and the library opens as saved. If the journal can't be removed, the next launch checks again.
+        // Crash hunt R29X2 (hunt 1): a launch before first unlock read no Aurral account; the Keychain is asked again
+        // (unlocked by now), or the landed switch would be taken for one that never signed in.
         if journal.isAccountSwitch == true,
-           discover.connection.map(Self.aurralAccountKey) != journal.aurralAccount {
+           (discover.connection ?? discover.store.load()).map(Self.aurralAccountKey) != journal.aurralAccount {
             Log.logger("library").info("account switch never signed in; nothing deleted")
             try? librarySource.journal.clear()
             librarySource.finishingSwitch = false
