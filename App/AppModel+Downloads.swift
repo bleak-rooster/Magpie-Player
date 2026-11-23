@@ -24,7 +24,8 @@ extension AppModel {
             store: store, fetcher: audioFetcher, network: network,
             preferences: { [weak self] in self?.preferences.downloads ?? .defaultValue },
             url: { [weak self] song, quality in
-                self?.session?.client.streamURL(songId: song.id, maxBitRate: quality.maxBitRate, format: quality.format)
+                guard self?.libraryURLsAllowed == true else { return nil }   // Round 29 E1 (D378, D383)
+                return self?.session?.client.streamURL(songId: song.id, maxBitRate: quality.maxBitRate, format: quality.format)
             },
             coverURL: { [weak self] id in self?.coverArtURL(id, size: DownloadManager.coverSize) },
             // Manual downloads also wait while the server is suspect (Task 14): they'd only fail.

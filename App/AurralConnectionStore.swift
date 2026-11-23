@@ -59,6 +59,14 @@ protocol AurralConnectionStoring: Sendable {
     /// Round 13: deletes a round-12 connection (address and API key) and hands back its address, so Settings can
     /// ask to sign in there; nil when there is none.
     func removeLegacyKey() -> URL?
+    /// Round 29 E1 (owner, 2026-11-23, D377): the Keychain is locked (before first unlock), so `load()`'s nil isn't
+    /// "signed out": Aurral only with no Navidrome waits for unlock instead of showing the first-run screen.
+    func isLocked() -> Bool
+}
+
+extension AurralConnectionStoring {
+    /// Stores that are never locked (tests).
+    func isLocked() -> Bool { false }
 }
 
 /// Kept in the Keychain next to the Navidrome session and Lidarr (same service), never in UserDefaults.
@@ -79,6 +87,10 @@ struct AurralConnectionStore: AurralConnectionStoring {
     }
 
     func clear() { try? keychain.remove(Self.key) }
+
+    func isLocked() -> Bool {   // Round 29 E1 (D377)
+        do { _ = try keychain.get(Self.key); return false } catch { return (error as? KeychainError)?.isLocked == true }
+    }
 
     func removeLegacyKey() -> URL? {
         guard let data = try? keychain.get(Self.key), (try? JSONDecoder().decode(AurralConnection.self, from: data)) == nil

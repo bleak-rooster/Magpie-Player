@@ -8,9 +8,11 @@ import Requests
 /// Finds-mode setup (Task 6.1): local state only, nothing is written to Lidarr (G5). Finds-mode Try, the Finds
 /// shelf and the no-scrobble rule for finds (Task 6.2a, D29).
 extension AppModel {
-    /// The signed-in Navidrome account (`FindsSetupStore.navidromeScope`).
+    /// The signed-in Navidrome account (`FindsSetupStore.navidromeScope`). Round 29 E1 (owner, 2026-11-23, D379, plan
+    /// §3 c): the active library account's, so in Aurral only it is Aurral's library (the name is kept): Home's shelves,
+    /// records, downloads, the match index, Discover's and Finds' keys and the Aurral playlists placement are per library.
     var navidromeScope: String? {
-        session.map { FindsSetupStore.navidromeScope(base: $0.endpoint.bases[0], username: $0.username) }
+        session.map { Self.libraryScope(base: $0.endpoint.bases[0], username: $0.username, source: $0.source) }
     }
 
     /// Reads the Finds setup of the current Lidarr and Navidrome account (nil unless both are there).

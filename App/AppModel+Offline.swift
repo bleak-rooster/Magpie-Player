@@ -184,9 +184,12 @@ extension AppModel {
 
     /// D325: an answer from the library itself: a Subsonic error, JSON Magpie can't read, a refused sign-in, or any
     /// other HTTP status that isn't a server-path failure.
+    /// Round 29 E1 (owner, 2026-11-23, D382): Aurral's 429 (`busy`) is an answer, never offline; `notOnThisServer` was
+    /// refused before anything was sent, so it is neither an answer nor a failure to reach the library.
     nonisolated static func isLibraryAnswer(_ error: Error) -> Bool {
         switch error as? NavidromeError {
-        case .api?, .unexpectedData?, .badCredentials?: true
+        case .api?, .unexpectedData?, .badCredentials?, .busy?: true
+        case .notOnThisServer?: false
         case .http?: !isServerPathFailure(error)
         default: false
         }
@@ -502,6 +505,7 @@ extension AppModel {
         }
         r.loginHeldUntil = nil
         if let url = client.firstLoginURL { offlineGate.permitLoginOnce(url) }
+        if client.flavour.isAurral { offlineGate.permitAurralConnect() }   // Round 29 E1 (D381): no login in Aurral only
         do {
             let login = try await withReachabilityDeadline(Self.loginDeadline) { try await client.connect() }
             r.authRejected = false

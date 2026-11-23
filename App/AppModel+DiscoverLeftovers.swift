@@ -135,8 +135,8 @@ extension AppModel {
     // MARK: - D364: the non-admin hint
 
     /// Round 29 B (owner Q7): whether playing the library from Aurral only can be chosen in Settings (round 29 E1's
-    /// switch). Not in this build: the hint stays hidden until it can be acted on (no dead pointers). E1 wires this.
-    var aurralOnlyCanBeChosen: Bool { false }
+    /// switch): Aurral 3 is signed in and Aurral only isn't on already (E1 wires it, D376; no dead pointers).
+    var aurralOnlyCanBeChosen: Bool { aurralOnlyCanBeChosenNow }   // Round 29 E1
 
     /// D364 (Q7): the line under a user's own Aurral 3 item no Navidrome copy is known to be (none visible, none at its
     /// file path: Aurral 3's copies belong to Navidrome's admin and are private), while Aurral only can be chosen and
