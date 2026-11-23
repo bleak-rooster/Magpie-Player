@@ -112,6 +112,16 @@ import Testing
         #expect(!navidrome.librarySourceFooterLines.contains("Aurral keeps one library."))
     }
 
+    /// Round 29 P (E2 m1): Navidrome (with Aurral 2.13): the choice shows (Aurral only dimmed) with no footer lines, so
+    /// Settings › Aurral › Your library draws no footer block (the view's `if !lines.isEmpty`).
+    @Test func librarySourceFooter_noLinesOnAurral213() async throws {
+        f.aurral.useAurral213()
+        let model = try await f.navidromeWithAurral()
+        defer { model.signOut() }
+        #expect(model.libraryChoice?.aurralOnly == .needsAurral3)
+        #expect(model.librarySourceFooterLines.isEmpty)
+    }
+
     /// Fix round 1 (M2): one Sign In Again on Home: the banner steps aside while Home's own failure offers it.
     @Test func homeBanner_oneSignInAgain() {
         typealias Feed = Loadable<HomeLoad>

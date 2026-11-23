@@ -355,7 +355,8 @@ import Testing
             await model.checkReachability()
             #expect(f.navidromeAsked == before, "\(cell)")
             #expect((model.mirrorNavidromeClient != nil) == cell.navidrome, "\(cell): only the mirror's client")
-         })]
+         }),
+         ("favourite mirror", favouriteMirrorCheck)]   // Round 29 E3 (D389): FavouriteMirrorAppTests.swift
     }
 
     static func setUp(_ f: AurralOnlyFixture, _ cell: Cell) async throws -> AppModel {

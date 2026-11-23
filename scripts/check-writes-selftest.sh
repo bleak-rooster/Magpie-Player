@@ -764,6 +764,31 @@ for entry in "${e1_inplace[@]}"; do
 done
 planted+=("${e1_inplace[@]}")
 
+# Round 29 E3 (owner, 2026-11-23, D389, D380): a Navidrome star from another file in Aurral only (through the mirror's
+# client, and through the library session from a file that isn't Favourites'); the mirror's send called a second way;
+# the mirror sending before its pair is saved.
+e3_inplace=(
+  "App/AppModel+Home.swift|append|extension AppModel { func plantedMirrorStar() async throws { try await mirrorNavidromeClient?.star(id: \"x\") } }"
+  "App/AppModel+Playlists.swift|append|extension AppModel { func plantedStar(_ id: String) async throws { try await request { try await \$0.star(id: id) } } }"
+  "App/AppModel+FavouriteMirror.swift|append|extension AppModel { func plantedSend(_ c: NavidromeClient) async throws { try await Self.sendMirrorStar(c, .song, \"x\", true) } }"
+  "App/AppModel+FavouriteMirror.swift|sed|s/^        guard current(), saveMirrorLedger() else { return .notAsked }$/        _ = current()/"
+)
+for entry in "${e3_inplace[@]}"; do
+  rel="${entry%%|*}" rest="${entry#*|}"
+  mode="${rest%%|*}" text="${rest#*|}"
+  file="$work/$rel"
+  cp "$file" "$file.orig"
+  if [ "$mode" = append ]; then printf '%b\n' "$text" >> "$file"; else sed -i '' "$text" "$file"; fi
+  if cmp -s "$file.orig" "$file"; then echo "selftest: the plant didn't apply: $entry" >&2; failed=1
+  elif out=$("$work/scripts/check-writes.sh" 2>&1); then
+    echo "selftest: NOT caught: $entry" >&2; failed=1
+  elif ! grep -qE 'G1:' <<< "$out"; then
+    echo "selftest: failed without a G1 reason: $entry" >&2; failed=1
+  fi
+  cp "$file.orig" "$file"; rm -f "$file.orig"
+done
+planted+=("${e3_inplace[@]}")
+
 # Round 29 E4 (owner, 2026-11-23, Q10; D392, D393): a second album-request send; an extra key in either request's body;
 # a read of Aurral's plugin list; Aurral's artist add; a stop sent without the own-request check (from elsewhere, and
 # with the check taken off); a 54th route.

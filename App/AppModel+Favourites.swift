@@ -79,6 +79,9 @@ enum FavouriteCopy {
 /// Favourites (round 11 R7): optimistic stars for songs, albums and artists, rolled back with a notice when the server
 /// says no. Offline nothing is queued: the notice says "You're offline" and nothing changes (the simpler of the spec's
 /// two options).
+/// Round 29 E3 (owner, 2026-11-23, Q4; D389): the server is the library session's, so in Aurral only a favourite goes
+/// to Aurral's `/rest` and Favourites lists Aurral's `getStarred2`; once Aurral says OK it is mirrored into the Navidrome
+/// kept beside Aurral only (AppModel+FavouriteMirror.swift). Navidrome (with Aurral) is unchanged.
 extension AppModel {
     /// Whether `target` is favourited: the user's change this session, else what the server last said (for a song,
     /// the copy in the queue when no page has said).
@@ -151,6 +154,7 @@ extension AppModel {
                 }
             }
             if case .song = target { favouriteStarChanged() }
+            favouriteTookInLibrary(target, on)   // Round 29 E3 (D389, D390): Aurral only's mirror and flow-song note
         } catch {
             Log.logger("session").error("star failed: \(Log.category(of: error), privacy: .public)")
             guard edits.changeTokens[target] == token else { return }   // a newer change owns the state now

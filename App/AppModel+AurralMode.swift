@@ -68,8 +68,10 @@ extension AppModel {
     }
 
     /// The car's Songs in Aurral only: every song (at most `aurralOnlyCarSongCap`, read in at most cap / page pages),
-    /// each once, in the library's order; the car puts them in title order. `capped`: the library holds more (the last
-    /// page was full, or more than the cap came back).
+    /// each once, in the library's order; the car puts them in title order. `capped`: the library holds more (more
+    /// than the cap came back, or a probe past the cap found a song).
+    /// Round 29 P (E2 m2, D386): a full last page isn't proof of more (a library of exactly the cap): one probe of one
+    /// song at the cap decides.
     func aurralOnlyAllSongs() async throws -> (songs: [Song], capped: Bool) {
         var all: [Song] = [], seen = Set<String>(), offset = 0, lastFull = false
         let size = Self.aurralOnlySongPage
@@ -82,7 +84,14 @@ extension AppModel {
             if !lastFull { break }
             offset += size
         }
-        return (Array(all.prefix(Self.aurralOnlyCarSongCap)), all.count > Self.aurralOnlyCarSongCap || lastFull)
+        var capped = all.count > Self.aurralOnlyCarSongCap
+        if !capped, lastFull {
+            let cap = Self.aurralOnlyCarSongCap
+            capped = try await !request {
+                try await $0.search("", songCount: 1, albumCount: 0, artistCount: 0, songOffset: cap)
+            }.songs.isEmpty
+        }
+        return (Array(all.prefix(Self.aurralOnlyCarSongCap)), capped)
     }
 
     // MARK: - Fix round 1 (task review I2): Playlists before Discover is read

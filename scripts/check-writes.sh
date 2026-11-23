@@ -2118,5 +2118,38 @@ OGEOF
   [ "$e1_resume" = "read run " ] || { echo "G1: $e1_switch: the launch finishes a switch without its journal (D379): $e1_resume" >&2; bad=1; }
 fi
 
+if [ -z "${G1_SRC:-}" ]; then
+  # Round 29 E3 (owner, 2026-11-23, Q4; D389, D380): in Aurral only, Navidrome hears only the favourite mirror (its
+  # lookups and its star or unstar). Read on the stripped copy of the tree made above (comments and strings removed):
+  #   - the mirror's Navidrome client (`mirrorNavidromeClient`, the only Navidrome client in Aurral only) is named only
+  #     where E1 makes it and on the mirror's one line;
+  #   - a star or unstar is sent only on six lines: the library session's three in AppModel+Favourites.swift (through
+  #     `request`: Aurral's `/rest` in Aurral only, Navidrome in Navidrome (with Aurral)) and the mirror's three in
+  #     AppModel+FavouriteMirror.swift;
+  #   - the mirror's send is called once, after the pair (marked "sending") was saved (M6's rule).
+  e3_mirror="App/AppModel+FavouriteMirror.swift" e3_fav="App/AppModel+Favourites.swift"
+  e3_same() {   # $1 what, $2 have, $3 want
+    [ "$2" = "$3" ] || { echo "G1: $1 (D389): $(diff <(printf '%s\n' "$3") <(printf '%s\n' "$2") | grep -E '^[<>]' | head -3 | tr '\n' ' ')" >&2; bad=1; }
+  }
+  e3_same "the mirror's Navidrome client named off its two lines" \
+    "$(og_lines 'mirrorNavidromeClient' App Packages/MagpieKit/Sources)" \
+    "$(printf '%s\n' "App/AppModel+LibrarySource.swift|var mirrorNavidromeClient: NavidromeClient? {" \
+      "$e3_mirror|guard favouriteMirrorCurrent(generation, scope: scope, account: account), let client = mirrorNavidromeClient" | sort)"
+  e3_star=("$e3_fav|case .song(let id): on ? try await client.star(id: id) : try await client.unstar(id: id)"
+           "$e3_fav|case .album(let id): on ? try await client.star(albumId: id) : try await client.unstar(albumId: id)"
+           "$e3_fav|case .artist(let id): on ? try await client.star(artistId: id) : try await client.unstar(artistId: id)"
+           "$e3_mirror|case .song: on ? try await client.star(id: id) : try await client.unstar(id: id)"
+           "$e3_mirror|case .album: on ? try await client.star(albumId: id) : try await client.unstar(albumId: id)"
+           "$e3_mirror|case .artist: on ? try await client.star(artistId: id) : try await client.unstar(artistId: id)")
+  e3_same "a star or unstar sent off its six lines (Navidrome hears only the mirror in Aurral only)" \
+    "$(og_lines '\.[[:space:]]*(un)?star[[:space:]]*\(' App Packages/MagpieKit/Sources | grep -v '^Packages/MagpieKit/Sources/MagpieTestSupport/')" \
+    "$(printf '%s\n' "${e3_star[@]}" | sort)"
+  e3_same "the mirror's send called off its one line" \
+    "$(og_lines 'sendMirrorStar[[:space:]]*\(' App Packages/MagpieKit/Sources | grep -v '|private nonisolated static func sendMirrorStar(')" \
+    "$e3_mirror|try await Self.sendMirrorStar(client, key.kind, target, wants)"
+  e3_order=$(awk '/^    private func mirrorOne\(/{f=1} f && /guard current\(\), saveMirrorLedger\(\) else/{print "save"} f && /sendMirrorStar\(client/{print "send"; exit}' "$og_root/$e3_mirror" | tr '\n' ' ')
+  [ "$e3_order" = "save send " ] || { echo "G1: $e3_mirror: the mirror sends to Navidrome before its pair is saved (D389): $e3_order" >&2; bad=1; }
+fi
+
 [ "$bad" = 0 ] || { echo "G1 check failed: route Lidarr writes through LidarrWriteGate (or extend the allowlist in $0)" >&2; exit 1; }
 echo "G1 check: no write verbs outside LidarrWriteGate in ${product[*]}${tests[*]:+ and ${tests[*]}} (allowlisted: Navidrome auth/login, dev-only IT helpers)"
