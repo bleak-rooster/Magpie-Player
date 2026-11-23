@@ -28,6 +28,7 @@ import Testing
         #expect(!model.libraryRows(carPlay: true).contains(.finds))
         #expect(model.carPlayFinds == nil)
         #expect(car.findsShelf == nil)
+        #expect(car.tryOffer == .unavailable, "no Try it next: the row only describes (car copy unchanged)")
         // Discover: the user's flow and import, one row each, by Aurral id.
         #expect(try await car.discoverPlaylists().map(\.id) == ["flow:f1", "shared:p5"])
         // Playlists: the user's own hand-made playlist; never a flow, never sam's.

@@ -101,6 +101,7 @@ extension AppModel {
     // MARK: - Try it next (D6, CarPlay H3)
 
     var carPlayTryOffer: CPTryOffer {
+        guard !hidesFindsAndTries else { return .unavailable }   // Round 29 E2 (D387, D388): no Try in the car either
         guard case .available(let tier) = tryAvailability else { return .unavailable }
         return tier.asksInsteadOfWaiting ? .ask(intoFinds: triesGoIntoFinds) : .next
     }
