@@ -14,7 +14,8 @@ import Search
 import UIKit
 #endif
 
-/// A signed-in Navidrome session.
+/// A signed-in Navidrome session. Round 29 E1 (owner, 2026-11-23, D377): or Aurral only's library session; the
+/// session carries its source, and "signed in" (`session != nil`) means either.
 struct Session {
     let client: NavidromeClient
     /// The addresses as entered, in order (what is saved).
@@ -23,6 +24,10 @@ struct Session {
     /// The address the client is using now.
     var activeBase: URL
     var isAdmin: Bool
+    // Round 29 E1
+    /// Where the library plays from (D376); Aurral only's endpoint is Aurral's address and its credentials Aurral's.
+    var source: LibrarySource = .navidrome
+    // Round 29 E1 end
     var username: String { credentials.username }
 }
 
@@ -47,7 +52,13 @@ struct ProbeFailure {
 final class AppModel {
     static let shared = AppModel.restore()
 
-    private(set) var session: Session? { didSet { homeFeedSessionChanged(); syncLibraryScope() } }
+    private(set) var session: Session? {
+        didSet {
+            homeFeedSessionChanged()
+            syncLibraryScope()
+            syncOfflineGateLibrary()   // Round 29 E1 (D381): the gate's ping and login rule names the active library
+        }
+    }
     let player: Player
     /// Round 14 A2 (D85): 30-second previews of songs not in the library, on their own engine (`AppModel+Previews`).
     let previewPlayer: PreviewPlayer
@@ -294,6 +305,11 @@ final class AppModel {
     /// Round 28 O1 (owner, 2026-11-15): every transport the app owns sends through this gate (D328, AppModel+Offline).
     @ObservationIgnored let offlineGate = OfflineGate()
     // Round 28 O1 end
+    // Round 29 E1
+    /// Round 29 E1 (owner, 2026-11-23, D376–D383): Aurral only's state beside the session, and the switch's journal
+    /// (AppModel+LibrarySource.swift, AppModel+LibrarySwitch.swift).
+    @ObservationIgnored let librarySource: LibrarySourceState
+    // Round 29 E1 end
     /// Downloads for the signed-in scope (AppModel+Downloads.swift); nil when signed out.
     @ObservationIgnored var downloads: DownloadManager?
     /// What the player plays from the phone (Task 13); set from `downloads.localFiles`, built before `player`.
@@ -373,6 +389,7 @@ final class AppModel {
         self.notifications = notifications
         let data = dataDirectory ?? FileManager.default.temporaryDirectory.appending(path: "magpie-\(UUID().uuidString)")
         self.dataDirectory = data
+        self.librarySource = LibrarySourceState(journal: LibrarySwitchJournalFile(root: data))   // Round 29 E1 (D379)
         self.gateDefaultsSuite = gateDefaultsSuite
         self.gateDefaults = gateDefaultsSuite.flatMap { UserDefaults(suiteName: $0) } ?? .standard
         self.changesAllowed = false
@@ -453,6 +470,7 @@ final class AppModel {
         readLidarrPermissions()
         readSlskdConnection()   // R23 (D192)
         watchLyrics()   // Round 27 L (D310)
+        watchAurralConnection()   // Round 29 E1 (D378)
     }
 
     isolated deinit {
@@ -464,6 +482,7 @@ final class AppModel {
         reachability.inputsWatch?.cancel()
         reachability.timer?.cancel()
         // Round 28 O1 end
+        librarySource.connectionWatch?.cancel()   // Round 29 E1
     }
 
     /// The write switch and setup of the connected Lidarr (both are kept per instance).
@@ -532,11 +551,18 @@ final class AppModel {
     /// Starts using the saved session without waiting for the network, then connects in the background.
     /// If the Keychain is locked, waits for `protectedDataDidBecomeAvailable` and tries again.
     func resumeSavedSession() {
-        let saved: SavedSession
+        // Round 29 E1 (D379): a switch a kill left unfinished is finished before any library read or phone list.
+        if resumeLibrarySwitchIfNeeded() { return }
+        openLibrary()
+    }
+
+    /// The saved library, opened (`resumeSavedSession` once no switch is left to finish).
+    func openLibrary() {
+        // Round 29 E1
+        let saved: SavedSession?
         switch store.load() {
         case .none:
-            isWaitingForUnlock = false
-            return
+            saved = nil
         case .unavailable:
             isWaitingForUnlock = true
             observeUnlock()
@@ -544,6 +570,30 @@ final class AppModel {
         case .session(let s):
             saved = s
         }
+        // D377: Aurral only needs no Navidrome account; its connection is read again if a locked launch missed it.
+        if discover.connection == nil {
+            if discover.store.isLocked() {
+                isWaitingForUnlock = true
+                observeUnlock()
+                return
+            }
+            if let connection = discover.store.load() {
+                discover.use(connection)
+                discover.needsSignIn = connection.password == nil && connection.login == nil
+            }
+        }
+        if librarySourceAtLaunch(navidromeSaved: saved != nil) == .aurralOnly, let connection = discover.connection {
+            isWaitingForUnlock = false
+            stopObservingUnlock()
+            librarySource.navidromeBeside = saved
+            guard session == nil else { return }
+            return resumeAurralOnly(connection)
+        }
+        guard let saved else {
+            isWaitingForUnlock = false
+            return
+        }
+        // Round 29 E1 end
         isWaitingForUnlock = false
         stopObservingUnlock()
         guard session == nil else { return }
@@ -574,9 +624,98 @@ final class AppModel {
         reloadScrobbleQueue()   // a launch before first unlock couldn't read it (T17 fix round 1)
         reloadPreferences()     // nor the preferences, so the car showed the default layout (T23)
         reloadReachabilityChoice()   // Round 28 O1 fix round 1 (security L5): nor Go offline automatically's choice
-        guard isWaitingForUnlock else { return }
+        // Round 29 E1 (D379): or a switch's journal, which waited with "Finishing the switch…"
+        guard isWaitingForUnlock || (librarySource.finishingSwitch && librarySource.resuming == nil) else { return }
         resumeSavedSession()
     }
+
+    // Round 29 E1
+    /// D379: a switch's journal can't be read before first unlock: "Finishing the switch…" until then, never the old
+    /// library, nothing read or sent.
+    func waitForUnlockToFinishSwitch() {
+        isWaitingForUnlock = false
+        observeUnlock()
+    }
+
+    /// D377: Aurral only's library session at launch, as `resumeSavedSession` does for Navidrome. Blocked (signed out
+    /// by Aurral, or waiting for the Aurral password's consent), no connect is tried and the phone's songs still play.
+    private func resumeAurralOnly(_ connection: AurralConnection) {
+        savedSessionAwaitingConsent = nil
+        sessionGeneration += 1
+        let made = aurralOnlySession(connection)
+        session = made
+        box.set(libraryBlock == nil ? made.client : nil)
+        let reconnecting = libraryBlock == nil ? startReconnect(rebuildAlways: true) : nil
+        scrobbleQueueBelongs(to: navidromeScope)
+        drainScrobblesSoon(after: reconnecting)
+        startMatchIndex()
+        startDownloads()
+        reloadKeychainItems()
+        rebuildRunner()
+    }
+
+    /// Where the Navidrome session is kept (Aurral only keeps it for the favourite mirror, D378).
+    var sessionStore: any SessionStoring { store }
+
+    /// The client stream and artwork URLs are built from (nil: nothing streams; the phone's songs still play).
+    var boxedClient: NavidromeClient? { box.client }
+    func setBoxedClient(_ client: NavidromeClient?) { box.set(client) }
+
+    /// A new library session, signed in now (first-run Aurral sign-in, D377): as `signIn` sets it.
+    func beginSession(_ new: Session) {
+        savedSessionAwaitingConsent = nil
+        reconnectTask = nil
+        sessionGeneration += 1
+        libraryEdits.reset()
+        advertisedExtensions = nil
+        isWaitingForUnlock = false
+        stopObservingUnlock()
+        ArtworkCache.shared.removeAll()
+        ArtworkReloads.shared.reset()
+        session = new
+        box.set(new.client)
+        scrobbleQueueBelongs(to: navidromeScope)
+    }
+
+    /// The same library account's session with a new client (signed in to Aurral again, D378).
+    func replaceSession(_ new: Session) {
+        reconnectTask = nil
+        session = new
+        box.set(new.client)
+    }
+
+    func startMatchIndexNow() { startMatchIndex() }
+
+    /// D379 (c): a switch ends the library session: playback stops and the queue clears; downloads, pre-downloads,
+    /// page reads, the reconnect and the match index stop. Nothing is deleted or sent here.
+    func endLibrarySessionForSwitch() {
+        sleepTimer.cancel()
+        queueBuilder.cancel()
+        player.play([], startAt: 0)
+        playbackHint = nil
+        stopDownloads(erase: false)
+        stopMatchIndex(erase: false)
+        reconnectTask = nil
+        sessionGeneration += 1
+        librarySource.refused = false
+        librarySource.busyUntil = nil
+        session = nil
+        box.set(nil)
+        libraryEdits.reset()
+        advertisedExtensions = nil
+        forgetLyrics()   // fix round 1 (task M5): the kept lyrics and the read under way
+        homeFeedSlot?.stop()   // Home's reads of the old library stop (its saved shelves go in (d))
+        homeFeedSlot = nil
+    }
+
+    /// D379 (d), fix round 1 (task M3): where the match index's snapshots are (the switch deletes only the old one's).
+    var matchIndexDirectoryForSwitch: URL? { matchIndexDirectory }
+
+    /// D381: the gate's ping, login and Aurral-connect allowances name the active library's addresses.
+    private func syncOfflineGateLibrary() {
+        offlineGate.setLibraryBases(session.map { $0.endpoint.bases })
+    }
+    // Round 29 E1 end
 
     private func observeUnlock() {
         #if os(iOS)
@@ -722,6 +861,14 @@ final class AppModel {
         lidarrSetup = nil
         lidarrStatus = nil
         disconnectSlskd()   // R23 (D192)
+        // Round 29 E1 (D378): everything, Navidrome kept beside Aurral only too (`store.clear()` above)
+        librarySource.navidromeBeside = nil
+        librarySource.refused = false
+        librarySource.refusedLogin = nil
+        librarySource.busyUntil = nil
+        librarySource.busyWake?.cancel()
+        forgetLibrarySourceChoices()   // fix round 1 (task I3): no stale Aurral-only choice for a later sign-in
+        // Round 29 E1 end
         rebuildRunner()
         forgetDiscover(scope: signedOutScope)   // Y6; R24A fix round 1 (I1): with the account's scope
         RecentSearches(defaults: appDefaults).clear()   // shared with the car
@@ -756,6 +903,7 @@ final class AppModel {
         // the client it retires never logs in on its own (O3).
         try requireNotForcedOffline()   // Task 14: Offline mode On sends nothing
         try requireNotAutomaticallyOffline()
+        try requireLibraryAskable()   // Round 29 E1 (D378, D382, D383)
         if let pending = reconnectTask { _ = await pending.value }
         guard let client = session?.client else { throw NavidromeError.noReachableServer }
         do {
@@ -769,7 +917,9 @@ final class AppModel {
             return try noteLibraryAnswered(noteLocalSuccess(await op(retry)))
         } catch {
             noteLibraryAnswer(in: error)   // a Subsonic error is an answer (D325)
-            throw error
+            noteLibraryBusy(error)   // Round 29 E1 (D382): a 429 is an answer too, and waits
+            noteLibraryRefused(error)   // Round 29 E1 (D378): Aurral refused the password: signed out, not a switch
+            throw libraryError(error)   // Round 29 E1 fix round 1 (I5): pages say "signed out" in Aurral only
         }
     }
 
@@ -780,6 +930,7 @@ final class AppModel {
     func requestOnce<T: Sendable>(_ op: @Sendable (NavidromeClient) async throws -> T) async throws -> T {
         try requireNotForcedOffline()
         try requireNotAutomaticallyOffline()
+        try requireLibraryAskable()   // Round 29 E1 (D378, D382, D383)
         if let pending = reconnectTask { _ = await pending.value }
         guard let client = session?.client else { throw NavidromeError.noReachableServer }
         do {
@@ -792,10 +943,24 @@ final class AppModel {
             throw error
         } catch {
             noteLibraryAnswer(in: error)
-            throw error
+            noteLibraryBusy(error)   // Round 29 E1 (D382)
+            noteLibraryRefused(error)   // Round 29 E1 (D378)
+            throw libraryError(error)   // Round 29 E1 fix round 1 (I5)
         }
     }
     // Round 28 O1 end
+
+    // Round 29 E1
+    /// Aurral only's library can't be asked now: signed out by Aurral or waiting for consent (the sign-in error; nothing
+    /// sent, D378, D383), or busy until its `Retry-After` (D382: an answer, never offline).
+    func requireLibraryAskable() throws {
+        if let block = libraryBlock { throw LibraryBlocked(block: block) }   // fix round 1 (I5): pages say why
+        if isLibraryBusy, let until = librarySource.busyUntil {
+            let left = Int(exactly: max(1, until.timeIntervalSince(librarySource.now()).rounded(.up))) ?? 1
+            throw NavidromeError.busy(retryAfter: left)
+        }
+    }
+    // Round 29 E1 end
 
     /// T3: a request to a home address worked, so the Local Network setting is on (fix M1: only an IP literal or a
     /// `.local` name proves it; a single-label name may have gone over Tailscale).
@@ -837,7 +1002,7 @@ final class AppModel {
     private func performReconnect(rebuildAlways: Bool) async -> Bool {
         guard let old = session, !isForcedOffline else { return false }   // Offline mode On: no probe, no login
         var reached: URL?
-        for base in sendableBases(old.endpoint) where await probe(base) == nil {   // T2 fix C1
+        for base in libraryBases(old) where await probe(base) == nil {   // T2 fix C1; Round 29 E1 (D383)
             reached = base
             break
         }
@@ -845,16 +1010,22 @@ final class AppModel {
             if session?.client === old.client { reconnectFailed() }   // counts towards Automatic going offline
             return false
         }
+        // Round 29 E1 (D378, D383): Aurral only signed out or awaiting consent: the address answers; nothing is signed in.
+        if old.source == .aurralOnly, libraryBlock != nil {
+            noteReachable()
+            return true
+        }
+        // Round 29 E1 end
         // A blip; the same address answers again. While suspect, a ping isn't enough: the login must work too (B).
         if base == old.activeBase, !rebuildAlways, !reachability.machine.isDown {   // Round 28 O1 fix round 1 (task M1)
             noteReachable()
             return true
         }
-        guard let client = makeClient(Self.preferring(base, in: old.endpoint), old.credentials)?.client,
+        guard let client = makeClient(Self.preferring(base, in: old.endpoint), old.credentials, source: old.source)?.client,
               let login = await reconnectLogin(client, replacing: old.client) else { return false }
         guard let current = session, current.client === old.client else { return false }   // signed out/in meanwhile
         session = Session(client: client, endpoint: old.endpoint, credentials: old.credentials,
-                          activeBase: base, isAdmin: login.isAdmin)
+                          activeBase: base, isAdmin: login.isAdmin, source: old.source)   // Round 29 E1: its source
         box.set(client)
         if base != old.activeBase {
             Log.logger("session").info("switched server address")
@@ -902,11 +1073,24 @@ final class AppModel {
 
     /// T2 fix C1: the client only ever knows the addresses credentials may go to, so its login, failover, stream
     /// and artwork URLs can't reach any other. Nil when none remains; otherwise the client and its first address.
-    private func makeClient(_ endpoint: ServerEndpoint, _ credentials: NavidromeCredentials) -> (client: NavidromeClient, first: URL)? {
-        let bases = sendableBases(endpoint)
+    // Round 29 E1
+    /// Round 29 E1 (D369, D383): Aurral only's client is D's Aurral flavour, on the addresses the Aurral password may
+    /// go to (`aurralAllows`).
+    private func makeClient(_ endpoint: ServerEndpoint, _ credentials: NavidromeCredentials,
+                            source: LibrarySource = .navidrome) -> (client: NavidromeClient, first: URL)? {
+        let bases = source == .aurralOnly ? endpoint.bases.filter(aurralAllows) : sendableBases(endpoint)
         guard let first = bases.first else { return nil }
-        return (NavidromeClient(endpoint: ServerEndpoint(bases: bases), credentials: credentials, transport: transport), first)
+        let flavour: LibraryFlavour = source == .aurralOnly
+            ? .aurral(username: credentials.username, password: credentials.password) : .navidrome
+        return (NavidromeClient(endpoint: ServerEndpoint(bases: bases), credentials: credentials, transport: transport,
+                                flavour: flavour), first)
     }
+
+    /// D381, D383: the addresses a session's reconnect probes: Aurral only's where the Aurral password may go.
+    private func libraryBases(_ s: Session) -> [URL] {
+        s.source == .aurralOnly ? s.endpoint.bases.filter(aurralAllows) : sendableBases(s.endpoint)
+    }
+    // Round 29 E1 end
 
     /// The same addresses with `base` first, so the client tries the one that just answered.
     nonisolated static func preferring(_ base: URL, in endpoint: ServerEndpoint) -> ServerEndpoint {
@@ -1129,7 +1313,7 @@ final class AppModel {
     }
 
     func coverArtURL(_ id: String?, size: Int) -> URL? {
-        guard let id, !isOffline, let client = session?.client else { return nil }   // offline: no artwork request
+        guard let id, !isOffline, libraryURLsAllowed, let client = session?.client else { return nil }   // offline: no artwork request; Round 29 E1 (D383): nor blocked
         return client.coverArtURL(id: id, size: size)
     }
 

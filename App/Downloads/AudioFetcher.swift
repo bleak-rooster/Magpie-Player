@@ -1,6 +1,18 @@
 import Foundation
 import MagpieCore
 
+/// Round 29 E1 fix round 1 (task I4, D382): the library answered 429 for a file: the download waits `retryAfter`
+/// seconds (1…900) and is never "Couldn't download".
+struct AudioFetchBusy: Error, Equatable {
+    var retryAfter: Int
+
+    /// `Retry-After` in seconds; 60 when it is missing or not a number of seconds (an HTTP date reads as 60 too).
+    static func retryAfter(_ header: String?) -> Int {
+        guard let header, let seconds = Int(header.trimmingCharacters(in: .whitespaces)) else { return 60 }
+        return min(max(seconds, 1), 900)
+    }
+}
+
 /// Bytes received so far and bytes expected (-1 or 0 when the server didn't say).
 typealias FetchProgress = @Sendable (_ received: Int64, _ expected: Int64) -> Void
 
@@ -68,6 +80,10 @@ struct URLSessionAudioFetcher: AudioFetching {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
             try? FileManager.default.removeItem(at: file)
+            if status == 429 {   // Round 29 E1 fix round 1 (I4, D382)
+                throw AudioFetchBusy(retryAfter: AudioFetchBusy.retryAfter(
+                    (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After")))
+            }
             throw FetchError.status(status)
         }
         return (file, response.mimeType)

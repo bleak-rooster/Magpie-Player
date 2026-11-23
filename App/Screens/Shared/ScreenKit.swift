@@ -135,6 +135,7 @@ struct LoadableView<Value, Content: View>: View {
                 Text(message)
             } actions: {
                 Button("Try again") { Task { await retry() } }
+                if message == BrowseErrorCopy.signedOut { SignInAgainAction() }   // Round 29 E1 fix round 1 (I5)
             }
         }
     }
@@ -144,7 +145,17 @@ enum BrowseErrorCopy {
     static let unexpectedData = ConnectErrorCopy.unexpectedData
     static let unexpectedResponse = "Something in front of your music server answered instead of it. Check that its address still reaches the server directly."
 
+    /// Round 29 E1 fix round 1 (task I5; design M12): in Aurral only, the library signed out (pages never name the
+    /// service; Settings › Aurral says it), and Aurral busy (D382).
+    static let signedOut = "You\u{2019}ve been signed out. Sign in again to play your library."
+    static let awaitingConsent = "This address isn\u{2019}t encrypted, so Magpie waits for your OK in Settings before playing your library."
+
+    /// A Sign In Again action goes with the message (it opens Settings › Aurral).
+    static func offersSignInAgain(_ error: Error) -> Bool { (error as? LibraryBlocked)?.block == .signedOut }
+
     static func message(for error: Error) -> String {
+        if let blocked = error as? LibraryBlocked { return blocked.block == .signedOut ? signedOut : awaitingConsent }
+        if case NavidromeError.busy = error { return LibrarySourceCopy.busy }
         if case NavidromeError.unexpectedResponse = error { return unexpectedResponse }
         if case NavidromeError.unexpectedData = error { return unexpectedData }
         // The server answered and refused the saved password (T14: a refused reconnect isn't "offline").

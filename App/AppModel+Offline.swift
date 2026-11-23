@@ -184,9 +184,12 @@ extension AppModel {
 
     /// D325: an answer from the library itself: a Subsonic error, JSON Magpie can't read, a refused sign-in, or any
     /// other HTTP status that isn't a server-path failure.
+    /// Round 29 E1 (owner, 2026-11-23, D382): Aurral's 429 (`busy`) is an answer, never offline; `notOnThisServer` was
+    /// refused before anything was sent, so it is neither an answer nor a failure to reach the library.
     nonisolated static func isLibraryAnswer(_ error: Error) -> Bool {
         switch error as? NavidromeError {
-        case .api?, .unexpectedData?, .badCredentials?: true
+        case .api?, .unexpectedData?, .badCredentials?, .busy?: true
+        case .notOnThisServer?: false
         case .http?: !isServerPathFailure(error)
         default: false
         }
@@ -502,6 +505,7 @@ extension AppModel {
         }
         r.loginHeldUntil = nil
         if let url = client.firstLoginURL { offlineGate.permitLoginOnce(url) }
+        if client.flavour.isAurral { offlineGate.permitAurralConnect() }   // Round 29 E1 (D381): no login in Aurral only
         do {
             let login = try await withReachabilityDeadline(Self.loginDeadline) { try await client.connect() }
             r.authRejected = false
@@ -511,6 +515,7 @@ extension AppModel {
             if Self.isAuthRejection(error) {
                 noteReachable()
                 r.authRejected = true
+                if client.flavour.isAurral { markLibraryRefused() }   // Round 29 E1 fix round 1 (M7): no resend per request
             } else if Self.isLoginAnswer(error) {
                 if case .http(429)? = error as? NavidromeError { r.loginHeldUntil = r.clock.now() + 60 }
                 noteReachable()
@@ -538,7 +543,7 @@ extension AppModel {
 
     /// `request` after a failed reconnect whose login was refused: the sign-in error, not the connection one.
     func rethrowAuthRejection() throws {
-        if reachability.authRejected { throw NavidromeError.badCredentials }
+        if reachability.authRejected { throw libraryError(NavidromeError.badCredentials) }   // Round 29 E1 fix round 1 (I5)
     }
 
     /// A download couldn't connect (fix round 3): probe the server, at most once per 5 s and without logging in again

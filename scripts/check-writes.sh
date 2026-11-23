@@ -1798,6 +1798,7 @@ App/AppModel+OutsideArt.swift|let transport = GatedTransport(outside, gate: offl
 App/AppModel+OutsideArt.swift|static var outsideArtTransportForTesting: HTTPTransport?
 App/AppModel+OutsideArt.swift|var outside: HTTPTransport = OutsideArtTransport()
 App/Downloads/AudioFetcher.swift|func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
+App/Downloads/DownloadManager.swift|if case BackgroundAudioFetcher.FetchError.status(429)? = error as? BackgroundAudioFetcher.FetchError { return 60 }
 App/Downloads/AudioFetcher.swift|func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
 App/Downloads/AudioFetcher.swift|init(session: URLSession = SameOriginRedirects.session(configuration: URLSessionTransport.defaultConfiguration())) {
 App/Downloads/AudioFetcher.swift|private let session: URLSession
@@ -1852,6 +1853,7 @@ App/AurralConnectionStore.swift|var customMirror: Mirror { Mirror(self, children
 App/Downloads/DownloadManager.swift|let data = try Data(contentsOf: fetched.file)
 App/Downloads/DownloadManager.swift|try await AVURLAsset(url: $0).load(.isPlayable)
 App/Downloads/DownloadManager+Removal.swift|data = try Data(contentsOf: url)
+App/LibrarySwitchJournal.swift|do { data = try Data(contentsOf: url) } catch {
 App/LidarrConnectionStore.swift|var customMirror: Mirror { Mirror(self, children: ["": Redactor.sanitize(base)]) }
 App/Network/NWBrowserLocalNetworkProber.swift|let connection = NWConnection(host: NWEndpoint.Host(host), port: port, using: .tcp)
 App/Screens/Artist/LidarrTopSongs.swift|guard let data = try? Data(contentsOf: url), data.count <= Self.maxBytes,
@@ -1963,6 +1965,40 @@ OGEOF
     { echo "G1: $og_gate: a gated send no longer asks the gate first" >&2; bad=1; }
   [ "$(grep -cE 'inner[[:space:]]*\.[[:space:]]*send[[:space:]]*\(' "$og_root/$og_gate")" = 2 ] ||
     { echo "G1: $og_gate: the inner transport is sent more than its two ways" >&2; bad=1; }
+  # Round 29 E1 (owner, 2026-11-23, D381): the gate's allowances name the active library's addresses, set in one place
+  # from the session (never a fixed address), and Aurral only's connect is let out only while its reconnect runs.
+  for want in '            if let libraryBases, !libraryBases.contains(where: { isOnLibrary(url, base: $0) }) { return false }' \
+              '            if role == .main, reconnecting, aurralConnect, isAurralConnect(request, url: url) { return true }' \
+              '            if $0.reconnects == 0 { $0.loginURL = nil; $0.aurralConnect = false }'; do
+    og_once "$og_gate" "$want" || { echo "G1: $og_gate: the library-address rule changed (D381; not exactly once: $want)" >&2; bad=1; }
+  done
+  og_same "the offline gate's library addresses set off the session (D381)" "$(og_lines 'setLibraryBases[[:space:]]*\(' App)" \
+    "$og_model|offlineGate.setLibraryBases(session.map { \$0.endpoint.bases })"
+  og_same "Aurral only's connect allowance off the reconnect's login (D381)" "$(og_lines 'permitAurralConnect[[:space:]]*\(' App)" \
+    "App/AppModel+Offline.swift|if client.flavour.isAurral { offlineGate.permitAurralConnect() }"
+  # Round 29 E1 (D379; fix round 1): a library switch deletes only after its journal was saved. The journal is saved on
+  # one line (`saveLibrarySwitchJournal`); the per-scope erase is called once, in the switch's finish; the finish only
+  # from `runLibrarySwitch`; that only from a switch (after its journal's save succeeded: a library switch, an Aurral
+  # account switch), the launch's resume (a journal read back) and Try Again (the failed or read-back journal).
+  e1_switch="App/AppModel+LibrarySwitch.swift"
+  e1_source="App/AppModel+LibrarySource.swift"
+  og_same "the switch journal saved off its one line (D379)" "$(og_lines 'journal[[:space:]]*\.[[:space:]]*save[[:space:]]*\(' App)" \
+    "$e1_switch|try librarySource.journal.save(journal)"
+  og_same "a scope's downloads erased off the switch's finish (D379)" "$(og_lines 'AudioStore[[:space:]]*\.[[:space:]]*eraseScope[[:space:]]*\(' App)" \
+    "$e1_switch|try await Task.detached { try AudioStore.eraseScope(root: root, scope: scope) }.value"
+  og_same "the switch's finish called off its one line (D379)" "$(og_lines 'finishLibrarySwitch[[:space:]]*\(' App | grep -v '|func finishLibrarySwitch(')" \
+    "$e1_switch|try await finishLibrarySwitch(journal)"
+  og_same "a switch run off its pinned lines (D379)" "$(og_lines 'runLibrarySwitch[[:space:]]*\(' App | grep -v '|func runLibrarySwitch(')" \
+    "$(printf '%s\n' "$e1_switch|return await runLibrarySwitch(journal, kind: .changing)" \
+      "$e1_source|return await runLibrarySwitch(journal, kind: .changing)" \
+      "$e1_switch|_ = await self.runLibrarySwitch(journal, kind: .resuming)" \
+      "$e1_switch|_ = await runLibrarySwitch(journal, kind: librarySource.finishingKind)" | sort)"
+  for e1_fn in "$e1_switch|switchLibrary" "$e1_source|switchAurralAccount"; do
+    e1_order=$(awk -v fn="^    func ${e1_fn#*|}\\\\(" '$0 ~ fn {f=1} f && /guard saveLibrarySwitchJournal\(journal\) else/{print "save"} f && /runLibrarySwitch\(journal/{print "run"; exit}' "$og_root/${e1_fn%%|*}" | tr '\n' ' ')
+    [ "$e1_order" = "save run " ] || { echo "G1: ${e1_fn%%|*}: ${e1_fn#*|} deletes before its journal is saved (D379): $e1_order" >&2; bad=1; }
+  done
+  e1_resume=$(awk '/^    func resumeLibrarySwitchIfNeeded\(/{f=1} f && /case \.journal\(let journal\):/{print "read"} f && /runLibrarySwitch\(journal/{print "run"; exit}' "$og_root/$e1_switch" | tr '\n' ' ')
+  [ "$e1_resume" = "read run " ] || { echo "G1: $e1_switch: the launch finishes a switch without its journal (D379): $e1_resume" >&2; bad=1; }
 fi
 
 [ "$bad" = 0 ] || { echo "G1 check failed: route Lidarr writes through LidarrWriteGate (or extend the allowlist in $0)" >&2; exit 1; }

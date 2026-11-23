@@ -2,6 +2,8 @@ import DesignSystem
 import SwiftUI
 
 /// Sign in to the music server: one or more addresses (home first, then away), username, password.
+/// Round 29 E1 (owner, 2026-11-23, Q1; D377): first, "Where's your music?": Navidrome (this form, chosen by default) or
+/// Aurral 3 (`AurralFirstRunForm`, no Navidrome needed). While a library switch finishes, "Finishing the switch…" (D379).
 struct ConnectView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.magpieTheme) private var theme
@@ -19,17 +21,35 @@ struct ConnectView: View {
     /// Plain-http public addresses waiting for the owner's yes (security H2).
     @State private var unencrypted: [URL] = []
     @FocusState private var focus: Field?
+    @State private var source: FirstRunSource = .navidrome   // Round 29 E1 (D377)
 
     private enum Field: Hashable { case address(Int), username, password }
 
     var body: some View {
+        // Round 29 E1 (D379): never the sign-in (or the old library) while a switch finishes.
+        if model.librarySource.finishingSwitch {
+            FinishingSwitchView().magpieScreen()
+        } else {
+            connect
+        }
+    }
+
+    @ViewBuilder private var connect: some View {
         let p = themed.palette
         NavigationStack {
             ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
-                    Text("Your music server")
+                    // Round 29 E1 (D377): where the music is, first.
+                    Text(FirstRunCopy.title)
                         .magpieDisplay(.largeTitle)
+                        .accessibilityAddTraits(.isHeader)
+                    FirstRunChoiceRows(choice: $source).padding(.vertical, Tokens.Spacing.s)
+                    if source == .aurral {
+                        AurralFirstRunForm(choice: $source)
+                    } else {
+                    Text("Your music server")
+                        .font(.headline)
                         .accessibilityAddTraits(.isHeader)
                     Text("Where your songs live. We'll reach it at home and when you're out.")
                         .font(.body).foregroundStyle(p.ink2Color)
@@ -104,13 +124,14 @@ struct ConnectView: View {
                             .id("connect-error")
                     }
                     localNetworkButtons
+                    }   // Round 29 E1: Navidrome's form
                 }
                 .padding(.horizontal, Tokens.Spacing.largeTitleMargin)
                 .padding(.top, Tokens.Spacing.xxl)
                 .padding(.bottom, 120)
             }
             .scrollDismissesKeyboard(.interactively)
-            .safeAreaInset(edge: .bottom) { continueButton }
+            .safeAreaInset(edge: .bottom) { if source == .navidrome { continueButton } }   // Round 29 E1: Aurral's form has its own
             .onChange(of: error) { _, new in
                 if new != nil { withAnimation { proxy.scrollTo("connect-error", anchor: .center) } }
             }
@@ -124,6 +145,7 @@ struct ConnectView: View {
         // T2 fix C1: a saved session whose address has no consent yet: ask, and fill in the form either way.
         .onChange(of: model.savedSessionAwaitingConsent, initial: true) { _, pending in
             guard let pending else { return }
+            source = .navidrome   // Round 29 E1: a saved Navidrome waiting for consent
             addresses = pending.bases.map(\.absoluteString)
             username = pending.username
             error = ConnectErrorCopy.savedSessionNeedsConsent

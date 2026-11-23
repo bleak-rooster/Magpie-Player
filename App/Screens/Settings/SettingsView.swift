@@ -94,7 +94,11 @@ struct SettingsView: View {
     @ViewBuilder private func row(_ page: SettingsPage) -> some View {
         switch page {
         case .account:
-            SettingsServiceRow(title: SettingsCopy.navidrome, symbol: "server.rack", summary: SettingsSummaries.account(model))
+            // Round 29 E1 (D378): in Aurral only, Navidrome isn't the library: "Not in use" or "Not connected".
+            SettingsServiceRow(title: SettingsCopy.navidrome, symbol: "server.rack",
+                               summary: model.isAurralOnly
+                                   ? SettingsSummary(model.librarySource.navidromeBeside == nil ? "Not connected" : "Not in use")
+                                   : SettingsSummaries.account(model))
         case .lidarr:
             SettingsServiceRow(title: SettingsCopy.lidarr, symbol: "tray.and.arrow.down", summary: SettingsSummaries.requests(model))
         case .aurral:

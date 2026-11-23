@@ -168,6 +168,8 @@ public enum CarPlayState: Sendable, Hashable {
     case localNetworkPending
     /// T23: offline mode is on (or the server is unreachable): only what's on the phone shows.
     case offline
+    /// Round 29 E1 fix round 1 (design H2, D379): a library switch is under way on the phone.
+    case switching
 
     /// D3: the symbol shown with the state's text, for the states that have one.
     public var statusSymbol: String? {
@@ -208,6 +210,7 @@ public enum CarPlayRows {
         case .localNetworkDenied: ("state.localNetworkDenied", "Local network access is off for Magpie")
         case .localNetworkPending: ("state.localNetworkPending", "Open Magpie on your iPhone once to allow local network access")
         case .offline: ("state.offline", "You're offline")
+        case .switching: ("state.switching", "Changing where your library plays from")
         }
         return [CPSectionModel(header: nil, rows: [CPRowModel(id: id, title: title, action: .none,
                                                               statusSymbol: state.statusSymbol)])]

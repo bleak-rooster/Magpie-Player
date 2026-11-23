@@ -735,5 +735,34 @@ for entry in "${d29_inplace[@]}"; do
 done
 planted+=("${d29_inplace[@]}")
 
+# Round 29 E1 (owner, 2026-11-23, D379, D381): a fixed address in the gate's library rule; a deletion before the switch
+# journal's save (the erase moved ahead of it, and a second erase elsewhere); the journal saved a second way; Aurral's
+# connect let out off the reconnect.
+e1_inplace=(
+  "App/AppModel.swift|sed|s/offlineGate.setLibraryBases(session.map { \$0.endpoint.bases })/offlineGate.setLibraryBases([URL(fileURLWithPath: \"\/\")])/"
+  "Packages/MagpieKit/Sources/MagpieCore/OfflineGate.swift|sed|s/!libraryBases.contains(where: { isOnLibrary(url, base: \$0) })/!libraryBases.isEmpty/"
+  "App/AppModel+LibrarySwitch.swift|sed|s/^            try librarySource.journal.save(journal)$/            try? await finishLibrarySwitch(journal); try librarySource.journal.save(journal)/"
+  "App/AppModel+LibrarySwitch.swift|sed|s/^        guard saveLibrarySwitchJournal(journal) else { return .couldNotSave }$/        _ = await runLibrarySwitch(journal, kind: .changing); guard saveLibrarySwitchJournal(journal) else { return .couldNotSave }/"
+  "App/AppModel+LibrarySource.swift|sed|s/^        guard saveLibrarySwitchJournal(journal) else { return .couldNotSave }$/        _ = saveLibrarySwitchJournal(journal)/"
+  "App/AppModel+LibrarySwitch.swift|append|extension AppModel { func plantedErase(_ s: String) throws { try AudioStore.eraseScope(root: dataDirectory, scope: s) } }"
+  "App/AppModel+LibrarySource.swift|append|extension AppModel { func plantedJournal(_ j: LibrarySwitchJournal) throws { try librarySource.journal.save(j) } }"
+  "App/AppModel+LibrarySource.swift|append|extension AppModel { func plantedConnect() { offlineGate.permitAurralConnect() } }"
+)
+for entry in "${e1_inplace[@]}"; do
+  rel="${entry%%|*}" rest="${entry#*|}"
+  mode="${rest%%|*}" text="${rest#*|}"
+  file="$work/$rel"
+  cp "$file" "$file.orig"
+  if [ "$mode" = append ]; then printf '%b\n' "$text" >> "$file"; else sed -i '' "$text" "$file"; fi
+  if cmp -s "$file.orig" "$file"; then echo "selftest: the plant didn't apply: $entry" >&2; failed=1
+  elif out=$("$work/scripts/check-writes.sh" 2>&1); then
+    echo "selftest: NOT caught: $entry" >&2; failed=1
+  elif ! grep -qE 'G1:' <<< "$out"; then
+    echo "selftest: failed without a G1 reason: $entry" >&2; failed=1
+  fi
+  cp "$file.orig" "$file"; rm -f "$file.orig"
+done
+planted+=("${e1_inplace[@]}")
+
 [ "$failed" = 0 ] || exit 1
 echo "check-writes selftest: all ${#planted[@]} planted violations and ${#weakened[@]} allow-list weakenings caught; the clean tree passes"

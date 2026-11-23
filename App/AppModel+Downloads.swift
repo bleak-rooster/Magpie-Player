@@ -24,7 +24,8 @@ extension AppModel {
             store: store, fetcher: audioFetcher, network: network,
             preferences: { [weak self] in self?.preferences.downloads ?? .defaultValue },
             url: { [weak self] song, quality in
-                self?.session?.client.streamURL(songId: song.id, maxBitRate: quality.maxBitRate, format: quality.format)
+                guard self?.libraryURLsAllowed == true else { return nil }   // Round 29 E1 (D378, D383)
+                return self?.session?.client.streamURL(songId: song.id, maxBitRate: quality.maxBitRate, format: quality.format)
             },
             coverURL: { [weak self] id in self?.coverArtURL(id, size: DownloadManager.coverSize) },
             // Manual downloads also wait while the server is suspect (Task 14): they'd only fail.
@@ -39,6 +40,9 @@ extension AppModel {
         (backgroundAudioFetcher as? BackgroundAudioFetcher)?.onEventsFinished = { @MainActor [weak self] in
             await self?.downloads?.deliveriesSettled()
         }
+        // Round 29 E1 fix round 1 (task I4, D382): busy holds downloads and covers until its wake.
+        manager.isLibraryBusy = { [weak self] in self?.isLibraryBusy ?? false }
+        manager.onLibraryBusy = { [weak self] seconds in self?.noteLibraryBusy(seconds: seconds) }
         applyLaunchPresence(to: manager)   // P1: a launch in the background starts held
         // Task 13: songs on the phone play from it; one that lands or leaves re-sends the songs after the current one.
         manager.onLocalFilesChanged = { [weak self, weak manager] in

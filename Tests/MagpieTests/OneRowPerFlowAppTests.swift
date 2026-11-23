@@ -446,8 +446,9 @@ final class Aurral3Routing: HTTPTransport, @unchecked Sendable {
     // MARK: - D364: others' playlists, the non-admin hint
 
     /// A user who isn't Navidrome's admin sees none of Aurral 3's private copies: their own items keep D271's rows ("Not
-    /// ready yet"); the hint stays hidden while playing the library from Aurral only can't be chosen (no dead pointer).
-    @Test func nonAdmin_itemRowsWithoutHint() async throws {
+    /// ready yet"). Round 29 E1 (carry-in 4, D364, D376): Aurral only can be chosen on Aurral 3, so their own rows carry
+    /// the hint; it stays hidden for others' rows and once Aurral only is on.
+    @Test func nonAdmin_itemRowsWithHint() async throws {
         q6Fixture()
         nav.lists = ["pl-own": ("Mixtape", ["m1", "m2"])]
         natives = [NativeRow(id: "pl-own", name: "Mixtape", path: "", sync: false)]
@@ -462,8 +463,9 @@ final class Aurral3Routing: HTTPTransport, @unchecked Sendable {
         #expect(Set(model.unpublishedRecipeFlows.map(\.id)) == ["flow-chill", "flow-focus"])
         for row in model.discover.itemRows {
             #expect(model.discoverItemState(row.item, mine: row.mine).text == DiscoverPagesCopy.notReady)
-            #expect(model.discoverItemHint(row.item, mine: row.mine) == nil)
+            #expect(model.discoverItemHint(row.item, mine: row.mine) == (row.mine ? DiscoverLeftoversCopy.aurralOnlyHint : nil))
         }
+        #expect(model.aurralOnlyCanBeChosen)
         #expect(DiscoverLeftoversCopy.aurralOnlyHint
                 == "Plays when your library plays from Aurral only. You can switch in Settings \u{203A} Aurral.")
     }
