@@ -359,6 +359,7 @@ extension AppModel {
         _ = try await withReachabilityDeadline(Self.loginDeadline) { try await client.connect() }
         try sessionStore.save(endpoint: endpoint, credentials: credentials)
         librarySource.navidromeBeside = SavedSession(endpoint: endpoint, credentials: credentials)
+        favouriteMirror.forget()   // Round 29 E3 fix round 1 (I1): the mirror's work for any other account stops
     }
 
     /// Settings › Navidrome › Sign out in Aurral only: only Navidrome goes (the mirror stops); the library, its
@@ -367,6 +368,7 @@ extension AppModel {
         guard isAurralOnly else { return signOut() }
         sessionStore.clear()
         librarySource.navidromeBeside = nil
+        favouriteMirror.forget()   // Round 29 E3 fix round 1 (I1): the mirror stops at once
     }
 
     /// What Settings › Aurral › Sign Out does (D378): in Aurral only with Navidrome signed in it is a switch to
