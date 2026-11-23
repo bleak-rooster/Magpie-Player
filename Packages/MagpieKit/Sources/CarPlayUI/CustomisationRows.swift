@@ -43,11 +43,14 @@ public struct CPLayout: Sendable, Hashable {
     public var tab: CarPlayTab
     /// Round 27 H (D300): Settings › CarPlay › Flows with your playlists, as it applies now.
     public var flowsWithPlaylists: Bool
+    /// Round 29 C (D368): Settings › Aurral › Aurral playlists, as it applies now.
+    public var aurralPlaylistPlacement: AurralPlaylistPlacement
 
     public init(home: [HomeSection], library: [LibraryRow], offline: Bool, tab: CarPlayTab = .playlists,
-                flowsWithPlaylists: Bool = false) {
+                flowsWithPlaylists: Bool = false, aurralPlaylistPlacement: AurralPlaylistPlacement = .defaultValue) {
         self.home = home; self.library = library; self.offline = offline; self.tab = tab
         self.flowsWithPlaylists = flowsWithPlaylists
+        self.aurralPlaylistPlacement = aurralPlaylistPlacement
     }
 }
 
@@ -66,7 +69,9 @@ public struct CPLayoutChange: Sendable, Hashable {
     public init(from old: CPLayout, to new: CPLayout) {
         self.init(reloadsHome: old.home != new.home || old.offline != new.offline, redrawsLibrary: old.library != new.library,
                   // Round 27 H (D300): the Playlists tab is read once, so the switch builds the tabs again.
-                  rebuildsTabs: old.tab != new.tab || old.flowsWithPlaylists != new.flowsWithPlaylists)
+                  // Round 29 C (D368): so does the Aurral playlists choice (Playlists and Discover both change).
+                  rebuildsTabs: old.tab != new.tab || old.flowsWithPlaylists != new.flowsWithPlaylists
+                      || old.aurralPlaylistPlacement != new.aurralPlaylistPlacement)
     }
 }
 

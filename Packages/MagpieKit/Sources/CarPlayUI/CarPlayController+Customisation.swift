@@ -73,6 +73,9 @@ public protocol CarPlayCustomisationLibrary: AnyObject {
     func discoverOwnerCaption(playlistId: String) -> String?
     /// Round 27 H (D300): whether Flows with your playlists applies now (false by default). Observable.
     var flowsWithPlaylists: Bool { get }
+    /// Round 29 C (owner, 2026-11-23; D368): Settings › Aurral › Aurral playlists as it applies now (In Discover by
+    /// default). Observable.
+    var aurralPlaylistPlacement: AurralPlaylistPlacement { get }
     /// Round 28 O4 fix round 1 (design H2): offline because the owner turned Offline mode on (not by itself). Observable.
     var isOfflineByChoice: Bool { get }
     /// Round 28 O4 fix round 1 (design H5): the artist's songs on the phone on other artists' albums ("Songs on this
@@ -82,6 +85,7 @@ public protocol CarPlayCustomisationLibrary: AnyObject {
 
 extension CarPlayCustomisationLibrary {
     public var flowsWithPlaylists: Bool { false }
+    public var aurralPlaylistPlacement: AurralPlaylistPlacement { .defaultValue }
     public var isOfflineByChoice: Bool { false }
     public func artistSongsOnPhone(id: String) async -> [Song] { [] }
     public func notePlaylistPlayed(id: String) {}
@@ -273,7 +277,7 @@ extension CarPlayController {
 
     private static func layout(of library: any CarPlayLibrary) -> CPLayout {
         CPLayout(home: library.homeSections, library: library.libraryRows, offline: library.isOffline, tab: library.carPlayTab,
-                 flowsWithPlaylists: library.flowsWithPlaylists)
+                 flowsWithPlaylists: library.flowsWithPlaylists, aurralPlaylistPlacement: library.aurralPlaylistPlacement)
     }
 
     /// The screens of the destinations added with the layout. Each reads through the library, which offline reads the
