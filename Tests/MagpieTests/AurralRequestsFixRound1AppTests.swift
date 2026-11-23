@@ -100,7 +100,7 @@ import Testing
         _ = await model.tryAurralAlbumAgain(group)
         #expect(model.aurralAlbumControl(Self.album) == .asked(.couldntGet(1)), "the phase is left alone")
         f.aurral.setActivity([StubAurral.activity(id: "t", kind: "track_download", status: "failed", track: "Low Tide",
-                                                  jobId: "job-a2")])
+                                                  jobId: "job-a2", albumId: "7")])
         await model.loadAurralActivity()
         #expect(model.aurralAlbumRetryable(group))
     }
@@ -177,5 +177,53 @@ import Testing
         model.disconnectLidarr()
         #expect(model.lidarr == nil && f.lidarrStore.load() == nil)
         #expect(!f.transport.navidrome.requests.contains { $0.url?.port == 8686 }, "forgetting sends nothing")
+    }
+
+    // MARK: - Fix round 2: signing out of Aurral forgets what this phone asked it for
+
+    @Test func signOut_forgetsTheRequestsSentFromHere() async throws {
+        let model = try await f.aurralOnly()
+        _ = await model.getAurralAlbum(Self.album)
+        let connection = try #require(model.discover.connection)
+        let key = AppModel.aurralOwnRequestsKeyPrefix + AppModel.aurralAccountKey(connection)
+        #expect(f.defaults.data(forKey: key) != nil)
+        model.signOut()
+        #expect(f.defaults.data(forKey: key) == nil, "a sign-out keeps no list of this account's requests")
+        let again = try await f.aurralOnly()
+        defer { again.signOut() }
+        #expect(again.aurralAlbumControl(Self.album) == .offer)
+    }
+
+    // MARK: - Fix round 2 (R1)
+
+    /// After a relaunch an album's Try again reaches only that album's own songs: one own album plus one own failed song
+    /// from another album: the album isn't retryable and no retry is sent.
+    @Test func relaunch_albumRetryOnlyItsOwnSongs() async throws {
+        let model = try await f.aurralOnly()
+        _ = await model.getAurralAlbum(Self.album)
+        await model.getAurralSong(Self.song)   // job-s1, the user's own, on another album
+        let group = try #require(Self.album.mbid)
+        let next = await f.relaunch()
+        defer { next.signOut() }
+        await next.refreshAurralCapabilities(force: true)
+        f.aurral.setAlbumProgress("7", status: "partial", total: 2, available: 1, failed: 1)
+        f.aurral.setActivity([StubAurral.activity(id: "other", kind: "track_download", status: "failed", track: "Low Tide",
+                                                  jobId: "job-s1", albumId: "99")])
+        await next.restoreAurralAlbum(group)
+        #expect(next.aurralAlbumControl(Self.album) == .asked(.couldntGet(1)))
+        #expect(!next.aurralAlbumRetryable(group), "another album's failed song is never this album's")
+        let before = aurralWrites.count
+        _ = await next.tryAurralAlbumAgain(group)
+        #expect(aurralWrites.count == before, "no retry sent")
+        let saved = try own(next)
+        #expect(saved.albumJobs["7"] == ["job-a1", "job-a2"] && saved.jobIds.contains("job-s1"),
+                "each own album keeps its own songs; the other song stays the user's own, but not this album's")
+        // The album's own failed song is retryable, once.
+        f.aurral.setActivity([StubAurral.activity(id: "mine", kind: "track_download", status: "failed", track: "Low Tide",
+                                                  jobId: "job-a2", albumId: "7")])
+        await next.loadAurralActivity()
+        #expect(next.aurralAlbumRetryable(group))
+        _ = await next.tryAurralAlbumAgain(group)
+        #expect(Array(aurralWrites.dropFirst(before)) == ["POST /api/playlists/jobs/job-a2/retry"])
     }
 }

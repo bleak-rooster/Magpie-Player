@@ -136,6 +136,7 @@ extension AppModel {
     /// `scope`: the account whose Discover keys go (sign-out passes the one it is signing out of, as the session is
     /// already gone by then: R24A fix round 1, I1).
     private func disconnectAurral(scope: String?) {
+        forgetAurralRequests()   // Round 29 E4 fix round 2: the requests this phone sent for this account go with it
         endAurralSession()
         discover.store.clear()
         discover.use(nil)

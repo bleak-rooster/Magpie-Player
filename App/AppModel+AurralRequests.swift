@@ -16,10 +16,28 @@ struct AurralOwnRequests: Codable, Equatable {
     var albumIds: [String] = []
     /// The library album id each release group was asked for as (the album page finds its progress again).
     var albums: [String: String] = [:]
+    /// Fix round 2 (re-review R1): each own album's own songs (job ids), filled only when Aurral made the album, so an
+    /// album's Try again after a relaunch reaches only that album's songs.
+    var albumJobs: [String: [String]] = [:]
+
+    init() {}
+
+    /// Requests saved before fix round 2 have no `albumJobs`.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        jobIds = try c.decodeIfPresent([String].self, forKey: .jobIds) ?? []
+        albumIds = try c.decodeIfPresent([String].self, forKey: .albumIds) ?? []
+        albums = try c.decodeIfPresent([String: String].self, forKey: .albums) ?? [:]
+        albumJobs = try c.decodeIfPresent([String: [String]].self, forKey: .albumJobs) ?? [:]
+    }
 
     mutating func add(jobs: [String] = [], album: String? = nil) {
         jobIds = Array((jobIds.filter { !jobs.contains($0) } + jobs).suffix(Self.cap))
-        if let album { albumIds = Array((albumIds.filter { $0 != album } + [album]).suffix(Self.cap)) }
+        if let album {
+            albumIds = Array((albumIds.filter { $0 != album } + [album]).suffix(Self.cap))
+            albumJobs[album] = Array(jobs.prefix(Self.cap))
+            albumJobs = albumJobs.filter { albumIds.contains($0.key) }   // bounded with the albums kept
+        }
     }
 
     /// Fix round 1 (task M6): the library album a release group was asked as, so the page finds its progress again after
@@ -99,6 +117,16 @@ extension AppModel {
         aurralGetting.own = saved
     }
 
+    /// Fix round 2: signing out of Aurral (or forgetting it) forgets the requests this phone sent for that account and
+    /// when it last saw Lidarr there; nothing is sent. Signing in again starts with nothing of its own.
+    func forgetAurralRequests() {
+        if let key = aurralOwnKey { appDefaults.removeObject(forKey: key) }
+        if let connection = discover.connection {
+            appDefaults.removeObject(forKey: Self.aurralLidarrSeenKeyPrefix + Self.aurralAccountKey(connection))
+        }
+        aurralGetting.resetAccount()
+    }
+
     private func saveAurralOwn(_ change: (inout AurralOwnRequests) -> Void) {
         syncAurralOwn()
         change(&aurralGetting.own)
@@ -172,7 +200,7 @@ extension AppModel {
     func restoreAurralAlbum(_ group: MBID) async {
         syncAurralOwn()
         if aurralGetting.albums[group] == nil, let id = aurralGetting.own.albums[group.rawValue] {
-            let jobs = aurralGetting.own.albumIds.contains(id) ? aurralGetting.own.jobIds : []
+            let jobs = aurralGetting.own.albumJobs[id] ?? []   // fix round 2 (R1): only this album's own songs
             aurralGetting.albums[group] = AurralAlbumAskState(albumId: id, jobIds: jobs, phase: .asked, askedAt: discover.now())
         }
         await refreshAurralAlbum(group)
@@ -184,7 +212,7 @@ extension AppModel {
     private func aurralAlbumRetryItems(_ group: MBID) -> [AurralActivity] {
         guard let asked = aurralGetting.albums[group] else { return [] }
         return (aurralGetting.activity ?? []).filter {
-            $0.jobId.map(asked.jobIds.contains) == true && canTryAurralRequestAgain($0)
+            $0.albumId == asked.albumId && $0.jobId.map(asked.jobIds.contains) == true && canTryAurralRequestAgain($0)   // R1
         }
     }
 
@@ -199,17 +227,19 @@ extension AppModel {
 
     /// Couldn't get n songs › Try again: the album's own songs that failed or were stopped, each tried again once.
     func tryAurralAlbumAgain(_ group: MBID) async -> String? {
-        guard let asked = aurralGetting.albums[group] else { return nil }
+        guard aurralGetting.albums[group] != nil else { return nil }
         let key = "album-retry:" + group.rawValue
         guard !aurralGetting.sending.contains(key) else { return nil }
         aurralGetting.sending.insert(key)
         defer { aurralGetting.sending.remove(key) }
+        let account = aurralGetting.ownAccount
         await loadAurralActivity()
-        _ = asked
+        guard aurralOwnKey == account else { return nil }   // fix round 2 (m1)
         let items = aurralAlbumRetryItems(group)
         guard !items.isEmpty else { return nil }   // fix round 1 (task M4): nothing to try again: the phase stays
         var message: String?
         for item in items { message = await tryAurralRequestAgain(item) ?? message }
+        guard aurralOwnKey == account else { return nil }   // fix round 2 (m1): another account meanwhile
         aurralGetting.albums[group]?.phase = .gettingSongs(done: 0, of: max(1, items.count))
         aurralGetting.albums[group]?.askedAt = discover.now()
         await refreshAurralAlbum(group)
@@ -258,7 +288,7 @@ extension AppModel {
         let account = aurralGetting.ownAccount
         do {
             let items = try await client.activity()
-            guard aurralGetting.ownAccount == account else { return }   // another account meanwhile
+            guard aurralOwnKey == account else { return }   // another account meanwhile (fix round 2, m1)
             aurralGetting.activity = items
             aurralGetting.activityFailed = false
             noteAurralLidarr(in: items)
