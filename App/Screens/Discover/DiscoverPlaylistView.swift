@@ -517,6 +517,12 @@ struct DiscoverListView: View {
                 OwnerCaption(owner: model.discoverOwnerCaption(row: row), signedInUser: nil)
                 Label(state.text, systemImage: state.symbol)
                     .font(.footnote).foregroundStyle(themed.palette.ink2Color)
+                // Round 29 E2 (B's D364, Q7; plan §8): under the user's own item, while Aurral only can be chosen.
+                if let hint = model.discoverItemHint(item, mine: mine) {
+                    Label(hint, systemImage: AurralModeCopy.hintSymbol)
+                        .font(.footnote).foregroundStyle(themed.palette.ink2Color)
+                        .accessibilityIdentifier("discover-item-hint-\(item.id)")
+                }
             }
             Spacer(minLength: 0)
         }

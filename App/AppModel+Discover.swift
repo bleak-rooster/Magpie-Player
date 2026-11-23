@@ -171,6 +171,7 @@ extension AppModel {
             appDefaults.removeObject(forKey: Self.discoverHiddenPlaylistsKey(scope))   // R26L (D273)
             appDefaults.removeObject(forKey: Self.discoverLeftoversKey(scope))   // Round 29 B (D362)
             appDefaults.removeObject(forKey: Self.discoverLeftoversUncountedKey(scope))   // Round 29 B fix round 1 (M7)
+            appDefaults.removeObject(forKey: Self.aurralOnlyOwnPlaylistsKeyPrefix + scope)   // Round 29 E2 fix round 1 (I2)
             forgetAutoDownloadRecords(scope: scope)   // R22A (D186)
         }
         syncLibraryScope()
@@ -211,6 +212,9 @@ extension AppModel {
     /// Round 13 Z2: only through `refreshDiscover(force:)` / `refreshDiscover(waitingAtMost:)`, one read at a time.
     func performDiscoverRead(force: Bool = false) async {
         guard let client = aurralClient, session != nil, !isOffline, let scope = navidromeScope else { return }
+        // Round 29 E2 (D384): in Aurral only, Aurral's own list: one row per item, no Navidrome playlist read.
+        if isAurralOnly { return await performAurralOnlyDiscoverRead(client: client, scope: scope, force: force) }
+        // Round 29 E2 end
         if !force, let at = discover.statusReadAt, discover.now().timeIntervalSince(at) < 30, !discover.playlists.isEmpty { return }
         let account = discover.connection?.account
         let status: AurralStatus
@@ -443,6 +447,9 @@ extension AppModel {
                                       budget: DiscoverLookupBudget? = nil,
                                       landed: ((String, Song?) -> Void)? = nil) async -> (copies: [String: Song], complete: Bool) {
         guard session != nil, !isOffline, !songs.isEmpty else { return ([:], songs.isEmpty) }
+        // Round 29 E2 (D384): no D59 swap in Aurral only: Aurral's page already plays the library's songs.
+        if isAurralOnly { return ([:], true) }
+        // Round 29 E2 end
         var complete = true
         var failed = Set<String>()
         let index = await discoverMatchIndex()

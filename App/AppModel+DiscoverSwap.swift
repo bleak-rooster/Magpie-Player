@@ -16,6 +16,7 @@ extension AppModel {
     /// song seen (Discover is read first if nothing is known yet).
     func aurralCopiesInOwnPlaylist(_ playlist: Playlist, songs: [Song]) async -> [Int: Song] {
         guard aurralSetUp, !isOffline, canEdit(playlist), !isDiscoverPlaylist(playlist) else { return [:] }
+        guard !isAurralOnly else { return [:] }   // Round 29 E2 (D384): no D59 swap in Aurral only (one library)
         if knownAurralSongIds.isEmpty { await readFlowSongs() }
         let known = knownAurralSongIds
         let flow = songs.enumerated().filter { known.contains($0.element.id) }

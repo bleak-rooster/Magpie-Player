@@ -17,7 +17,8 @@ extension AppModel {
 
     /// Reads the Finds setup of the current Lidarr and Navidrome account (nil unless both are there).
     func reloadFindsSetup() {
-        guard let lidarrScope, let navidromeScope else {
+        // Round 29 E2 (D387, Q2): no Finds in Aurral only (as without a Lidarr): nothing of it shows or is set up.
+        guard !hidesFindsAndTries, let lidarrScope, let navidromeScope else {
             if findsSetup != nil { findsSetup = nil }
             syncFindsIdentity()   // FM2: the Finds library is known per Navidrome account, with a Lidarr or not
             return
@@ -87,7 +88,8 @@ extension AppModel {
 
     /// Navidrome's library folders (`/api/library`).
     func navidromeLibraries() async throws -> [NavidromeLibrary] {
-        try await request { try await $0.libraries() }
+        guard libraryListsLibraries else { throw NavidromeError.notOnThisServer }   // Round 29 E2 (D386): nothing sent
+        return try await request { try await $0.libraries() }
     }
 
     /// Deletes in Finds can't be undone when Lidarr's recycle bin is unset (G3, D10). Advice only (G5).
@@ -168,7 +170,9 @@ extension AppModel {
 
     /// The shelf now: the Finds library's songs, finds on their way, New finds.
     func findsShelf(now: Date = Date()) -> FindsShelf {
-        FindsShelf(songs: findSongs, requests: requests, played: playedFinds, now: now)
+        // Round 29 E2 (D387): no Finds shelf in Aurral only, whatever Lidarr's requests hold.
+        if hidesFindsAndTries { return FindsShelf(songs: [], requests: [], played: [], now: now) }
+        return FindsShelf(songs: findSongs, requests: requests, played: playedFinds, now: now)
     }
 
     /// Reads the Finds library's songs again. A failure keeps what was read before. The finds identity reads the

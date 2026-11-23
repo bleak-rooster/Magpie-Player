@@ -22,7 +22,7 @@ struct LibraryView: View {
             VStack(alignment: .leading, spacing: Tokens.Spacing.xxl) {
                 OfflineNoticeRow()   // fix round 1 (design H5): at accessibility sizes, it scrolls away
                 rows
-                if model.showsRecentlyAddedGrid { recentlyAdded }
+                if model.showsRecentlyAddedGrid, model.libraryOffersRecentlyAdded { recentlyAdded }   // Round 29 E2 (D386)
             }
             .padding(.vertical, Tokens.Spacing.s)
         }

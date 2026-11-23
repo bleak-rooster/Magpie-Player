@@ -159,9 +159,13 @@ struct LibrarySourceSection: View {
             } header: {
                 Text(LibrarySourceCopy.rowTitle)
             } footer: {
-                if let footer = LibrarySourceCopy.footer(choice) {
-                    Text(footer).accessibilityIdentifier("library-source-footer")
+                // Round 29 E2 fix round 1 (M1, D386): E1's line, then, in Aurral only, "Aurral keeps one library."
+                let lines = model.librarySourceFooterLines
+                VStack(alignment: .leading, spacing: 4) {
+                    if let first = lines.first { Text(first).accessibilityIdentifier("library-source-footer") }
+                    if lines.count > 1 { Text(lines[1]).accessibilityIdentifier("library-source-one-library") }
                 }
+                // Round 29 E2 end
             }
             .task(id: model.discover.connection?.account.username) {
                 // Design M6: the version decides whether Aurral only can be picked; read it when the page opens.

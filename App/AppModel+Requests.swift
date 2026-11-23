@@ -187,6 +187,9 @@ extension AppModel {
         LibraryAccess(
             startScan: { [weak self] in
                 guard let self else { return }
+                // Round 29 E2 fix round 1 (M4, D387): never in Aurral only (Aurral scans itself).
+                guard await self.libraryGates.scan else { throw NavidromeError.notOnThisServer }
+                // Round 29 E2 end
                 try await self.request { try await $0.startScan(target: nil) }
             },
             isScanning: { [weak self] in

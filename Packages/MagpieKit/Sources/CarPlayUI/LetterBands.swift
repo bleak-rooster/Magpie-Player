@@ -44,6 +44,9 @@ public struct CPSongIndex: Sendable, Hashable {
     public var total: Int
     /// The first offset at or after A, F, K, P and U, then the first past Z.
     public var starts: [Int]
+    /// Round 29 E2 fix round 1 (I1, D388): a last row saying the list isn't every song (Aurral only reads at most a cap,
+    /// with no count of the rest: "Find more songs with Search."); nil for a complete index.
+    public var note: String?
 
     public init(total: Int, starts: [Int]) {
         let total = max(0, total)
@@ -175,7 +178,7 @@ extension CarPlayRows {
                 (.songRange(title: title, ranges: slice(ranges, range)), nil)
             }
         }
-        return bandScreen(columns, kind: .songs, maxItems: maxItems)
+        return bandScreen(columns, kind: .songs, maxItems: maxItems, note: index.note)   // Round 29 E2 fix round 1 (I1)
     }
 
     /// A song group's page (a leaf): letter sections in the order read, each song playing the page from it. Round 24

@@ -11,7 +11,8 @@ import NavidromeKit
 /// keeps `getArtists` (any Subsonic server) and off reads `/api/artist` with no role filter.
 extension AppModel {
     func libraryArtists() async throws -> [Artist] {
-        if preferences.layout.albumArtistsOnly { return try await request { try await $0.artists() } }
+        // Round 29 E2 (D386): no native list of every artist in Aurral only: album artists (`getArtists`).
+        if preferences.layout.albumArtistsOnly || !libraryGates.nativeFilters { return try await request { try await $0.artists() } }
         return try await request { try await $0.allArtists() }
     }
 }

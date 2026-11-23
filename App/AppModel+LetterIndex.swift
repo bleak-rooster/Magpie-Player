@@ -18,6 +18,7 @@ extension AppModel {
 
     /// Songs in title order from server offset `start`.
     func songsWindow(from start: Int) async throws -> PagedRead<Song> {
+        if isAurralOnly { return try await aurralOnlySongsWindow(from: start) }   // Round 29 E2 (D386)
         let end = start + Self.songsPageSize
         let page = try await request { try await $0.songsPage(start: start, end: end, sort: "title") }
         return PagedRead(items: page.songs, next: end, end: end >= page.total)
@@ -32,6 +33,7 @@ extension AppModel {
 
     /// The first song offset at or after `letter` in title order.
     func songOffset(forLetter letter: String) async throws -> Int {
+        guard libraryOffersLetterIndex else { throw NavidromeError.notOnThisServer }   // Round 29 E2 (D386): no A–Z list
         let total = try await request { try await $0.songTitle(at: 0) }.total
         return try await LetterIndex.seek(letter, total: total) { offset in
             try await self.request { try await $0.songTitle(at: offset) }.title
