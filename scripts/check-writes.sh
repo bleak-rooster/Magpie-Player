@@ -1852,6 +1852,7 @@ App/AurralConnectionStore.swift|var customMirror: Mirror { Mirror(self, children
 App/Downloads/DownloadManager.swift|let data = try Data(contentsOf: fetched.file)
 App/Downloads/DownloadManager.swift|try await AVURLAsset(url: $0).load(.isPlayable)
 App/Downloads/DownloadManager+Removal.swift|data = try Data(contentsOf: url)
+App/LibrarySwitchJournal.swift|do { data = try Data(contentsOf: url) } catch {
 App/LidarrConnectionStore.swift|var customMirror: Mirror { Mirror(self, children: ["": Redactor.sanitize(base)]) }
 App/Network/NWBrowserLocalNetworkProber.swift|let connection = NWConnection(host: NWEndpoint.Host(host), port: port, using: .tcp)
 App/Screens/Artist/LidarrTopSongs.swift|guard let data = try? Data(contentsOf: url), data.count <= Self.maxBytes,
@@ -1963,6 +1964,31 @@ OGEOF
     { echo "G1: $og_gate: a gated send no longer asks the gate first" >&2; bad=1; }
   [ "$(grep -cE 'inner[[:space:]]*\.[[:space:]]*send[[:space:]]*\(' "$og_root/$og_gate")" = 2 ] ||
     { echo "G1: $og_gate: the inner transport is sent more than its two ways" >&2; bad=1; }
+  # Round 29 E1 (owner, 2026-11-23, D381): the gate's allowances name the active library's addresses, set in one place
+  # from the session (never a fixed address), and Aurral only's connect is let out only while its reconnect runs.
+  for want in '            if let libraryBases, !libraryBases.contains(where: { isOnLibrary(url, base: $0) }) { return false }' \
+              '            if role == .main, reconnecting, aurralConnect, isAurralConnect(request, url: url) { return true }' \
+              '            if $0.reconnects == 0 { $0.loginURL = nil; $0.aurralConnect = false }'; do
+    og_once "$og_gate" "$want" || { echo "G1: $og_gate: the library-address rule changed (D381; not exactly once: $want)" >&2; bad=1; }
+  done
+  og_same "the offline gate's library addresses set off the session (D381)" "$(og_lines 'setLibraryBases[[:space:]]*\(' App)" \
+    "$og_model|offlineGate.setLibraryBases(session.map { \$0.endpoint.bases })"
+  og_same "Aurral only's connect allowance off the reconnect's login (D381)" "$(og_lines 'permitAurralConnect[[:space:]]*\(' App)" \
+    "App/AppModel+Offline.swift|if client.flavour.isAurral { offlineGate.permitAurralConnect() }"
+  # Round 29 E1 (D379): a library switch deletes only after its journal was saved. The journal is saved in one place;
+  # the per-scope erase is called in one place, the switch's finish, which only the save's caller (after the save) and
+  # the launch's resume (a journal read back) call.
+  e1_switch="App/AppModel+LibrarySwitch.swift"
+  og_same "the switch journal saved off its one line (D379)" "$(og_lines 'journal[[:space:]]*\.[[:space:]]*save[[:space:]]*\(' App)" \
+    "$e1_switch|try librarySource.journal.save(journal)"
+  og_same "a scope's downloads erased off the switch's finish (D379)" "$(og_lines 'AudioStore[[:space:]]*\.[[:space:]]*eraseScope[[:space:]]*\(' App)" \
+    "$e1_switch|try AudioStore.eraseScope(root: dataDirectory, scope: journal.fromScope)"
+  og_same "the switch's finish called off its two pinned lines (D379)" "$(og_lines 'finishLibrarySwitch[[:space:]]*\(' App | grep -v '|func finishLibrarySwitch(')" \
+    "$(printf '%s\n' "$e1_switch|do { try await self.finishLibrarySwitch(journal) } catch {" "$e1_switch|try await finishLibrarySwitch(journal)" | sort)"
+  e1_order=$(awk '/^    func switchLibrary\(/{f=1} f && /try librarySource\.journal\.save\(journal\)/{print "save"} f && /try await finishLibrarySwitch\(journal\)/{print "finish"; exit}' "$og_root/$e1_switch" | tr '\n' ' ')
+  [ "$e1_order" = "save finish " ] || { echo "G1: $e1_switch: the switch deletes before its journal is saved (D379): $e1_order" >&2; bad=1; }
+  e1_resume=$(awk '/^    func resumeLibrarySwitchIfNeeded\(/{f=1} f && /case \.journal\(let journal\):/{print "read"} f && /finishLibrarySwitch\(journal\)/{print "finish"; exit}' "$og_root/$e1_switch" | tr '\n' ' ')
+  [ "$e1_resume" = "read finish " ] || { echo "G1: $e1_switch: the launch finishes a switch without its journal (D379): $e1_resume" >&2; bad=1; }
 fi
 
 [ "$bad" = 0 ] || { echo "G1 check failed: route Lidarr writes through LidarrWriteGate (or extend the allowlist in $0)" >&2; exit 1; }

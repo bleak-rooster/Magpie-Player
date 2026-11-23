@@ -45,8 +45,8 @@ import Testing
         #expect(!gate.admit(ping, role: .outside) && !gate.admit(user, role: .probe), "only on the library's main transport")
         #expect(!gate.admit(get("http://music.example/rest/getUser?u=jordan&t=abc&s=salt"), role: .main), "another server")
         var posted = user
-        posted.httpMethod = "POST"
-        #expect(!gate.admit(posted, role: .main), "a GET only")
+        posted.httpMethod = "HEAD"
+        #expect(!gate.admit(posted, role: .main), "a GET only (a HEAD is refused too)")
         gate.endReconnect()
         #expect(!gate.admit(ping, role: .main) && !gate.admit(user, role: .main), "over with its reconnect")
     }
