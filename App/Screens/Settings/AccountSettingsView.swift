@@ -15,6 +15,15 @@ struct AccountSettingsView: View {
     let dismissSettings: () -> Void
 
     var body: some View {
+        // Round 29 E1 (D378): in Aurral only this page is the Navidrome kept beside it (or Connect Navidrome).
+        if model.isAurralOnly {
+            NavidromeBesideAurralOnly()
+        } else {
+            navidromePage
+        }
+    }
+
+    private var navidromePage: some View {
         Form {
             Section {
                 if let session = model.session {

@@ -33,6 +33,11 @@ struct AurralSettingsView: View {
                 }
             }
             .disabled(model.isOffline)
+            // Round 29 E1 (D376): Your library › Play your library from (it disables its own rows offline).
+            if model.discover.connection != nil, !signsInAgain {
+                LibrarySourceSection(signInAgain: { signsInAgain = true })
+            }
+            // Round 29 E1 end
             // Round 29 C fix round 1 (design H1): the Aurral playlists choice sends nothing, so it stays usable offline,
             // outside the disabled group, under the same condition as the signed-in sections.
             if model.discover.connection != nil, !signsInAgain {
@@ -209,17 +214,13 @@ struct AurralSettingsView: View {
             .disabled(isWorking || model.aurralAwaitingConsent)
             .accessibilityIdentifier("aurral-test")
         }
-        Section {
-            Button("Sign Out of Aurral", role: .destructive) {
-                error = nil
-                result = nil
-                password = ""
-                model.disconnectAurral()
-            }
-            .accessibilityIdentifier("aurral-disconnect")
-        } footer: {
-            Text(AurralCopy.signOutFooter)
-        }
+        // Round 29 E1 (D378): in Aurral only, signing out of Aurral is a switch (with its warning) or signs out of all.
+        AurralSignOutSection(signedOut: {
+            error = nil
+            result = nil
+            password = ""
+        })
+        // Round 29 E1 end
     }
 
     private func signIn() async {
