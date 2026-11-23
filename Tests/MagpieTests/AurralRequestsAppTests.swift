@@ -152,7 +152,7 @@ import Testing
         #expect(AurralRequestCopy.phase(.couldntGet(2)).text == "Couldn\u{2019}t get 2 songs")
         #expect(!model.aurralAlbumStillMoving(group), "reading stops")
         f.aurral.setActivity([StubAurral.activity(id: "t1", kind: "track_download", status: "failed", track: "Low Tide",
-                                                  jobId: "job-a2")])
+                                                  jobId: "job-a2", albumId: "7")])
         _ = await model.tryAurralAlbumAgain(group)
         #expect(aurralWrites == ["POST /api/library/albums/request", "POST /api/playlists/jobs/job-a2/retry"],
                 "only the album's own failed song is tried again, once")

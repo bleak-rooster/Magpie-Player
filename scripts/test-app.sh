@@ -40,6 +40,13 @@ if [ "${MAGPIE_IT:-}" = "1" ]; then
   aurral_url="$(dev/aurral-stub/start.sh)"
   export TEST_RUNNER_MAGPIE_IT_AURRAL_URL="$aurral_url"
   export TEST_RUNNER_MAGPIE_AURRAL_STUB_URL="$aurral_url"
+  # Round 29 E4 fix round 2: a second localhost stub, as Aurral 3 on its own port (so the 2.13 one keeps running), for
+  # AurralRequestsUITests; start.sh binds 127.0.0.1 only, and a non-local answer is refused as above.
+  aurral3_stub_url="$(AURRAL_STUB_VERSION=3 AURRAL_STUB_PORT=3911 dev/aurral-stub/start.sh)"
+  case "$aurral3_stub_url" in
+    http://127.0.0.1:*) export TEST_RUNNER_MAGPIE_AURRAL3_STUB_URL="$aurral3_stub_url" ;;
+    *) echo "the Aurral 3 stub ($aurral3_stub_url) is not local; refusing" >&2; exit 1 ;;
+  esac
 fi
 
 # C-I1 (G0): hosted tests launch the real app and UI tests reset its Keychain, so they run only on the dedicated
