@@ -80,10 +80,18 @@ extension AppModel {
     }
 }
 
+// RED stubs (fix round 1)
+extension AppModel {
+    var librarySourceFooterLines: [String] { [] }
+    nonisolated static func homeShowsSignedOutBanner(block: LibraryBlock?, feed: Loadable<HomeLoad>) -> Bool { block == .signedOut }
+    nonisolated static func homeSections(_ sections: [HomeSection], offersRecentlyAdded: Bool) -> [HomeSection] { sections }
+}
+
 /// Round 29 E2: the words (plan §8, final; British).
 enum AurralModeCopy {
     /// Where a libraries list would be (Settings may name the service).
     static let oneLibrary = "Aurral keeps one library."
+    static let moreSongsInSearch = ""
     /// B's non-admin hint's symbol (text plus a symbol, never colour alone).
     static let hintSymbol = "info.circle"
     /// Home's signed-out line's symbol (E1's D378 line, `BrowseErrorCopy.signedOut`).

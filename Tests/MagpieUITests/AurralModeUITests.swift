@@ -1,8 +1,8 @@
 import XCTest
 
 /// Round 29 E2 (owner, 2026-11-23, item 1; Q2; D384, D386, D387): Aurral only from the first run against the Aurral 3
-/// dev container (D375, `MAGPIE_IT=1` and `MAGPIE_AURRAL3_URL` on 127.0.0.1): the Library has no Finds row, Songs lists
-/// the library's songs with no letter index, and Discover lists Aurral's own items. Screenshots are kept with the result.
+/// dev container (D375, `MAGPIE_IT=1` and `MAGPIE_AURRAL3_URL` on 127.0.0.1): the Library has no Finds row, and Songs
+/// lists the library's songs (in Aurral's order) with no letter index. Screenshots are kept with the result.
 /// Guard G0: the dev stack on localhost only.
 final class AurralModeUITests: XCTestCase {
     @MainActor func testAurralOnlyLibraryHidesFindsAndListsSongs() throws {
@@ -38,8 +38,10 @@ final class AurralModeUITests: XCTestCase {
         keep(app, "aurral-only-library")
         app.buttons["library-songs"].tap()
         XCTAssertTrue(app.navigationBars["Songs"].waitForExistence(timeout: 10))
-        let failed = app.staticTexts["Couldn't load this"]
-        XCTAssertFalse(failed.waitForExistence(timeout: 8), "Songs lists through Aurral, never an error")
+        // Fix round 1 (M3): the list has loaded (its first song row), so the bar would be there by now if it showed.
+        XCTAssertTrue(app.descendants(matching: .any)["song-0"].waitForExistence(timeout: 15), "Songs lists through Aurral")
+        XCTAssertFalse(app.descendants(matching: .any)["letter-index"].exists, "no letter index in Aurral only")
+        XCTAssertFalse(app.staticTexts["Couldn't load this"].exists)
         keep(app, "aurral-only-songs")
     }
 

@@ -42,4 +42,28 @@ import Testing
         #expect(f.navidromeAsked == before, "the car asks Navidrome nothing in Aurral only")
         #expect(!f.library.methods.contains("startScan"))
     }
+
+    /// Fix round 1 (I1): more songs than the car reads. The index read reads them once (four pages at most) and says
+    /// "Find more songs with Search."; opening groups reads nothing more (the read is kept until the next index read or
+    /// another account).
+    @Test func car_aurralOnlySongsCappedAndReadOnce() async throws {
+        let count = AppModel.aurralOnlyCarSongCap + 1
+        f.library.setSongs((0..<count).map { .init(id: "song:\($0)", title: String(format: "Song %05d", $0)) })
+        let model = try await f.aurralOnly()
+        defer { model.signOut() }
+        let car = CarPlayLibraryAdapter(model: model)
+        func searches() -> Int { f.library.methods.filter { $0 == "search3" }.count }
+        let index = try await car.songIndex()
+        let afterIndex = searches()
+        #expect(afterIndex <= AppModel.aurralOnlyCarSongCap / AppModel.aurralOnlySongPage + 1, "bounded")
+        #expect(index.total == AppModel.aurralOnlyCarSongCap)
+        #expect(index.note == AurralModeCopy.moreSongsInSearch)
+        let screen = CarPlayRows.songBands(index)
+        #expect(screen.flatMap(\.rows).contains { $0.title == "Find more songs with Search." })
+        _ = try await car.songsByTitle(offset: 0, size: 100)
+        _ = try await car.songsByTitle(offset: 1_500, size: 100)
+        #expect(searches() == afterIndex, "the groups read from the kept read")
+        _ = try await car.songIndex()
+        #expect(searches() == 2 * afterIndex, "a new index read reads again")
+    }
 }

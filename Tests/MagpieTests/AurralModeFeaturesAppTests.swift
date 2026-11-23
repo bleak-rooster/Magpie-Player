@@ -102,7 +102,42 @@ import Testing
         #expect(model.libraryChoice?.navidrome == .needsNavidromeAccount)
         #expect(model.navidromeLibrariesHidden, "Aurral keeps one library")
         await #expect(throws: NavidromeError.notOnThisServer) { _ = try await model.navidromeLibraries() }
-        #expect(AurralModeCopy.oneLibrary == "Aurral keeps one library.")
+        // Fix round 1 (M1): Settings › Aurral › Your library says so, as a second footer line, in Aurral only.
+        #expect(model.librarySourceFooterLines.last == "Aurral keeps one library.")
+        #expect(model.librarySourceFooterLines.count == 2)
+        let other = AurralOnlyFixture()
+        defer { other.clean() }
+        let navidrome = try await other.navidromeWithAurral()
+        defer { navidrome.signOut() }
+        #expect(!navidrome.librarySourceFooterLines.contains("Aurral keeps one library."))
+    }
+
+    /// Fix round 1 (M2): one Sign In Again on Home: the banner steps aside while Home's own failure offers it.
+    @Test func homeBanner_oneSignInAgain() {
+        typealias Feed = Loadable<HomeLoad>
+        #expect(AppModel.homeShowsSignedOutBanner(block: .signedOut, feed: .loaded(HomeLoad())))
+        #expect(AppModel.homeShowsSignedOutBanner(block: .signedOut, feed: Feed.loading))
+        #expect(!AppModel.homeShowsSignedOutBanner(block: .signedOut, feed: .failed(BrowseErrorCopy.signedOut)))
+        #expect(AppModel.homeShowsSignedOutBanner(block: .signedOut, feed: .failed("Something else")))
+        #expect(!AppModel.homeShowsSignedOutBanner(block: nil, feed: .loaded(HomeLoad())))
+        #expect(!AppModel.homeShowsSignedOutBanner(block: .awaitingConsent, feed: .loaded(HomeLoad())))
+    }
+
+    /// Fix round 1 (M5): Home's Recently added follows the library's `newest` too.
+    @Test func homeRecentlyAdded_followsNewest() {
+        let sections: [HomeSection] = [.greeting, .recentlyAdded, .favourites]
+        #expect(AppModel.homeSections(sections, offersRecentlyAdded: false) == [.greeting, .favourites])
+        #expect(AppModel.homeSections(sections, offersRecentlyAdded: true) == sections)
+    }
+
+    /// Fix round 1 (M4): pull to refresh on a page in Aurral only asks no scan (no status, no `startScan`): one reload.
+    @Test func aurralOnly_pageRefreshScansNothing() async throws {
+        let model = try await f.aurralOnly()
+        defer { model.signOut() }
+        var reloads = 0
+        let outcome = await model.refreshPage(coverArtIds: [], reload: { reloads += 1 }, sleep: { _ in })
+        #expect(!outcome.scanned && outcome.reloads == 1 && reloads == 1)
+        #expect(!f.library.methods.contains("getScanStatus") && !f.library.methods.contains("startScan"))
     }
 
     /// Plan §2.6: a play is scrobbled to Aurral's `/rest` (Aurral records it), never to Navidrome.
@@ -161,8 +196,9 @@ import Testing
          }),
          ("E2 Discover from Aurral", { model, f, cell in
             AurralModeItems.seed(f)
-            // E1's checks ran a reconnect check (it answered): automatic offline again, as the cell says.
-            if cell.state == .automatic { model.serverReachable = false }
+            // Fix round 1 (M7): the state is the cell's, as its set-up made it (asserted, never forced).
+            #expect(model.isOffline == (cell.state != .online), "\(cell)")
+            #expect(model.isForcedOffline == (cell.state == .manual), "\(cell)")
             let before = f.navidromeAsked, asked = f.library.requests.count
             await model.refreshDiscover(force: true)
             let rows = try await model.discoverPlaylists()

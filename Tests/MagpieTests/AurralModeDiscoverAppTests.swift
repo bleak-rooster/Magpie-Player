@@ -117,7 +117,14 @@ import Testing
     @Test func aurralOnly_noNonAdminHint() async throws {
         let model = try await AurralModeItems.model(f)
         defer { model.signOut() }
-        #expect(model.discoverItemHint(AurralFlow(id: "f1", name: "Chill"), mine: true) == nil)
+        let chill = AurralFlow(id: "f1", name: "Chill")
+        #expect(model.discoverItemHint(chill, mine: true) == nil)
+        // Fix round 1 (M8): the nil is Aurral only's: the same flow in Navidrome (with Aurral 3) carries it.
+        let other = AurralOnlyFixture()
+        defer { other.clean() }
+        let navidrome = try await other.navidromeWithAurral()
+        defer { navidrome.signOut() }
+        #expect(navidrome.discoverItemHint(chill, mine: true) == DiscoverLeftoversCopy.aurralOnlyHint)
     }
 
     /// D385: the user's hand-made playlist is in Library › Playlists, editable, whatever the Aurral playlists choice;
@@ -183,5 +190,40 @@ import Testing
         await #expect(throws: PlaylistEditError.notYours) { try await model.deletePlaylist(disguised) }
         #expect(!f.library.methods.contains("deletePlaylist"))
         #expect(f.library.playlists.contains { $0.id == "shared:p2" })
+    }
+
+    /// Fix round 1 (M6): a playlist Discover doesn't know, offered as the user's (a stale row): Aurral's fresh read names
+    /// its owner (sam, since); nothing is sent.
+    @Test func aurralOnly_freshReadOwnerDecides() async throws {
+        let model = try await AurralModeItems.model(f)
+        defer { model.signOut() }
+        var lists = f.library.playlists
+        let i = try #require(lists.firstIndex { $0.id == "shared:p1" })
+        lists[i].owner = "sam"   // it changed hands in Aurral since the read
+        f.library.setPlaylists(lists)
+        let stale = Playlist(id: "shared:p1", name: "Road Trip", songCount: 2, duration: 400, owner: AurralModeItems.me)
+        #expect(!model.isDiscoverPlaylist(stale), "an id Discover doesn't know")
+        await #expect(throws: PlaylistEditError.notYours) { try await model.deletePlaylist(stale) }
+        #expect(f.library.methods.contains("getPlaylist"), "the fresh read ran")
+        #expect(!f.library.methods.contains("deletePlaylist"))
+    }
+
+    /// Fix round 1 (I2): before any Discover read for the account, in Aurral only, Playlists (and so the car and Add to
+    /// playlist) hold no flow and nothing of another user's, by Aurral's exact `owner`; and no `shared:` playlist is
+    /// editable until a status read classified it as the user's own hand-made one.
+    @Test func aurralOnly_beforeFirstReadOthersOutAndNothingUnclassifiedEditable() async throws {
+        AurralModeItems.seed(f)
+        let model = try await f.aurralOnly()
+        defer { model.signOut() }
+        #expect(model.discover.playlists.isEmpty && model.discoverPlaylistIds.isEmpty, "nothing read yet")
+        let listed = try await model.libraryPlaylists()
+        #expect(!listed.contains { $0.id.hasPrefix("flow:") || $0.id == "shared:p2" }, "no flow, nothing of sam's")
+        #expect(try await model.editablePlaylists().isEmpty, "nothing classified yet")
+        let roadTrip = try #require(listed.first { $0.id == "shared:p1" })
+        #expect(!model.canEdit(roadTrip))
+        await #expect(throws: PlaylistEditError.notYours) { try await model.renamePlaylist(roadTrip, to: "Road Trip 2") }
+        #expect(!f.library.methods.contains("updatePlaylist"))
+        await model.refreshDiscover(force: true)
+        #expect(AurralModeItems.ids(try await model.editablePlaylists()) == ["shared:p1"])
     }
 }
