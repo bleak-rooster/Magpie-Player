@@ -199,6 +199,51 @@ extension AurralOnlyFixture {
         #expect(await next.switchLibrary(to: .aurralOnly) == .switched, "a later switch can be made")
     }
 
+    // MARK: - Sweep (no crash found; kept as guards)
+
+    /// A switch while a download's fetch is under way and ignores cancellation: the switch waits it out, and nothing
+    /// lands in the old library's folder (erased) or the new one's afterwards.
+    @Test func sweep_switchWhileDownloadInFlight() async throws {
+        let model = try await f.navidromeWithAurral()
+        let folder = try await f.downloadOne(model, id: "s1")
+        f.fetcher.ignoresCancellation = true
+        f.fetcher.hold(after: 0)
+        model.download([Song(id: "s2", title: "Sunday", artist: "Low", album: "Things", albumId: "album:al1", duration: 200)],
+                       reason: .album("album:al1"))
+        #expect(await eventually { self.f.fetcher.inFlight == 1 })
+        model.librarySource.afterStep = { if $0 == .stopped { self.f.fetcher.release() } }
+        #expect(await model.switchLibrary(to: .aurralOnly) == .switched)
+        await model.downloads?.settled()
+        defer { model.signOut() }
+        #expect(!fm.fileExists(atPath: folder.path), "nothing landed in the old library's folder after its erase")
+        #expect(await model.downloads?.store.entries().isEmpty == true, "nor in the new library's")
+        f.fetcher.ignoresCancellation = false
+    }
+
+    /// A switch while playing, busy and in Offline mode: playback stops, the busy spell goes with the old library, and
+    /// Offline mode sends nothing while the switch runs; the car says the library is changing at every step.
+    @Test func sweep_switchWhilePlayingBusyOfflineWithTheCar() async throws {
+        let model = try await f.navidromeWithAurral()
+        _ = try await f.downloadOne(model, id: "s1")
+        model.player.play([Song(id: "s1", title: "Lullaby", artist: "Low", album: "Things", albumId: "album:al1",
+                                duration: 200)], startAt: 0)
+        model.noteLibraryBusy(seconds: 600)
+        model.setOfflineMode(on: true)
+        let asked = f.navidromeAsked + f.aurral.requests.count + f.library.requests.count
+        var car: [CarPlayAvailability] = []
+        model.librarySource.afterStep = { step in
+            // `.journalSaved` runs in the same main-actor turn as `finishingSwitch` is set (no await between): unseen.
+            if step != .journalCleared, step != .journalSaved { car.append(CarPlaySceneDelegate.availability(model)) }
+        }
+        #expect(await model.switchLibrary(to: .aurralOnly) == .switched)
+        defer { model.signOut() }
+        #expect(model.player.queue.current == nil, "what's playing stops")
+        #expect(!model.isLibraryBusy, "the old library's busy spell isn't the new one's")
+        #expect(f.navidromeAsked + f.aurral.requests.count + f.library.requests.count == asked, "Offline mode sends nothing")
+        #expect(!car.isEmpty && car.allSatisfy { $0 == .switching }, "\(car)")
+        #expect(model.isAurralOnly && model.offlineModeOn)
+    }
+
     // MARK: - Hunt 4
 
     /// Aurral said busy for 30 s, then the phone's clock was set back an hour: the library must not stay busy for the
