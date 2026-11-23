@@ -33,6 +33,12 @@ final class MirrorNavidrome: @unchecked Sendable {
         var pause: DispatchSemaphore?
         /// `getSong` answers this Subsonic error code instead (a refusal that isn't "not found").
         var songReadError: Int?
+        // Round 29 P
+        /// The next star or unstar waits here, before it is applied, until released (a send in flight).
+        var writePause: DispatchSemaphore?
+        /// Stars and unstars asked (counted on arrival, before any pause), and `getSong` reads answered.
+        var writesAsked = 0
+        var songReads = 0
     }
     private let lock = NSLock()
     private var state = State()
@@ -56,6 +62,11 @@ final class MirrorNavidrome: @unchecked Sendable {
     /// The next `search3` waits until `release()` (at most 10 s).
     func pauseNextSearch() { locked { $0.pause = DispatchSemaphore(value: 0) } }
     func release() { locked { $0.pause?.signal() } }
+    /// Round 29 P: the next star or unstar waits, before it is applied, until `releaseWrite()` (at most 10 s).
+    func pauseNextWrite() { locked { $0.writePause = DispatchSemaphore(value: 0) } }
+    func releaseWrite() { locked { $0.writePause?.signal() } }
+    var writesAsked: Int { locked { $0.writesAsked } }
+    var songReads: Int { locked { $0.songReads } }
     func addSong(_ id: String, title: String = "Lullaby", artist: String = "Artist One", duration: Int? = 201) {
         var row: [String: Any] = ["id": id, "title": title, "artist": artist, "album": "Album One"]
         if let duration { row["duration"] = duration }
@@ -104,7 +115,10 @@ final class MirrorNavidrome: @unchecked Sendable {
             return Self.ok(["searchResult3": ["song": songs, "album": albums]])
         }
         mock.stub(pathSuffix: "/rest/getSong") { [self] r in
-            let (down, songs, starred, refusal) = locked { ($0.down, $0.songs, $0.starred, $0.songReadError) }
+            let (down, songs, starred, refusal) = locked { s in
+                s.songReads += 1
+                return (s.down, s.songs, s.starred, s.songReadError)
+            }
             if down { throw URLError(.cannotConnectToHost) }
             if let refusal { return Self.failed(refusal) }
             let want = Self.id(r, ["id"])
@@ -115,6 +129,12 @@ final class MirrorNavidrome: @unchecked Sendable {
         for (method, on) in [("star", true), ("unstar", false)] {
             mock.stub(pathSuffix: "/rest/\(method)") { [self] r in
                 let target = Self.id(r, ["id", "albumId", "artistId"]) ?? ""
+                let pause = locked { s -> DispatchSemaphore? in
+                    s.writesAsked += 1
+                    defer { s.writePause = nil }
+                    return s.writePause
+                }
+                _ = pause?.wait(timeout: .now() + 10)
                 return try locked { s in
                     if s.down { throw URLError(.cannotConnectToHost) }
                     s.writes.append("\(method):\(target)")
@@ -553,6 +573,52 @@ final class MirrorNavidrome: @unchecked Sendable {
         #expect(found == .found("nd-3"))
         #expect(mock.requests.contains { $0.url?.path.hasSuffix("/api/song") == true })
         #expect(!mock.requests.contains { $0.url?.path.hasSuffix("/rest/search3") == true }, "the recording rung answered")
+    }
+
+    // MARK: - Round 29 P (E3 m1, m2)
+
+    /// E3 m2 (D389): an old star in flight, the owner unfavourites, then signs out of Navidrome and back in to the same
+    /// account. The old chain's links stop (the mirror's epoch moved on), and the new chain waits for the star in flight
+    /// to land before it re-proves: Navidrome ends up not favourited.
+    @Test func mirror_sameAccountReloginOldStarInFlight() async throws {
+        let model = try await beside()
+        defer { model.signOut() }
+        nd.addSong("nd-1")
+        nd.pauseNextWrite()
+        await model.setFavourite(.song("song:1"), true)
+        var deadline = Date().addingTimeInterval(10)
+        while nd.writesAsked == 0, Date() < deadline { await Task.yield() }
+        #expect(nd.writesAsked == 1, "the star is in flight")
+        await model.setFavourite(.song("song:1"), false)
+        model.signOutOfNavidrome()
+        try await model.connectNavidromeBeside(urls: [AurralOnlyFixture.home], username: "jordan", password: "pw")
+        model.runFavouriteMirrorPass(force: true)
+        // The new chain either re-proves at once (the old behaviour) or waits for the old links.
+        deadline = Date().addingTimeInterval(10)
+        while nd.songReads == 0, !model.favouriteMirror.waitingForRetired, Date() < deadline { await Task.yield() }
+        nd.releaseWrite()
+        await model.favouriteMirrorSettled()
+        #expect(!nd.starred.contains("nd-1"), "Navidrome ends up not favourited: \(nd.writes)")
+        #expect(nd.writes == ["star:nd-1", "unstar:nd-1"])
+        #expect(try ledger(model).entry(.song, "song:1") == nil)
+    }
+
+    /// E3 m1 (D389): the work `forget` stops is kept only until the next work starts (which waits for it), so the
+    /// list of stopped work never grows; `favouriteMirrorSettled` still waits for all of it.
+    @Test func mirror_retiredWorkBounded() async throws {
+        let model = try await beside()
+        defer { model.signOut() }
+        nd.addSong("nd-1")
+        for _ in 0..<5 {
+            await model.setFavourite(.song("song:1"), true)
+            model.signOutOfNavidrome()
+            try await model.connectNavidromeBeside(urls: [AurralOnlyFixture.home], username: "jordan", password: "pw")
+        }
+        #expect(model.favouriteMirror.retired.count <= 1, "\(model.favouriteMirror.retired.count) kept")
+        model.runFavouriteMirrorPass(force: true)
+        await model.favouriteMirrorSettled()
+        #expect(model.favouriteMirror.retired.isEmpty)
+        #expect(nd.starred == ["nd-1"] && model.favouriteMirror.waiting == 0)
     }
 
     // MARK: - Said once (D390)

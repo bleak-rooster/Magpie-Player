@@ -19,7 +19,14 @@ import os
     /// Tests: the mirror's clock (the daily pass, the 14 days).
     @ObservationIgnored var now: () -> Date = { Date() }
     /// Fix round 1 (I1): work cancelled by `forget`, still finishing its last await (tests wait for it).
+    /// Round 29 P (E3 m1, D389): kept only until the next work starts, which waits for it and takes it over, so it
+    /// holds at most the one chain `forget` stopped last.
     @ObservationIgnored var retired: [Task<Void, Never>] = []
+    /// Round 29 P (E3 m2, D389): the new chain's first link is waiting for the stopped work to finish (tests see it).
+    @ObservationIgnored var waitingForRetired = false
+    /// Round 29 P (E3 m2, D389): moves on at every `forget`; a link started under an older epoch stops at its next check,
+    /// even when the same Navidrome account is signed in again (its scope and account match again).
+    @ObservationIgnored var epoch = 0
 
     /// Sign-out, Navidrome signed out or another Navidrome account connected (fix round 1, I1): the work under way is
     /// cancelled and nothing of the list stays in memory (its file stays, per account).
@@ -28,6 +35,7 @@ import os
             chain.cancel()
             retired.append(chain)
         }
+        epoch += 1
         chain = nil
         ledger = nil
         scope = nil
@@ -65,6 +73,12 @@ enum FavouriteMirrorCopy {
 extension AppModel {
     /// A kind and Aurral id: one item of the mirror's list.
     typealias FavouriteMirrorKey = (kind: FavouriteMirrorKind, id: String)
+
+    /// Round 29 P (E3 m2, D389): what a link started under: the session's generation and the mirror's epoch.
+    struct FavouriteMirrorRun: Equatable {
+        let session: Int
+        let epoch: Int
+    }
 
     /// Fix round 1 (I2): what a search proved: the one match, none (a page that isn't full holds no fit), or nothing
     /// (no search ran, or the page was full).
@@ -217,10 +231,19 @@ extension AppModel {
 
     // MARK: - Mirroring
 
+    /// Round 29 P (E3 m1, m2, D389): the first link after a `forget` waits for the stopped work (a star or unstar in
+    /// flight lands before anything is re-proven) and takes it over from `retired`.
     private func enqueueMirrorWork(_ keys: [FavouriteMirrorKey]) {
         let previous = favouriteMirror.chain
-        let generation = favouriteMirrorGeneration
+        let stopped = favouriteMirror.retired
+        favouriteMirror.retired = []
+        let generation = FavouriteMirrorRun(session: favouriteMirrorGeneration, epoch: favouriteMirror.epoch)
         favouriteMirror.chain = Task { [weak self] in
+            if !stopped.isEmpty {
+                self?.favouriteMirror.waitingForRetired = true
+                for task in stopped { await task.value }
+                self?.favouriteMirror.waitingForRetired = false
+            }
             await previous?.value
             await self?.mirrorFavourites(keys, generation: generation)
         }
@@ -229,13 +252,15 @@ extension AppModel {
     /// Whether the mirror may still act for the session and the Navidrome account it started under (not after a
     /// sign-out, a library switch, going offline, Navidrome signed out or another Navidrome account: fix round 1, I1,
     /// the account is the one its client was made for), with its list still that scope's and that account's.
-    private func favouriteMirrorCurrent(_ generation: Int, scope: String?, account: String?) -> Bool {
-        !Task.isCancelled && favouriteMirrorGeneration == generation && isAurralOnly && !isOffline
+    /// Round 29 P (E3 m2): nor after any `forget` since it started (the epoch), the same account signed in again too.
+    private func favouriteMirrorCurrent(_ generation: FavouriteMirrorRun, scope: String?, account: String?) -> Bool {
+        !Task.isCancelled && favouriteMirrorGeneration == generation.session && favouriteMirror.epoch == generation.epoch
+            && isAurralOnly && !isOffline
             && scope != nil && navidromeScope == scope && favouriteMirror.scope == scope
             && account != nil && favouriteMirrorAccount == account && favouriteMirror.ledger?.navidromeAccount == account
     }
 
-    private func mirrorFavourites(_ keys: [FavouriteMirrorKey], generation: Int) async {
+    private func mirrorFavourites(_ keys: [FavouriteMirrorKey], generation: FavouriteMirrorRun) async {
         let scope = favouriteMirror.scope, account = favouriteMirrorAccount
         guard favouriteMirrorCurrent(generation, scope: scope, account: account), let client = mirrorNavidromeClient
         else { return }
@@ -289,7 +314,7 @@ extension AppModel {
     /// One item: describe it from Aurral, re-prove a lost answer, find its Navidrome pair, save the pair, then send.
     /// The step stops as soon as the owner changes the item again (the newer step, queued behind, takes over).
     private func mirrorOne(_ key: FavouriteMirrorKey, client: NavidromeClient, separate: Set<Int>, canMatch: Bool,
-                           generation: Int, account: String?) async -> FavouriteMirrorOutcome {
+                           generation: FavouriteMirrorRun, account: String?) async -> FavouriteMirrorOutcome {
         let scope = favouriteMirror.scope
         guard var entry = favouriteMirror.ledger?.entry(key.kind, key.id), !entry.done else { return .notAsked }
         let wants = entry.wants
