@@ -161,11 +161,13 @@ import Testing
          }),
          ("E2 Discover from Aurral", { model, f, cell in
             AurralModeItems.seed(f)
+            // E1's checks ran a reconnect check (it answered): automatic offline again, as the cell says.
+            if cell.state == .automatic { model.serverReachable = false }
             let before = f.navidromeAsked, asked = f.library.requests.count
             await model.refreshDiscover(force: true)
             let rows = try await model.discoverPlaylists()
             if cell.state == .online {
-                #expect(rows.map(\.id) == ["flow:f1", "shared:p3"], "\(cell)")
+                #expect(rows.map(\.id) == ["flow:f1", "shared:p5"], "\(cell)")
             } else {
                 #expect(rows.isEmpty && f.library.requests.count == asked, "\(cell): offline asks nothing")
             }

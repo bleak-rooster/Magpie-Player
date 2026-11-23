@@ -84,6 +84,7 @@ extension AppModel {
         let user = session?.username ?? ""
         return try await request { try await $0.playlists() }
             .filter { Self.isOwn($0, by: user) && !isDiscoverPlaylist($0) }   // Y6: never Aurral's
+            .filter { !aurralOnlyNeverEdits($0) }   // Round 29 E2 (D385): in Aurral only, never a flow
             .sorted { a, b in
                 let (x, y) = (a.changed ?? .distantPast, b.changed ?? .distantPast)
                 return x != y ? x > y : a.name.localizedStandardCompare(b.name) == .orderedAscending
@@ -93,6 +94,7 @@ extension AppModel {
     /// Whether the user may change `playlist`.
     func canEdit(_ playlist: Playlist) -> Bool {
         guard let user = session?.username, !isOffline, !isDiscoverPlaylist(playlist) else { return false }   // Y6
+        guard !aurralOnlyNeverEdits(playlist) else { return false }   // Round 29 E2 (D385)
         return Self.isOwn(playlist, by: user)
     }
 
@@ -213,9 +215,12 @@ extension AppModel {
     /// screens (review fix I4): Navidrome lets an admin change anyone's playlist, so the server is no backstop. The
     /// server's current owner decides, whatever `playlist` says.
     /// Round 12 Y6: never a Discover playlist (Aurral's), though the server names the owner as its owner.
+    /// Round 29 E2 (D385): in Aurral only by the Aurral username Aurral names as the owner, and only the user's own
+    /// static playlists: an Aurral admin may change anyone's, so Aurral is no backstop either.
     func ownPlaylist(_ playlist: Playlist) async throws -> (Playlist, [Song]) {
         let user = session?.username ?? ""
         guard Self.isOwn(playlist, by: user), !isDiscoverPlaylist(playlist) else { throw PlaylistEditError.notYours }
+        guard !aurralOnlyNeverEdits(playlist) else { throw PlaylistEditError.notYours }   // Round 29 E2 (D385)
         let (fresh, songs) = try await request { [id = playlist.id] in try await $0.playlist(id: id) }
         guard Self.isOwn(fresh, by: user), !isDiscoverPlaylist(fresh) else { throw PlaylistEditError.notYours }
         return (fresh, songs)

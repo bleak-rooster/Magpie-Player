@@ -81,6 +81,7 @@ extension AppModel {
     /// Fix I7: a scan of exactly this artist folder (Lidarr's path) in the one library it's in. False when it can't be
     /// placed: never the whole main library, never a full scan.
     func scanArtistFolder(_ artistFolder: String) async -> Bool {
+        guard libraryGates.scan else { return false }   // Round 29 E2 (D387): Aurral scans itself; no startScan
         guard let finds = findsSetup, let findsLibrary = finds.library,
               let libraries = try? await navidromeLibraries(),
               let (library, relative) = Self.keptLocation(artistFolder, findsLibrary: findsLibrary, mapping: finds.mapping,

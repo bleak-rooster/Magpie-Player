@@ -10,7 +10,7 @@ import Testing
 /// stubs). The signed-in Aurral user is `magpie` (id 1, an admin, so Aurral lists everyone's); `sam` (id 2) is another.
 /// - magpie's flow "Chill" (`flow:f1`), sam's flow "Gym" (`flow:g1`);
 /// - magpie's hand-made playlist "Road Trip" (`shared:p1`: no import, no source flow, not "Charts");
-/// - magpie's import "Indie Mix" (`shared:p3`, a Spotify import);
+/// - magpie's import "Indie Mix" (`shared:p5`, a Spotify import);
 /// - sam's hand-made playlist "Indie Picks" (`shared:p2`).
 @MainActor enum AurralModeItems {
     static let me = StubAurral.defaultUsername
@@ -23,13 +23,13 @@ import Testing
         gym.autoDownload = true
         f.aurral.setFlows([chill, gym])
         f.aurral.addSharedPlaylist(id: "p1", name: "Road Trip", provider: nil, owner: 1, songs: [])
-        f.aurral.addSharedPlaylist(id: "p3", name: "Indie Mix", provider: "spotify-playlist", owner: 1, songs: [])
+        f.aurral.addSharedPlaylist(id: "p5", name: "Indie Mix", provider: "spotify-playlist", owner: 1, songs: [])
         f.aurral.addSharedPlaylist(id: "p2", name: "Indie Picks", provider: nil, owner: 2, songs: [])
         f.library.setPlaylists([
             .init(id: "flow:f1", name: "Chill", owner: me, songIds: ["song:1"]),
             .init(id: "flow:g1", name: "Gym", owner: "sam", songIds: ["song:2"]),
             .init(id: "shared:p1", name: "Road Trip", owner: me, songIds: ["song:1", "song:2"]),
-            .init(id: "shared:p3", name: "Indie Mix", owner: me, songIds: ["song:2"]),
+            .init(id: "shared:p5", name: "Indie Mix", owner: me, songIds: ["song:2"]),
             .init(id: "shared:p2", name: "Indie Picks", owner: "sam", songIds: ["song:1"]),
         ])
     }
@@ -59,8 +59,8 @@ import Testing
         let model = try await AurralModeItems.model(f)
         defer { model.signOut() }
         let rows = try await model.discoverPlaylists()
-        #expect(rows.map(\.id) == ["flow:f1", "shared:p3"], "each of the user's items once, by Aurral id")
-        #expect(Set(model.discover.playlists.map(\.playlist.id)) == ["flow:f1", "flow:g1", "shared:p3", "shared:p2"])
+        #expect(rows.map(\.id) == ["flow:f1", "shared:p5"], "each of the user's items once, by Aurral id")
+        #expect(Set(model.discover.playlists.map(\.playlist.id)) == ["flow:f1", "flow:g1", "shared:p5", "shared:p2"])
         #expect(!model.isDiscoverPlaylist(id: "shared:p1"), "a hand-made playlist is the user's own (D385)")
         #expect(model.discover.itemRows.isEmpty, "no B item rows: every item is its own row")
     }
@@ -79,10 +79,10 @@ import Testing
     @Test func aurralOnly_everyoneSwitch() async throws {
         let model = try await AurralModeItems.model(f)
         defer { model.signOut() }
-        #expect(AurralModeItems.ids(try await model.discoverPlaylists()) == ["flow:f1", "shared:p3"])
+        #expect(AurralModeItems.ids(try await model.discoverPlaylists()) == ["flow:f1", "shared:p5"])
         model.showEveryonesFlows = true
         #expect(AurralModeItems.ids(try await model.discoverPlaylists())
-                == ["flow:f1", "shared:p3", "flow:g1", "shared:p2"])
+                == ["flow:f1", "shared:p5", "flow:g1", "shared:p2"])
     }
 
     /// D384: Refresh Flow (and Search again, Delete, Download songs) keep their JSON routes by the item's Aurral id;
@@ -93,7 +93,7 @@ import Testing
         let flow = try #require(model.discoverFlow(playlistId: "flow:f1"))
         #expect(flow.id == "f1")
         #expect(model.discoverFlow(playlistId: "flow:g1") == nil, "another user's: no Refresh Flow")
-        #expect(model.discoverSyncedPlaylist(playlistId: "shared:p3")?.id == "p3")
+        #expect(model.discoverSyncedPlaylist(playlistId: "shared:p5")?.id == "p5")
         try await model.refreshFlow(flow.id)
         #expect(f.aurral.requests.contains { $0.httpMethod == "POST" && $0.url?.path == "/api/playlists/start/f1" })
     }
@@ -130,7 +130,9 @@ import Testing
             let listed = try await model.libraryPlaylists()
             let roadTrip = try #require(listed.first { $0.id == "shared:p1" }, "\(placement)")
             #expect(model.canEdit(roadTrip), "\(placement)")
-            #expect(!listed.contains { $0.id.hasPrefix("flow:") }, "\(placement): flows stay in Discover")
+            // Flows stay in Discover (In Discover and Playlists lists the user's flows there too, read-only, as C's D366).
+            #expect(listed.contains { $0.id == "flow:f1" } == (placement == .inBoth), "\(placement)")
+            if let chill = listed.first(where: { $0.id == "flow:f1" }) { #expect(!model.canEdit(chill), "\(placement)") }
         }
         let made = try await model.createPlaylist(named: "Night Drive", songIds: ["song:1"])
         #expect(made?.hasPrefix("shared:") == true)
@@ -147,10 +149,10 @@ import Testing
             [(.inDiscover, true, false), (.inPlaylists, false, true), (.inBoth, true, true)]
         for (placement, discover, playlists) in expected {
             model.aurralPlaylistPlacement = placement
-            #expect(AurralModeItems.ids(try await model.discoverPlaylists()).contains("shared:p3") == discover, "\(placement)")
+            #expect(AurralModeItems.ids(try await model.discoverPlaylists()).contains("shared:p5") == discover, "\(placement)")
             let listed = try await model.libraryPlaylists()
-            #expect(listed.contains { $0.id == "shared:p3" } == playlists, "\(placement)")
-            if let mix = listed.first(where: { $0.id == "shared:p3" }) { #expect(!model.canEdit(mix), "\(placement)") }
+            #expect(listed.contains { $0.id == "shared:p5" } == playlists, "\(placement)")
+            if let mix = listed.first(where: { $0.id == "shared:p5" }) { #expect(!model.canEdit(mix), "\(placement)") }
         }
     }
 

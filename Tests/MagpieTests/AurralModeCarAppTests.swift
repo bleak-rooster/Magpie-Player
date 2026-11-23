@@ -29,7 +29,7 @@ import Testing
         #expect(model.carPlayFinds == nil)
         #expect(car.findsShelf == nil)
         // Discover: the user's flow and import, one row each, by Aurral id.
-        #expect(try await car.discoverPlaylists().map(\.id) == ["flow:f1", "shared:p3"])
+        #expect(try await car.discoverPlaylists().map(\.id) == ["flow:f1", "shared:p5"])
         // Playlists: the user's own hand-made playlist; never a flow, never sam's.
         let playlists = try await car.playlists()
         #expect(playlists.contains { $0.id == "shared:p1" })

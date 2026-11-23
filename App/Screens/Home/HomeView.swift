@@ -82,7 +82,8 @@ struct HomeView: View {
     private var content: some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.xxl) {
             OfflineNoticeRow()   // round 28 O3 fix round 1 (design H5): at accessibility sizes, it scrolls away
-            if !model.isOffline, model.showsFinishSettingUp {   // final fix 2 B-M2: only while a step is left
+            LibrarySignedOutBanner().padding(.horizontal, Tokens.Spacing.margin)   // Round 29 E2 (E1's D378 on Home)
+            if !model.isOffline, model.homeShowsFinishSettingUp {   // final fix 2 B-M2; Round 29 E2 (D387)
                 FinishSettingUpCard()
                     .padding(.horizontal, Tokens.Spacing.margin)
             }

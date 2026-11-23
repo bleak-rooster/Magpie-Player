@@ -352,7 +352,6 @@ import Testing
             #expect(f.navidromeAsked == before, "\(cell)")
             #expect((model.mirrorNavidromeClient != nil) == cell.navidrome, "\(cell): only the mirror's client")
          })]
-            + AurralModeMatrix.checks   // Round 29 E2 (plan §7.2): every feature hidden, explained or Aurral's
     }
 
     static func setUp(_ f: AurralOnlyFixture, _ cell: Cell) async throws -> AppModel {
@@ -382,6 +381,7 @@ import Testing
         let model = try await AurralOnlyMatrix.setUp(f, cell)
         defer { model.setOfflineMode(on: false); model.signOut() }
         for (_, check) in AurralOnlyMatrix.checks { try await check(model, f, cell) }
+        for (_, check) in AurralModeMatrix.checks { try await check(model, f, cell) }   // Round 29 E2 (plan §7.2)
     }
 
     /// The round's four setups (Navidrome alone; + Lidarr; + Aurral; all): no Aurral-only state anywhere, the choice
