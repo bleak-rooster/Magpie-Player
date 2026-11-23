@@ -389,6 +389,22 @@ public actor AudioStore {
         saveIndex()
     }
 
+    /// Round 29 E1 (owner, 2026-11-23, Q3): a library switch deletes the old library's downloads and everything kept
+    /// for them, which all live in `Audio/<scope>/` (songs, pre-downloads, covers, records, lyrics), by the scope's name
+    /// alone, so a switch killed midway finishes at the next launch without the old session (D379). Idempotent: a folder
+    /// already gone counts as done. Only a name a scope can have is touched (the app's own hex id: never `..` or a
+    /// path); a symbolic link in its place is removed, never followed. Throws `invalidFile` for any other name, and
+    /// the file system's error when the folder is there and can't be removed (the switch then stays unfinished).
+    public nonisolated static func eraseScope(root: URL, scope: String) throws {
+        guard scope.wholeMatch(of: /[A-Za-z0-9_-]{1,64}/) != nil else { throw AudioStoreError.invalidFile }
+        let folder = root.appending(path: "Magpie/Audio").appending(path: scope, directoryHint: .isDirectory)
+        do {
+            try FileManager.default.removeItem(at: folder)
+        } catch let error as CocoaError where error.code == .fileNoSuchFile {
+            return   // already gone
+        }
+    }
+
     /// Sign-out: the whole scope goes.
     public func eraseScope() {
         try? FileManager.default.removeItem(at: directory)

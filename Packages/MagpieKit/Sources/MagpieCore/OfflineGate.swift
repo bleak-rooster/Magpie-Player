@@ -8,6 +8,8 @@ import os
 /// - **automatic** offline lets out only the reconnect ping (`rest/ping` with no credentials, on the library's
 ///   transports) and, while a reconnect runs (`beginReconnect`…`endReconnect`), its login (`auth/login`);
 /// - **open** (online or suspect) lets everything through.
+/// Round 29 E1 (owner, 2026-11-23, D381): automatic offline lets those out only to the active library's addresses
+/// (`setLibraryBases`); in Aurral only, which has no login, a reconnect's connect (`permitAurralConnect`) instead.
 /// A refused send throws `URLError(.notConnectedToInternet)` before touching the network, so callers treat it as
 /// unreachable, as they did with D46's forced-offline error. Counts are kept for tests and the security review.
 public final class OfflineGate: Sendable {
@@ -29,6 +31,9 @@ public final class OfflineGate: Sendable {
         var reconnects = 0
         /// Fix round 1 (security L2): the one login URL the reconnect under way is about to send.
         var loginURL: URL?
+        /// Round 29 E1 (D381): the active library's addresses, and an Aurral reconnect's connect permission.
+        var libraryBases: [URL]?
+        var aurralConnect = false
         var passed = 0
         var refused = 0
     }
@@ -45,13 +50,22 @@ public final class OfflineGate: Sendable {
     public func endReconnect() {
         state.withLock {
             $0.reconnects = max(0, $0.reconnects - 1)
-            if $0.reconnects == 0 { $0.loginURL = nil }
+            if $0.reconnects == 0 { $0.loginURL = nil; $0.aurralConnect = false }
         }
     }
 
     /// Fix round 1 (security L2): the reconnect's login, by its exact URL, may go out once (in automatic offline,
     /// while the reconnect holds the gate). Aurral's login, or a second login, may not.
     public func permitLoginOnce(_ url: URL) { state.withLock { $0.loginURL = url } }
+
+    /// Round 29 E1 (owner, 2026-11-23, D381): the active library's addresses (Navidrome's, or Aurral's in Aurral only).
+    /// While set, automatic offline lets the ping, the login and Aurral's connect out only to them. Nil: none known yet
+    /// (signed out), and the ping rule is round 28's.
+    public func setLibraryBases(_ bases: [URL]?) { state.withLock { $0.libraryBases = bases } }
+
+    /// Round 29 E1 (D381): the reconnect under way is Aurral only's, which has no login: its authenticated `rest/ping`
+    /// and `rest/getUser` GETs on the library's address may go out in automatic offline until `endReconnect`.
+    public func permitAurralConnect() { state.withLock { $0.aurralConnect = true } }
 
     /// Sends let through and refused since this gate was made.
     public var passedCount: Int { state.withLock { $0.passed } }
@@ -60,7 +74,8 @@ public final class OfflineGate: Sendable {
     /// Whether `request` may go out through `role` now; counts the answer. A login let through uses up its permission.
     public func admit(_ request: URLRequest, role: Role) -> Bool {
         state.withLock { s in
-            let ok = Self.permits(request, role: role, mode: s.mode, reconnecting: s.reconnects > 0, loginURL: s.loginURL)
+            let ok = Self.permits(request, role: role, mode: s.mode, reconnecting: s.reconnects > 0, loginURL: s.loginURL,
+                                  libraryBases: s.libraryBases, aurralConnect: s.aurralConnect)
             if ok, s.mode == .automatic, let url = request.url, url == s.loginURL { s.loginURL = nil }
             if ok { s.passed += 1 } else { s.refused += 1 }
             return ok
@@ -68,15 +83,40 @@ public final class OfflineGate: Sendable {
     }
 
     /// The rule, on its own.
-    public static func permits(_ request: URLRequest, role: Role, mode: Mode, reconnecting: Bool, loginURL: URL? = nil) -> Bool {
+    /// Round 29 E1 (D381): with `libraryBases`, everything automatic offline lets out goes to the active library only;
+    /// with `aurralConnect`, the reconnect's Aurral connect (authenticated `rest/ping` and `rest/getUser` GETs) too.
+    public static func permits(_ request: URLRequest, role: Role, mode: Mode, reconnecting: Bool, loginURL: URL? = nil,
+                               libraryBases: [URL]? = nil, aurralConnect: Bool = false) -> Bool {
         switch mode {
         case .open: return true
         case .manual: return false
         case .automatic:
             guard role != .outside, let url = request.url else { return false }
+            if let libraryBases, !libraryBases.contains(where: { isOnLibrary(url, base: $0) }) { return false }
             if isBarePing(request, url: url) { return true }
+            if role == .main, reconnecting, aurralConnect, isAurralConnect(request, url: url) { return true }
             return role == .main && reconnecting && url == loginURL && isLogin(request, url: url)
         }
+    }
+
+    /// Round 29 E1 (D381): `url` is on `base`: the same scheme, host and port, at or under its path.
+    static func isOnLibrary(_ url: URL, base: URL) -> Bool {
+        guard url.scheme?.lowercased() == base.scheme?.lowercased(), url.host?.lowercased() == base.host?.lowercased(),
+              effectivePort(url) == effectivePort(base) else { return false }
+        var prefix = base.path
+        while prefix.hasSuffix("/") { prefix.removeLast() }
+        return prefix.isEmpty || url.path == prefix || url.path.hasPrefix(prefix + "/")
+    }
+
+    private static func effectivePort(_ url: URL) -> Int? {
+        url.port ?? (url.scheme?.lowercased() == "https" ? 443 : url.scheme?.lowercased() == "http" ? 80 : nil)
+    }
+
+    /// Round 29 E1 (D381): Aurral's connect: `GET …/rest/ping` or `GET …/rest/getUser`, with no body.
+    private static func isAurralConnect(_ request: URLRequest, url: URL) -> Bool {
+        let method = (request.httpMethod ?? "GET").uppercased()
+        return method == "GET" && request.httpBody == nil
+            && (url.path.hasSuffix("/rest/ping") || url.path.hasSuffix("/rest/getUser"))
     }
 
     /// The query names that carry a Subsonic credential.
