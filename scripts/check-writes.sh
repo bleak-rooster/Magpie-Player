@@ -687,8 +687,8 @@ fi
 if [ -z "${G1_SRC:-}" ]; then
   # Round 12 Y6 (D56), round 13 (D70), round 14 A1 (D81): Aurral. The client allows exactly the calls below, each its
   # own `case N where` line (37 routes: the round-12/13 seven, round 14's 2.13 reads and four writes, the image proxy's
-  # two, round 15's four chart flow and round 16's four recipe flow writes, and round 24 B's approve and deny), and
-  # nothing in the product names Aurral's dangerous routes.
+  # two, round 15's four chart flow and round 16's four recipe flow writes, and round 24 B's approve and deny; round 29
+  # A, D354: and Aurral 3's nine spellings, 46 in all), and nothing in the product names Aurral's dangerous routes.
   aurral="Packages/MagpieKit/Sources/AurralKit/AurralClient.swift"
   aurral_discover="Packages/MagpieKit/Sources/AurralKit/AurralClient+Discover.swift"
   aurral_manage="Packages/MagpieKit/Sources/AurralKit/AurralClient+Manage.swift"
@@ -746,13 +746,26 @@ if [ -z "${G1_SRC:-}" ]; then
               'case 4 where rest[0] == "playlists" && rest[1] == "jobs" && isPlainId(rest[2]) && rest[3] == "deny": .jobDeny' \
               'static let heldSongMethod = "POST"' \
               'static let imageProxyMethod = "POST"' \
-              'case .editorialAdd, .discoverFeedback, .flowDownload, .trackResearch: Self.discoverWriteMethod' \
+              'case .editorialAdd, .discoverFeedback, .flowDownload, .trackResearch, .browseAdd, .staticTrackResearch: Self.discoverWriteMethod' \
               'static let discoverWriteMethod = "POST"' \
               'guard AurralRoute.isAllowed(method: method, path: path),' \
-              'AurralRoute.isAllowed(method: method, path: path, query: query),'; do
+              'AurralRoute.isAllowed(method: method, path: path, query: query),' \
+              'case 2 where rest == ["playlists", "static-playlists"]: .staticPlaylistCreate' \
+              'case 4 where rest[0] == "playlists" && rest[1] == "static-playlists" && isPlainId(rest[2]) && rest[3] == "tracks": .staticPlaylistAppend' \
+              'case 4 where rest[0] == "playlists" && rest[1] == "static-playlists" && isPlainId(rest[2]) && rest[3] == "track-removals": .staticPlaylistRemoveSongs' \
+              'case 3 where rest[0] == "playlists" && rest[1] == "static-playlists" && isPlainId(rest[2]) && method == chartFlowDeleteMethod: .staticPlaylistDelete' \
+              'case 6 where rest[0] == "playlists" && rest[1] == "static-playlists" && isPlainId(rest[2]) && rest[3] == "tracks"' \
+              'case 2 where rest == ["discover", "playlists"]: .browseShelf' \
+              'case 3 where rest == ["discover", "playlists", "links"]: .browseLinks' \
+              'case 4 where rest[0] == "discover" && rest[1] == "playlists" && AurralSpelling.isBrowseId(provider: String(rest[2]), id: String(rest[3])): .browseDetail' \
+              'case 5 where rest[0] == "discover" && rest[1] == "playlists" && rest[2] == "deezer" && isDigits(rest[3], max: 20)' \
+              'AurralRoute.isAllowed(method: method, path: path, contract: contract),' \
+              'contract: await session.contract, transport: transport, log: log)' \
+              'token: nil, body: body, contract: .none, transport: transport, log: log)'; do
     grep -qF -- "$want" "$aurral" || { echo "G1: $aurral: the Aurral allow-list changed (missing: $want)" >&2; bad=1; }
   done
-  [ "$(grep -cE 'case [0-9] where' "$aurral")" = 37 ] || { echo "G1: $aurral: the Aurral allow-list isn't exactly 37 routes" >&2; bad=1; }
+  # Round 29 A (D354): 46 routes (round 24's 37 and Aurral 3's nine spellings).
+  [ "$(grep -cE 'case [0-9] where' "$aurral")" = 46 ] || { echo "G1: $aurral: the Aurral allow-list isn't exactly 46 routes" >&2; bad=1; }
   # Fix M1: the verb, token and query-name switches are pinned whole (each read GET, only the seven writes POST, only
   # health, login and the preview without the token, the six routes with queries and exactly their names), and the
   # trackResearch route's continuation line too.
@@ -766,13 +779,13 @@ if [ -z "${G1_SRC:-}" ]; then
         case .login, .logout: Self.sessionMethod
         case .bootstrap, .authMe, .recommendations, .trending, .trendingGenre, .editorialShelf, .editorialLinks,
              .editorialPlaylist, .artistPreview, .releaseGroupTracks, .search, .searchUnified, .playlistJobsById,
-             .deezerPreview, .imageProxyFile: "GET"
-        case .editorialAdd, .discoverFeedback, .flowDownload, .trackResearch: Self.discoverWriteMethod
+             .deezerPreview, .imageProxyFile, .browseShelf, .browseDetail, .browseLinks: "GET"
+        case .editorialAdd, .discoverFeedback, .flowDownload, .trackResearch, .browseAdd, .staticTrackResearch: Self.discoverWriteMethod
         case .imageProxy: Self.imageProxyMethod
-        case .chartFlowCreate: Self.chartFlowCreateMethod
-        case .chartFlowAppend: Self.chartFlowAppendMethod
-        case .chartFlowRemoveSongs: Self.chartFlowRemoveSongsMethod
-        case .chartFlowDelete: Self.chartFlowDeleteMethod
+        case .chartFlowCreate, .staticPlaylistCreate: Self.chartFlowCreateMethod
+        case .chartFlowAppend, .staticPlaylistAppend: Self.chartFlowAppendMethod
+        case .chartFlowRemoveSongs, .staticPlaylistRemoveSongs: Self.chartFlowRemoveSongsMethod
+        case .chartFlowDelete, .staticPlaylistDelete: Self.chartFlowDeleteMethod
         case .recipeFlowCreate: Self.recipeFlowCreateMethod
         case .recipeFlowTurnOn: Self.recipeFlowTurnOnMethod
         case .recipeFlowUpdate: Self.recipeFlowUpdateMethod
@@ -788,11 +801,82 @@ if [ -z "${G1_SRC:-}" ]; then
         case .search: ["q", "scope", "limit", "offset"]
         case .searchUnified: ["q", "mode", "limit"]
         case .editorialLinks: ["artist", "album", "albumId"]
+        case .browseLinks: ["artist", "album", "albumId", "track"]
         case .artistPreview: ["artistName"]
         case .releaseGroupTracks: ["artistMbid", "artistName", "albumTitle", "deezerAlbumId"]
         case .deezerPreview: ["download"]
         default: []
         }'
+  # Round 29 A (D353, D354): which contract each renamed route is spelled for, and the contract check, pinned whole.
+  want_spelling='        switch self {
+        case .editorialShelf, .editorialLinks, .editorialPlaylist, .editorialAdd, .trackResearch, .chartFlowCreate,
+             .chartFlowAppend, .chartFlowRemoveSongs, .chartFlowDelete: .v1_213
+        case .staticPlaylistCreate, .staticPlaylistAppend, .staticPlaylistRemoveSongs, .staticPlaylistDelete,
+             .staticTrackResearch, .browseShelf, .browseDetail, .browseAdd, .browseLinks: .v2_3x
+        default: nil
+        }'
+  want_contract_check='        guard let spelling = route(method: method, path: path)?.spelling else { return isAllowed(method: method, path: path) }
+        return spelling == contract'
+  [ "$(aurral_block 'var spelling: AurralContract? {')" = "$want_spelling" ] ||
+    { echo "G1: $aurral: AurralRoute.spelling changed (a renamed route could go to the other contract)" >&2; bad=1; }
+  [ "$(aurral_block 'static func isAllowed(method: String, path: String, contract: AurralContract) -> Bool {')" = "$want_contract_check" ] ||
+    { echo "G1: $aurral: the contract guard changed (AurralRoute.isAllowed(method:path:contract:))" >&2; bad=1; }
+  [ "$(grep -cF 'AurralRoute.isAllowed(method: method, path: path, contract: contract),' "$aurral")" = 1 ] ||
+    { echo "G1: $aurral: the send no longer checks the contract" >&2; bad=1; }
+  # Round 29 A (D353): AurralSpelling's whole body (doc comments aside): the only place the renamed paths are spelled,
+  # each only for its contract, and never a community provider.
+  spelling_src="Packages/MagpieKit/Sources/AurralKit/AurralSpelling.swift"
+  want_spelling_body='    public static let browseProviders = ["deezer", "mix", "discovery"]
+
+    public static func sharedPlaylists(contract: AurralContract) -> String {
+        contract == .v2_3x ? "static-playlists" : "shared-playlists"
+    }
+
+    public static func playlists(contract: AurralContract) -> String {
+        "api/playlists/" + sharedPlaylists(contract: contract)
+    }
+
+    public static func browseShelf(contract: AurralContract) -> String {
+        contract == .v2_3x ? "api/discover/playlists" : "api/discover/editorial"
+    }
+
+    public static func browseLinks(contract: AurralContract) -> String {
+        contract == .v2_3x ? "api/discover/playlists/links" : "api/discover/editorial/links"
+    }
+
+    public static func browseDetail(provider: String, id: String, contract: AurralContract) -> String? {
+        guard isBrowseId(provider: provider, id: id) else { return nil }
+        if contract == .v2_3x { return "api/discover/playlists/" + provider + "/" + id }
+        return provider == "deezer" ? "api/discover/editorial/" + id : nil
+    }
+
+    public static func browseAdd(provider: String, id: String, contract: AurralContract) -> String? {
+        guard provider == "deezer" else { return nil }
+        return browseDetail(provider: provider, id: id, contract: contract).map { $0 + "/library" }
+    }
+
+    static func isBrowseId(provider: String, id: String) -> Bool {
+        guard browseProviders.contains(provider) else { return false }
+        return provider == "deezer" ? AurralRoute.isDigits(Substring(id), max: 20) : AurralRoute.isPlainId(Substring(id))
+    }'
+  got_spelling_body=$(awk 'index($0, "public enum AurralSpelling {") && !on { on = 1; next }
+                           on { if ($0 ~ /^}$/) exit; print }' "$spelling_src" | grep -vE '^[[:space:]]*///' || true)
+  [ "$got_spelling_body" = "$want_spelling_body" ] ||
+    { echo "G1: $spelling_src: AurralSpelling changed (the renamed paths, their contracts or the providers)" >&2; bad=1; }
+  [ "$(grep -cvE '^[[:space:]]*(///|$)' "$spelling_src")" = "$(( $(printf '%s\n' "$want_spelling_body" | grep -cvE '^[[:space:]]*$') + 3 ))" ] ||
+    { echo "G1: $spelling_src: code outside AurralSpelling's pinned body" >&2; bad=1; }
+  # The renamed spellings appear in product code only in AurralSpelling (as literals) and in the route matcher (as
+  # path segments); every send builds them through AurralSpelling.
+  for f in $(grep -rlE --include='*.swift' 'static-playlists|discover/playlists' "${product[@]}" | sort -u || true); do
+    case "$f" in
+      "$spelling_src"|"$aurral"|Packages/MagpieKit/Sources/MagpieTestSupport/*) ;;
+      *) grep -nE 'static-playlists|discover/playlists' "$f" | grep -vE '^[0-9]+:[[:space:]]*//' | grep -q . &&
+           { echo "G1: an Aurral 3 spelling outside AurralSpelling: $f" >&2; bad=1; } ;;
+    esac
+  done
+  if grep -nE 'static-playlists|discover/playlists' "$aurral" | grep -vE '^[0-9]+:[[:space:]]*(//|case [0-9] where)' | grep -q .; then
+    echo "G1: $aurral: an Aurral 3 path spelled as a literal outside AurralSpelling" >&2; bad=1
+  fi
   [ "$(aurral_block 'var method: String {')" = "$want_method" ] ||
     { echo "G1: $aurral: AurralRoute.method changed (each read GET; the writes only the eight POSTs, the four chart flow and four recipe flow writes, approve and deny)" >&2; bad=1; }
   [ "$(aurral_block 'var isAuthorised: Bool {')" = "$want_authorised" ] ||
@@ -800,6 +884,8 @@ if [ -z "${G1_SRC:-}" ]; then
   [ "$(aurral_block 'public var queryNames: [String] {')" = "$want_queries" ] ||
     { echo "G1: $aurral: AurralRoute.queryNames changed" >&2; bad=1; }
   for want in '            && isPlainId(rest[4]) && rest[5] == "research": .trackResearch' \
+              '            && isPlainId(rest[4]) && rest[5] == "research": .staticTrackResearch' \
+              '            && rest[4] == "library": .browseAdd' \
               'return Set(names).count == names.count && names.allSatisfy(route.queryNames.contains)' \
               'static let startMethod = "POST"'; do
     grep -qF -- "$want" "$aurral" || { echo "G1: $aurral: the Aurral allow-list changed (missing: $want)" >&2; bad=1; }
@@ -812,10 +898,12 @@ if [ -z "${G1_SRC:-}" ]; then
     [ -n "$w" ] || continue
     [ "${w%%:*}" = "$aurral_discover" ] || { echo "G1: an Aurral discover write outside $aurral_discover: ${w%%:*}" >&2; bad=1; }
   done <<< "$writes"
-  for want in 'try await ok(method: AurralRoute.discoverWriteMethod, path: "api/discover/editorial/" + id + "/library"))' \
+  # Round 29 A (D353): Add flow's and Retry's paths come from AurralSpelling (a Deezer id, or plain ids, checked first).
+  for want in 'return try AurralEditorialAddResult.decode(try await ok(method: AurralRoute.discoverWriteMethod, path: path))' \
+              'let path = AurralSpelling.browseAdd(provider: "deezer", id: id, contract: contract) else {' \
               '_ = try await ok(method: AurralRoute.discoverWriteMethod, path: "api/discover/feedback", body: body)' \
               'try await ok(method: AurralRoute.discoverWriteMethod, path: "api/playlists/flows/" + flowId + "/download"))' \
-              'path: "api/playlists/shared-playlists/" + playlistId + "/tracks/" + jobId + "/research"))' \
+              'path: AurralSpelling.playlists(contract: contract) + "/" + playlistId + "/tracks/" + jobId + "/research"))' \
               'var o: [String: Any] = ["action": "block_artist", "artistName": name, "sourceContext": "recommended",'; do
     grep -qF -- "$want" "$aurral_discover" || { echo "G1: $aurral_discover: an Aurral write changed (missing: $want)" >&2; bad=1; }
   done
@@ -894,11 +982,12 @@ if [ -z "${G1_SRC:-}" ]; then
     { [ "$(printf '%s\n' "$sends" | grep -c .)" = 1 ] && [ "${sends%%:*}" = "$chart_flows" ]; } ||
       { echo "G1: the Aurral chart flow write $verb isn't exactly one send in $chart_flows" >&2; bad=1; }
   done
-  for want in 'try await ok(method: AurralRoute.chartFlowCreateMethod, path: "api/playlists/shared-playlists", body: body))' \
+  # Round 29 A (D353): each path is AurralSpelling's shared (2.13) or static (3.x) playlists plus a plain id.
+  for want in 'try await ok(method: AurralRoute.chartFlowCreateMethod, path: AurralSpelling.playlists(contract: contract), body: body))' \
               'return try AurralQueued.decode(try await ok(method: AurralRoute.chartFlowAppendMethod,' \
-              'path: "api/playlists/shared-playlists/" + playlistId + "/tracks", body: body))' \
-              'let data = try await ok(method: AurralRoute.chartFlowRemoveSongsMethod,' \
-              'path: "api/playlists/shared-playlists/" + playlistId + "/track-removals", body: body)' \
+              'path: AurralSpelling.playlists(contract: contract) + "/" + playlistId + "/tracks", body: body))' \
+              'data = try await ok(method: AurralRoute.chartFlowRemoveSongsMethod,' \
+              'path: AurralSpelling.playlists(contract: contract) + "/" + playlistId + "/track-removals", body: body)' \
               'let body = try? JSONSerialization.data(withJSONObject: ["jobIds": jobIds], options: [.sortedKeys]) else {' \
               'jobIds.allSatisfy({ AurralRoute.isPlainId(Substring($0)) }),' \
               '_ = try await deleteSharedPlaylist(playlistId)   // round 24 B (D208): the one send, in AurralClient+Manage.swift' \
@@ -942,7 +1031,7 @@ if [ -z "${G1_SRC:-}" ]; then
   for want in 'guard AurralRoute.isPlainId(Substring(flowId)) else { throw AurralError.forbidden("delete flow \(flowId.count) chars") }' \
               'let data = try await ok(method: AurralRoute.recipeFlowDeleteMethod, path: "api/playlists/flows/" + flowId)' \
               'guard AurralRoute.isPlainId(Substring(playlistId)) else {' \
-              'let data = try await ok(method: AurralRoute.chartFlowDeleteMethod, path: "api/playlists/shared-playlists/" + playlistId)' \
+              'let data = try await ok(method: AurralRoute.chartFlowDeleteMethod, path: AurralSpelling.playlists(contract: contract) + "/" + playlistId)' \
               'guard AurralRoute.isPlainId(Substring(jobId)) else { throw AurralError.forbidden("approve \(jobId.count) chars") }' \
               '_ = try await ok(method: AurralRoute.heldSongMethod, path: "api/playlists/jobs/" + jobId + "/approve")' \
               'guard AurralRoute.isPlainId(Substring(jobId)) else { throw AurralError.forbidden("deny \(jobId.count) chars") }' \
@@ -1080,6 +1169,29 @@ if [ -z "${G1_SRC:-}" ]; then
        "${product[@]}" | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' | grep -v '^Packages/MagpieKit/Sources/MagpieTestSupport/' | grep -q .; then
     echo "G1: a forbidden Aurral route is named in product code" >&2; bad=1
   fi
+  # Round 29 A (owner, 2026-11-23, D355): Aurral 3's routes Magpie doesn't use are banned too: community playlists and
+  # hub links (aurral.org, other servers), people, blends, pairing codes and device pairing, sessions, playlist
+  # members, plugins and their actions, MCP, the play queue, radio, track and album requests, the user's API key and
+  # the JSON library list. Any string literal naming one as a path (the stub for tests aside); in AurralKit, also as
+  # a bare segment, and the members key only where the status reads it. Fix round 1 (security L1): case-insensitive
+  # (Aurral's router matches `api/MCP` too), and friends added. A bare `api/requests` is not banned: Aurral 3 has none
+  # Magpie avoids, and build 32's E4 will name it legitimately.
+  aurral3_banned='community|hub-link|people|friends|blends?|pairing-codes|auth/pair|auth/sessions|members|plugins|mcp|play-queue|library/radio|library/downloads/track|library/albums/request|users/me/api-key'
+  if grep -rniE --include='*.swift' "\"[^\"]*api/[^\"]*($aurral3_banned)([/?\"]|[^\"]*\")" "${product[@]}" |
+       grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' | grep -v '^Packages/MagpieKit/Sources/MagpieTestSupport/' | grep -q .; then
+    echo "G1: a banned Aurral 3 route is named in product code" >&2; bad=1
+  fi
+  aurral_kit="Packages/MagpieKit/Sources/AurralKit"
+  if grep -rniE --include='*.swift' "\"($aurral3_banned|pair|sessions|radio|api-key)\"" "$aurral_kit" | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' |
+       grep -vE "^$aurral_kit/AurralModels\.swift:[0-9]+:"'                flow\.memberUserIds = f\.objects\("members", cap: 100\)\.compactMap \{ \$0\.int\("id"\) \}$' |
+       grep -q .; then
+    echo "G1: a banned Aurral 3 route segment is named in AurralKit" >&2; bad=1
+  fi
+  [ "$(grep -rnF --include='*.swift' '"members"' "$aurral_kit" | grep -c .)" = 1 ] ||
+    { echo "G1: AurralKit names Aurral's playlist members other than where the status reads them" >&2; bad=1; }
+  if grep -rniE --include='*.swift' '"api/library\??"|"api/library/?\?' "$aurral_kit" | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' | grep -q .; then
+    echo "G1: Aurral's JSON library list is named in AurralKit" >&2; bad=1
+  fi
   # Round 14 A4 fix round 1, A7 (owner, 2026-11-04, plan decision 11): the app never contacts Deezer or Apple itself:
   # APIs, feeds, previews and pictures all go through the Aurral server. No product code names their hosts, comments
   # included, except the one refusal list (pinned exactly below; outside art refuses them) and the stub for tests,
@@ -1182,12 +1294,15 @@ if [ -z "${G1_SRC:-}" ]; then
     case "$name" in
       api/discover|api/discover/trending|api/discover/trending/genres/|api/discover/editorial|api/discover/editorial/|\
       api/discover/editorial/links|api/discover/feedback) ;;
+      # Round 29 A (D353): Aurral 3's browse playlists, spelled only in AurralSpelling.
+      api/discover/playlists|api/discover/playlists/|api/discover/playlists/links)
+        [ "$file" = "$spelling_src" ] || { echo "G1: an Aurral 3 Discover route outside AurralSpelling: $file:$line: $name" >&2; bad=1; } ;;
       *) echo "G1: an Aurral Discover route outside the allow-list: $file:$line: $name" >&2; bad=1 ;;
     esac
   done <<< "$discover_names"
   for f in $(grep -rlE --include='*.swift' 'api/playlists/flows|shared-playlists|api/deezer/preview' "${product[@]}" | sort -u || true); do
     case "$f" in
-      "$aurral_discover"|"$aurral"|"$aurral_manage"|"$chart_flows"|"$recipe_flows"|Packages/MagpieKit/Sources/AurralKit/AurralPreview.swift|Packages/MagpieKit/Sources/MagpieTestSupport/*) ;;
+      "$aurral_discover"|"$aurral"|"$aurral_manage"|"$chart_flows"|"$recipe_flows"|"$spelling_src"|Packages/MagpieKit/Sources/AurralKit/AurralPreview.swift|Packages/MagpieKit/Sources/MagpieTestSupport/*) ;;
       *) grep -nE 'api/playlists/flows|shared-playlists|api/deezer/preview' "$f" | grep -vE '^[0-9]+:[[:space:]]*//' | grep -q . &&
            { echo "G1: an Aurral flow or preview route named outside AurralKit: $f" >&2; bad=1; } ;;
     esac

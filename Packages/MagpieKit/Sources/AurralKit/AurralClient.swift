@@ -30,6 +30,10 @@ public enum AurralError: Error, Sendable, Equatable {
     /// Round 24 B (D209): approve or deny found the song no longer held for review (Aurral's 404 "Blocked job not
     /// found" or 409 "Download job was removed"): someone or something else decided first. Nothing changed.
     case notHeldAnyMore
+    /// Round 29 A fix round 1 (task I2, security M1, task M3; D354): a renamed route answered 404, but Aurral may have
+    /// changed under Magpie (a fresh bootstrap names another contract, or a fresh status still lists the item). Not
+    /// "gone": nothing is forgotten, and trying again sends the right spelling.
+    case aurralChanged
 }
 
 /// Round 12 Y6, round 13, round 14 A1 (D81): the only calls Magpie may send to Aurral; everything else is refused in
@@ -59,9 +63,18 @@ public enum AurralError: Error, Sendable, Equatable {
 ///   delete any of the user's own flows and shared playlists (`AurralClient+Manage.swift`: `deleteFlow`,
 ///   `deleteSharedPlaylist`), and `POST /api/playlists/jobs/:jobId/approve` and `/deny` decide a song Aurral held for
 ///   review. Never `jobs/:jobId/retry`, `/cancel`, `manual-search` or `research-missing`, and no other DELETE.
+/// - Round 29 A (owner, 2026-11-23, D354): Aurral 3 (app contract 2) renamed nine of them; each new spelling is its
+///   own case, sent only while the bootstrap says contract 2 (and 2.13's only while it doesn't:
+///   `isAllowed(method:path:contract:)`), built only through `AurralSpelling`, with the verb of the route it renames:
+///   `POST /api/playlists/static-playlists`, `POST …/:id/tracks`, `POST …/:id/track-removals`, `DELETE …/:id`,
+///   `POST …/:id/tracks/:jobId/research`, `GET /api/discover/playlists`, `GET …/:provider/:id`,
+///   `POST …/:provider/:id/library` (provider `deezer`, `mix` or `discovery`, never `community`) and
+///   `GET /api/discover/playlists/links`. 46 routes.
 /// Never `/api/settings` (every secret in clear), `/api/auth/api-key`, `/api/users`, `/api/discover/refresh` (admin),
 /// `/api/discover/blocked-tags`, `/api/library/artists` or `/api/library/downloads/*` (adds go through Lidarr), or
-/// `DELETE /api/library/tracks/*` (deletes Lidarr's file).
+/// `DELETE /api/library/tracks/*` (deletes Lidarr's file). Round 29 A (D355): nor Aurral 3's community playlists,
+/// friends, people, blends, pairing, sessions, members, plugins, MCP, play queue, radio, track and album requests,
+/// API keys or the JSON library list.
 public enum AurralRoute: CaseIterable, Sendable {
     case health, playlistsStatus, playlistsJobs, libraryLookup, startFlow, login, logout
     case bootstrap, authMe, recommendations, trending, trendingGenre, editorialShelf, editorialLinks, editorialPlaylist
@@ -70,6 +83,8 @@ public enum AurralRoute: CaseIterable, Sendable {
     case chartFlowCreate, chartFlowAppend, chartFlowRemoveSongs, chartFlowDelete
     case recipeFlowCreate, recipeFlowTurnOn, recipeFlowUpdate, recipeFlowDelete
     case jobApprove, jobDeny
+    case staticPlaylistCreate, staticPlaylistAppend, staticPlaylistRemoveSongs, staticPlaylistDelete, staticTrackResearch
+    case browseShelf, browseDetail, browseAdd, browseLinks
 
     var method: String {
         switch self {
@@ -78,18 +93,29 @@ public enum AurralRoute: CaseIterable, Sendable {
         case .login, .logout: Self.sessionMethod
         case .bootstrap, .authMe, .recommendations, .trending, .trendingGenre, .editorialShelf, .editorialLinks,
              .editorialPlaylist, .artistPreview, .releaseGroupTracks, .search, .searchUnified, .playlistJobsById,
-             .deezerPreview, .imageProxyFile: "GET"
-        case .editorialAdd, .discoverFeedback, .flowDownload, .trackResearch: Self.discoverWriteMethod
+             .deezerPreview, .imageProxyFile, .browseShelf, .browseDetail, .browseLinks: "GET"
+        case .editorialAdd, .discoverFeedback, .flowDownload, .trackResearch, .browseAdd, .staticTrackResearch: Self.discoverWriteMethod
         case .imageProxy: Self.imageProxyMethod
-        case .chartFlowCreate: Self.chartFlowCreateMethod
-        case .chartFlowAppend: Self.chartFlowAppendMethod
-        case .chartFlowRemoveSongs: Self.chartFlowRemoveSongsMethod
-        case .chartFlowDelete: Self.chartFlowDeleteMethod
+        case .chartFlowCreate, .staticPlaylistCreate: Self.chartFlowCreateMethod
+        case .chartFlowAppend, .staticPlaylistAppend: Self.chartFlowAppendMethod
+        case .chartFlowRemoveSongs, .staticPlaylistRemoveSongs: Self.chartFlowRemoveSongsMethod
+        case .chartFlowDelete, .staticPlaylistDelete: Self.chartFlowDeleteMethod
         case .recipeFlowCreate: Self.recipeFlowCreateMethod
         case .recipeFlowTurnOn: Self.recipeFlowTurnOnMethod
         case .recipeFlowUpdate: Self.recipeFlowUpdateMethod
         case .recipeFlowDelete: Self.recipeFlowDeleteMethod
         case .jobApprove, .jobDeny: Self.heldSongMethod
+        }
+    }
+
+    /// Round 29 A (D353, D354): the contract a route's spelling belongs to; nil for a route both contracts spell alike.
+    var spelling: AurralContract? {
+        switch self {
+        case .editorialShelf, .editorialLinks, .editorialPlaylist, .editorialAdd, .trackResearch, .chartFlowCreate,
+             .chartFlowAppend, .chartFlowRemoveSongs, .chartFlowDelete: .v1_213
+        case .staticPlaylistCreate, .staticPlaylistAppend, .staticPlaylistRemoveSongs, .staticPlaylistDelete,
+             .staticTrackResearch, .browseShelf, .browseDetail, .browseAdd, .browseLinks: .v2_3x
+        default: nil
         }
     }
 
@@ -109,6 +135,7 @@ public enum AurralRoute: CaseIterable, Sendable {
         case .search: ["q", "scope", "limit", "offset"]
         case .searchUnified: ["q", "mode", "limit"]
         case .editorialLinks: ["artist", "album", "albumId"]
+        case .browseLinks: ["artist", "album", "albumId", "track"]
         case .artistPreview: ["artistName"]
         case .releaseGroupTracks: ["artistMbid", "artistName", "albumTitle", "deezerAlbumId"]
         case .deezerPreview: ["download"]
@@ -221,6 +248,17 @@ public enum AurralRoute: CaseIterable, Sendable {
         case 3 where rest[0] == "playlists" && rest[1] == "flows" && isPlainId(rest[2]) && method == recipeFlowDeleteMethod: .recipeFlowDelete
         case 4 where rest[0] == "playlists" && rest[1] == "jobs" && isPlainId(rest[2]) && rest[3] == "approve": .jobApprove
         case 4 where rest[0] == "playlists" && rest[1] == "jobs" && isPlainId(rest[2]) && rest[3] == "deny": .jobDeny
+        case 2 where rest == ["playlists", "static-playlists"]: .staticPlaylistCreate
+        case 4 where rest[0] == "playlists" && rest[1] == "static-playlists" && isPlainId(rest[2]) && rest[3] == "tracks": .staticPlaylistAppend
+        case 4 where rest[0] == "playlists" && rest[1] == "static-playlists" && isPlainId(rest[2]) && rest[3] == "track-removals": .staticPlaylistRemoveSongs
+        case 3 where rest[0] == "playlists" && rest[1] == "static-playlists" && isPlainId(rest[2]) && method == chartFlowDeleteMethod: .staticPlaylistDelete
+        case 6 where rest[0] == "playlists" && rest[1] == "static-playlists" && isPlainId(rest[2]) && rest[3] == "tracks"
+            && isPlainId(rest[4]) && rest[5] == "research": .staticTrackResearch
+        case 2 where rest == ["discover", "playlists"]: .browseShelf
+        case 3 where rest == ["discover", "playlists", "links"]: .browseLinks
+        case 4 where rest[0] == "discover" && rest[1] == "playlists" && AurralSpelling.isBrowseId(provider: String(rest[2]), id: String(rest[3])): .browseDetail
+        case 5 where rest[0] == "discover" && rest[1] == "playlists" && rest[2] == "deezer" && isDigits(rest[3], max: 20)
+            && rest[4] == "library": .browseAdd
         default: nil
         }
         guard let route, route.method == method else { return nil }
@@ -228,6 +266,13 @@ public enum AurralRoute: CaseIterable, Sendable {
     }
 
     public static func isAllowed(method: String, path: String) -> Bool { route(method: method, path: path) != nil }
+
+    /// Round 29 A (D354): the call is allowed and spelled for `contract` (a renamed route only to its own contract).
+    /// Fix round 1 (task I2, security M1): `.none` (no contract known) refuses every renamed route, in both spellings.
+    static func isAllowed(method: String, path: String, contract: AurralContract) -> Bool {
+        guard let spelling = route(method: method, path: path)?.spelling else { return isAllowed(method: method, path: path) }
+        return spelling == contract
+    }
 
     /// The call is allowed with exactly these query names (each at most once, each one the route takes).
     static func isAllowed(method: String, path: String, query: [URLQueryItem]) -> Bool {
@@ -277,7 +322,7 @@ public struct AurralClient: Sendable, CustomDebugStringConvertible, CustomReflec
                               log: @escaping @Sendable (String) -> Void) async throws -> AurralLogin {
         let body = try JSONSerialization.data(withJSONObject: ["username": username, "password": password])
         let (data, response) = try await send(base: base, method: AurralRoute.sessionMethod, path: "api/auth/login",
-                                              token: nil, body: body, transport: transport, log: log)
+                                              token: nil, body: body, contract: .none, transport: transport, log: log)
         switch response.statusCode {
         case 200..<300: return try AurralLogin.decode(data)
         // S14 L1 (D117): only 400/401 say the username or password is wrong. A 403 (a proxy or firewall in front of
@@ -362,17 +407,22 @@ public struct AurralClient: Sendable, CustomDebugStringConvertible, CustomReflec
     }
 
     /// Sends `method path` only when it is one of `AurralRoute`'s calls, with only the query names that route takes;
-    /// anything else is refused before a request is even built.
+    /// anything else is refused before a request is even built. Round 29 A (D354): and only spelled for the contract
+    /// the session's last bootstrap read named.
     func send(method: String, path: String, query: [URLQueryItem] = [], token: String? = nil,
               body: Data? = nil) async throws -> (Data, HTTPURLResponse) {
         try await Self.send(base: base, method: method, path: path, query: query, token: token, body: body,
-                            transport: transport, log: log)
+                            contract: await session.contract, transport: transport, log: log)
     }
 
+    /// Round 29 A (D353): the contract the session's last bootstrap read named (`AurralSpelling` spells by it).
+    public var contract: AurralContract { get async { await session.contract } }
+
     private static func send(base: URL, method: String, path: String, query: [URLQueryItem] = [], token: String?,
-                             body: Data?, transport: HTTPTransport,
+                             body: Data?, contract: AurralContract, transport: HTTPTransport,
                              log: @Sendable (String) -> Void) async throws -> (Data, HTTPURLResponse) {
         guard AurralRoute.isAllowed(method: method, path: path),
+              AurralRoute.isAllowed(method: method, path: path, contract: contract),
               AurralRoute.isAllowed(method: method, path: path, query: query),
               let url = ServerEndpoint(bases: [base]).url(base, path: path, query: query)
         else { throw AurralError.forbidden("\(method) \(path)") }

@@ -301,12 +301,19 @@ public struct AurralEditorialSummary: Sendable, Hashable {
     public var trackCount: Int
     public var artwork: AurralImage?
     public var curator: String?
+    /// Round 29 A (D356): Aurral 3's browse provider (`provider`); "deezer" when not said (2.13). Only Deezer's are kept
+    /// on a shelf (`AurralEditorialShelf`), the only ones a Discover page and Add flow open.
+    public var provider = "deezer"
 
     static func decode(_ p: [String: Any]) -> AurralEditorialSummary? {
-        guard let id = p.idText("id"), AurralRoute.isDigits(Substring(id), max: 20), let name = p.text("name") else { return nil }
-        return AurralEditorialSummary(id: id, name: name, description: p.text("description"),
-                                      trackCount: max(0, p.int("trackCount") ?? 0), artwork: p.image("artworkUrl"),
-                                      curator: p.text("curator"))
+        let provider = p.text("provider") ?? "deezer"
+        guard let id = p.idText("id"), AurralSpelling.isBrowseId(provider: provider, id: id), let name = p.text("name")
+        else { return nil }
+        var summary = AurralEditorialSummary(id: id, name: name, description: p.text("description"),
+                                             trackCount: max(0, p.int("trackCount") ?? 0), artwork: p.image("artworkUrl"),
+                                             curator: p.text("curator"))
+        summary.provider = provider
+        return summary
     }
 }
 
@@ -318,19 +325,47 @@ public struct AurralEditorialGenre: Sendable, Hashable {
 }
 
 /// `GET /api/discover/editorial`: "For you", then one shelf per genre.
+/// Round 29 A (owner, 2026-11-23, D356): Aurral 3's `GET /api/discover/playlists` answers `forYou` and `categories`
+/// (`{id: "genre-132" | "mood-…" | "decade-…", name, group, playlists}`, each playlist with its `provider`). A
+/// category reads as a shelf: `genre-<n>` keeps Deezer's genre id n (Popular is `genre-0`), any other gets
+/// 1,000,000 + its place, so every shelf has its own id. Only Deezer's playlists are kept.
 public struct AurralEditorialShelf: Sendable, Equatable {
     public var forYou: [AurralEditorialSummary]
     public var genres: [AurralEditorialGenre]
 
+    static let otherShelfIds = 1_000_000
+
     public static func decode(_ data: Data) throws -> AurralEditorialShelf {
         let o = try root(data)
-        return AurralEditorialShelf(
-            forYou: o.objects("forYou", cap: 100).compactMap(AurralEditorialSummary.decode),
-            genres: o.objects("genres", cap: 100).compactMap { g in
-                guard let id = g.intOrDigits("id"), id >= 0, let name = g.text("name") else { return nil }
-                return AurralEditorialGenre(id: id, name: name,
-                                            playlists: g.objects("playlists", cap: 100).compactMap(AurralEditorialSummary.decode))
-            })
+        func playlists(_ list: [[String: Any]]) -> [AurralEditorialSummary] {
+            list.compactMap(AurralEditorialSummary.decode).filter { $0.provider == "deezer" }
+        }
+        // Fix round 1 (task M1): 2.13's `genres` read exactly as before; the category id fallback is for 3.x's
+        // `categories` only. (M2) Two categories giving one id: the first is kept.
+        guard o["genres"] == nil else {
+            return AurralEditorialShelf(
+                forYou: playlists(o.objects("forYou", cap: 100)),
+                genres: o.objects("genres", cap: 100).compactMap { g in
+                    guard let id = g.intOrDigits("id"), id >= 0, let name = g.text("name") else { return nil }
+                    return AurralEditorialGenre(id: id, name: name, playlists: playlists(g.objects("playlists", cap: 100)))
+                })
+        }
+        var seen = Set<Int>()
+        let categories = o.objects("categories", cap: 100).enumerated().compactMap { index, g -> AurralEditorialGenre? in
+            guard let id = g.intOrDigits("id") ?? categoryId(g.text("id"), index: index), id >= 0,
+                  let name = g.text("name"), seen.insert(id).inserted else { return nil }
+            return AurralEditorialGenre(id: id, name: name, playlists: playlists(g.objects("playlists", cap: 100)))
+        }
+        return AurralEditorialShelf(forYou: playlists(o.objects("forYou", cap: 100)), genres: categories)
+    }
+
+    /// Aurral 3's category id: `genre-<digits>` is that genre; any other text 1,000,000 + its place.
+    static func categoryId(_ text: String?, index: Int) -> Int? {
+        guard let text, text.count <= 100 else { return nil }
+        if text.hasPrefix("genre-"), AurralRoute.isDigits(Substring(text.dropFirst(6)), max: 6) {
+            return Int(text.dropFirst(6))
+        }
+        return otherShelfIds + index
     }
 }
 

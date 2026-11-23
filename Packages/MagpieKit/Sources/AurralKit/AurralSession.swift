@@ -118,10 +118,13 @@ public actor AurralSession: CustomDebugStringConvertible {
     /// `onLogin` is told each new login (the app saves it to the Keychain); `onRefused`, once, that Aurral refused
     /// the password (the app forgets it and the token, for good: Z1 fix I1). Without a password or a login there is
     /// nothing to send: `needsSignIn` from the start, and no request.
-    public init(username: String, password: String?, login: AurralLogin?,
+    /// Round 29 A fix round 1 (task I2, security M1): `contract` seeds the session from a bootstrap already read for
+    /// this account (`.none` refuses every renamed route until one is).
+    public init(username: String, password: String?, login: AurralLogin?, contract: AurralContract = .none,
                 onLogin: @escaping @Sendable (AurralLogin) -> Void = { _ in },
                 onRefused: @escaping @Sendable () -> Void = {},
                 now: @escaping @Sendable () -> Date = { Date() }) {
+        self.contract = contract
         self.username = username
         self.password = password
         self.login = login
@@ -138,6 +141,13 @@ public actor AurralSession: CustomDebugStringConvertible {
 
     public var currentToken: String? { login?.token }
     public var user: AurralUser? { login?.user }
+
+    /// Round 29 A (owner, 2026-11-23, D353): the app contract the last bootstrap read through this session named
+    /// (`AurralClient.bootstrap()` notes it), so every client made from it spells Aurral 3's renamed paths as this
+    /// Aurral does. `.none` until then: 2.13's spelling, and none of those features offered.
+    public private(set) var contract = AurralContract.none
+
+    func noteContract(_ contract: AurralContract) { self.contract = contract }
 
     // MARK: - Round 14 A7 (D111): picture links Aurral returned this session
 

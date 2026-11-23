@@ -16,14 +16,24 @@ extension AppModel {
            discover.now().timeIntervalSince(at) < Self.aurralCapabilitiesInterval { return }
         let account = discover.connection?.account
         do {
-            var bootstrap = try await client.bootstrap()
+            var bootstrap = try await client.bootstrap(notingContract: false)
             if bootstrap.user == nil, bootstrap.capabilities.anyDiscover { bootstrap.user = try? await client.me() }
             guard discover.connection?.account == account else { return }   // another account meanwhile
+            // Round 29 A fix round 1 (task M6): the session learns the contract only once the read is known to be this
+            // account's, together with the capabilities the screens read, so the two never disagree.
+            await client.noteContract(bootstrap.capabilities.contract)
             discover.bootstrap = bootstrap
             discover.bootstrapReadAt = discover.now()
         } catch {
             noteAurralError(error)
         }
+    }
+
+    /// Round 29 A fix round 2 (m1, D354): Aurral changed under Magpie (`aurralChanged`): the bootstrap is read again
+    /// at once, so the screens' capabilities and words and the session's spelling agree before the owner tries again.
+    func noteAurralChanged(_ error: Error) async {
+        guard (error as? AurralError) == .aurralChanged else { return }
+        await refreshAurralCapabilities(force: true)
     }
 
     /// What this Aurral can do, as last read (none before the first read, without Aurral, or on 2.10).
@@ -39,4 +49,24 @@ extension AppModel {
 
     /// Whether Aurral has a download source set up (nil: it hasn't said; Add flow then doesn't warn).
     var aurralHasDownloader: Bool? { aurralSetUp ? discover.bootstrap?.hasDownloader : nil }
+
+    /// Round 29 A (owner, 2026-11-23, D352): which app contract the signed-in Aurral speaks, as last read (`.none`
+    /// before the first read, without Aurral, or on an Aurral Magpie can't vouch for). B reads it for its file-path
+    /// step, E1 for whether "Aurral only" can be chosen.
+    var aurralContract: AurralContract { aurralCapabilities.contract }
+
+    /// Round 29 A (D358): deleting one of the user's Aurral playlists keeps its songs in the library on Aurral 3
+    /// (3.0.1's static playlist delete releases the playlist's library songs without deleting their files), so the
+    /// chart flow's Remove and Delete playlist confirmations say so there; 2.13 keeps its own words.
+    var aurralPlaylistDeleteKeepsSongs: Bool { aurralContract == .v2_3x }
+
+    /// Round 29 A (D358): the chart flow Remove confirmation's message for this Aurral.
+    var chartFlowRemoveNote: String {
+        aurralPlaylistDeleteKeepsSongs ? AurralDeleteCopy.songsStay : DiscoverPagesCopy.removeFlowNote
+    }
+
+    /// Round 29 A fix round 1 (task M4, D358): Edit flow's note for this Aurral.
+    var chartFlowEditNote: String {
+        aurralPlaylistDeleteKeepsSongs ? DiscoverPagesCopy.editFlowNoteSongsStay : DiscoverPagesCopy.editFlowNote
+    }
 }
