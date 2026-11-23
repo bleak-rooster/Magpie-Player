@@ -253,8 +253,13 @@ extension AurralClient {
             throw AurralError.forbidden("chart flow \(playlistId.count) chars, \(tracks.count) songs")
         }
         let contract = await contract   // round 29 A (D353)
-        return try AurralQueued.decode(try await ok(method: AurralRoute.chartFlowAppendMethod,
-                                                    path: AurralSpelling.playlists(contract: contract) + "/" + playlistId + "/tracks", body: body))
+        do {
+            return try AurralQueued.decode(try await ok(method: AurralRoute.chartFlowAppendMethod,
+                                                        path: AurralSpelling.playlists(contract: contract) + "/" + playlistId + "/tracks", body: body))
+        } catch AurralError.notFound {
+            try await confirmGone(playlistId, sentWith: contract)   // round 29 A fix round 1: Aurral may have changed
+            throw AurralError.notFound
+        }
     }
 
     /// Songs that leave (Songs: N lower, Refresh now): `POST /api/playlists/shared-playlists/:id/track-removals
@@ -267,8 +272,14 @@ extension AurralClient {
             throw AurralError.forbidden("chart flow removal \(playlistId.count) chars, \(jobIds.count) songs")
         }
         let contract = await contract   // round 29 A (D353)
-        let data = try await ok(method: AurralRoute.chartFlowRemoveSongsMethod,
+        let data: Data
+        do {
+            data = try await ok(method: AurralRoute.chartFlowRemoveSongsMethod,
                                 path: AurralSpelling.playlists(contract: contract) + "/" + playlistId + "/track-removals", body: body)
+        } catch AurralError.notFound {
+            try await confirmGone(playlistId, sentWith: contract)   // round 29 A fix round 1: Aurral may have changed
+            throw AurralError.notFound
+        }
         let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
         return (o?["acceptedJobIds"] as? [String] ?? []).filter(jobIds.contains)
     }

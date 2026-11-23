@@ -146,6 +146,9 @@ placed=(
   "$rq_src/MonitoringChange.swift|let write = gate.send // _ = try await gate.performOwned(intentId: job.id, step: .profile)"
   "$rq_src/RequestRunner+NotForMe.swift|_ = try await lidarrWrite(\"DELETE\", \"artist/1?deleteFiles=true\") // gate.send(\""
   "App/AppModel+Monitoring.swift|try Data().write(to: URL(fileURLWithPath: ledger.monitoringBookKey))"
+  # Round 29 A fix round 1 (security L1): Aurral 3's banned routes in another case, and its friends, inside AurralKit.
+  "Packages/MagpieKit/Sources/AurralKit/AurralClient+Discover.swift|_ = try await ok(method: \"GET\", path: \"api/MCP\")"
+  "Packages/MagpieKit/Sources/AurralKit/AurralClient+Discover.swift|_ = try await ok(method: \"GET\", path: \"api/friends\")"
   "App/AppModel+Monitoring.swift|let book = try JSONDecoder().decode(MonitoringBook.self, from: data)"
   # R24H fix round 3 N1: a confined send split across lines (V1), a gate kept under another name (V2), `gate` and
   # `.send(` on two lines (V4); H-M2: the reviewer's probe writing the book beside the ledger.

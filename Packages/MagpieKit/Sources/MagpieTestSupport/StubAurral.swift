@@ -117,6 +117,7 @@ public final class StubAurral: HTTPTransport, @unchecked Sendable {
         var contract = 1
         /// Round 29 A: the login answers this status instead (Aurral 3's 403: a suspended or disabled account).
         var loginStatus: Int?
+        var bootstrapStatus: Int?
     }
 
     struct PendingSynced {
@@ -542,6 +543,14 @@ public final class StubAurral: HTTPTransport, @unchecked Sendable {
                                    "blends", "localPeople", "friendProfiles", "friendBlends", "pairing"]
     /// Round 29 A: the login answers this status (nil: as usual).
     public func setLoginStatus(_ status: Int?) { state.withLock { $0.loginStatus = status } }
+    /// Round 29 A fix round 1: the bootstrap answers this status (nil: as usual).
+    public func setBootstrapStatus(_ status: Int?) { state.withLock { $0.bootstrapStatus = status } }
+    /// Round 29 A fix round 1: the contract the stub serves now, as Magpie reads it from its bootstrap.
+    public var servedContract: AurralContract {
+        let (version, features, contract) = state.withLock { ($0.version, $0.features, $0.contract) }
+        return AurralCapabilities(appVersion: version, apiVersion: features == nil ? nil : contract,
+                                  features: Set(features ?? [])).contract
+    }
     /// Round 14: the API contract's feature list (nil: none, as 2.10).
     public func setFeatures(_ features: [String]?) { state.withLock { $0.features = features } }
     /// Round 14: a download source configured (Soulseek) or none at all.
@@ -668,6 +677,7 @@ public final class StubAurral: HTTPTransport, @unchecked Sendable {
         let bearer = header.hasPrefix("Bearer ") ? String(header.dropFirst(7)) : nil
         // Round 14: the bootstrap is open; signed in, it also names the user and the download sources.
         if path == "/api/health/bootstrap", method == "GET" {
+            if let status = snapshot.bootstrapStatus { return answer(status, ["error": "Stub failure"]) }
             let caller = bearer.flatMap { b in state.withLock { $0.sessions[b] } }.flatMap { id in snapshot.users.first { $0.id == id } }
             return answer(200, Self.bootstrapBody(snapshot, user: caller))
         }

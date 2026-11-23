@@ -178,6 +178,14 @@ public struct AurralStatus: Sendable, Equatable {
         iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let plain = ISO8601DateFormatter()
         func date(_ text: String?) -> Date? { text.flatMap { iso.date(from: $0) ?? plain.date(from: $0) } }
+        /// Round 29 A fix round 1 (security L4): ms since 1970 or ISO 8601, through this decode's one pair of formatters.
+        func stamp(_ f: [String: Any], _ key: String) -> Date? {
+            if let n = f[key] as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() {
+                let ms = n.doubleValue
+                return ms.isFinite && ms > 0 && ms < 1e15 ? Date(timeIntervalSince1970: ms / 1000) : nil
+            }
+            return date(f.string(key))
+        }
         func flowList(_ key: String) -> [AurralFlow] {
             (o[key] as? [Any] ?? []).prefix(aurralListCap).compactMap { item -> AurralFlow? in
                 guard let f = item as? [String: Any], let id = f.string("id") ?? f.int("id").map(String.init),
@@ -188,7 +196,7 @@ public struct AurralStatus: Sendable, Equatable {
                 flow.autoDownload = f.bool("autoDownload")
                 flow.importProvider = f.dict("importSource")?.string("provider").map { String($0.prefix(64)) }
                 flow.sourceName = f.string("sourceName").map { String($0.prefix(64)) }
-                flow.createdAt = f.date("createdAt")   // round 29 A (D352)
+                flow.createdAt = stamp(f, "createdAt")   // round 29 A (D352)
                 flow.sourceFlowId = f.idText("sourceFlowId")
                 flow.memberUserIds = f.objects("members", cap: 100).compactMap { $0.int("id") }
                 if key == "flows" { flow.recipe = FlowRecipe.decode(f) }   // round 16

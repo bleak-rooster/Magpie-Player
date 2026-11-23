@@ -340,14 +340,23 @@ public struct AurralEditorialShelf: Sendable, Equatable {
         func playlists(_ list: [[String: Any]]) -> [AurralEditorialSummary] {
             list.compactMap(AurralEditorialSummary.decode).filter { $0.provider == "deezer" }
         }
-        let groups = o["genres"] != nil ? o.objects("genres", cap: 100) : o.objects("categories", cap: 100)
-        return AurralEditorialShelf(
-            forYou: playlists(o.objects("forYou", cap: 100)),
-            genres: groups.enumerated().compactMap { index, g in
-                guard let id = g.intOrDigits("id") ?? categoryId(g.text("id"), index: index), id >= 0,
-                      let name = g.text("name") else { return nil }
-                return AurralEditorialGenre(id: id, name: name, playlists: playlists(g.objects("playlists", cap: 100)))
-            })
+        // Fix round 1 (task M1): 2.13's `genres` read exactly as before; the category id fallback is for 3.x's
+        // `categories` only. (M2) Two categories giving one id: the first is kept.
+        guard o["genres"] == nil else {
+            return AurralEditorialShelf(
+                forYou: playlists(o.objects("forYou", cap: 100)),
+                genres: o.objects("genres", cap: 100).compactMap { g in
+                    guard let id = g.intOrDigits("id"), id >= 0, let name = g.text("name") else { return nil }
+                    return AurralEditorialGenre(id: id, name: name, playlists: playlists(g.objects("playlists", cap: 100)))
+                })
+        }
+        var seen = Set<Int>()
+        let categories = o.objects("categories", cap: 100).enumerated().compactMap { index, g -> AurralEditorialGenre? in
+            guard let id = g.intOrDigits("id") ?? categoryId(g.text("id"), index: index), id >= 0,
+                  let name = g.text("name"), seen.insert(id).inserted else { return nil }
+            return AurralEditorialGenre(id: id, name: name, playlists: playlists(g.objects("playlists", cap: 100)))
+        }
+        return AurralEditorialShelf(forYou: playlists(o.objects("forYou", cap: 100)), genres: categories)
     }
 
     /// Aurral 3's category id: `genre-<digits>` is that genre; any other text 1,000,000 + its place.

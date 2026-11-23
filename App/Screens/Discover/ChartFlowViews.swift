@@ -149,7 +149,7 @@ struct ChartFlowSheet: View {
                 } footer: {
                     VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
                         Text(DiscoverPagesCopy.flowNote(chartName, count))
-                        Text(DiscoverPagesCopy.editFlowNote)   // M7: Not for me songs are skipped; I2: what goes
+                        Text(model.chartFlowEditNote)   // round 29 A fix round 1 (M4); M7: Not for me songs are skipped; I2: what goes
                     }
                 }
                 if let flow {

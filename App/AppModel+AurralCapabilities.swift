@@ -16,9 +16,12 @@ extension AppModel {
            discover.now().timeIntervalSince(at) < Self.aurralCapabilitiesInterval { return }
         let account = discover.connection?.account
         do {
-            var bootstrap = try await client.bootstrap()
+            var bootstrap = try await client.bootstrap(notingContract: false)
             if bootstrap.user == nil, bootstrap.capabilities.anyDiscover { bootstrap.user = try? await client.me() }
             guard discover.connection?.account == account else { return }   // another account meanwhile
+            // Round 29 A fix round 1 (task M6): the session learns the contract only once the read is known to be this
+            // account's, together with the capabilities the screens read, so the two never disagree.
+            await client.noteContract(bootstrap.capabilities.contract)
             discover.bootstrap = bootstrap
             discover.bootstrapReadAt = discover.now()
         } catch {
@@ -53,5 +56,10 @@ extension AppModel {
     /// Round 29 A (D358): the chart flow Remove confirmation's message for this Aurral.
     var chartFlowRemoveNote: String {
         aurralPlaylistDeleteKeepsSongs ? AurralDeleteCopy.songsStay : DiscoverPagesCopy.removeFlowNote
+    }
+
+    /// Round 29 A fix round 1 (task M4, D358): Edit flow's note for this Aurral.
+    var chartFlowEditNote: String {
+        aurralPlaylistDeleteKeepsSongs ? DiscoverPagesCopy.editFlowNoteSongsStay : DiscoverPagesCopy.editFlowNote
     }
 }

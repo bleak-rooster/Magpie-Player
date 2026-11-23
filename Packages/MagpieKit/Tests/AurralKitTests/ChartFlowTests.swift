@@ -159,7 +159,7 @@ import Testing
 
     @Test func withoutAccessFlowItIsRefused() async throws {
         stub.addUser(id: 2, username: "kid", password: "pw", role: "user")
-        let kid = AurralClient(base: stub.base, session: AurralSession(username: "kid", password: "pw", login: nil), transport: stub)
+        let kid = AurralClient(base: stub.base, session: AurralSession(username: "kid", password: "pw", login: nil, contract: .v1_213), transport: stub)
         await #expect(throws: AurralError.notPermitted) { _ = try await kid.createChartFlow(name: "x", tracks: Self.songs(1)) }
     }
 

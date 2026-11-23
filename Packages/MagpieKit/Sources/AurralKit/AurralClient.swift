@@ -30,6 +30,10 @@ public enum AurralError: Error, Sendable, Equatable {
     /// Round 24 B (D209): approve or deny found the song no longer held for review (Aurral's 404 "Blocked job not
     /// found" or 409 "Download job was removed"): someone or something else decided first. Nothing changed.
     case notHeldAnyMore
+    /// Round 29 A fix round 1 (task I2, security M1, task M3; D354): a renamed route answered 404, but Aurral may have
+    /// changed under Magpie (a fresh bootstrap names another contract, or a fresh status still lists the item). Not
+    /// "gone": nothing is forgotten, and trying again sends the right spelling.
+    case aurralChanged
 }
 
 /// Round 12 Y6, round 13, round 14 A1 (D81): the only calls Magpie may send to Aurral; everything else is refused in
@@ -253,7 +257,7 @@ public enum AurralRoute: CaseIterable, Sendable {
         case 2 where rest == ["discover", "playlists"]: .browseShelf
         case 3 where rest == ["discover", "playlists", "links"]: .browseLinks
         case 4 where rest[0] == "discover" && rest[1] == "playlists" && AurralSpelling.isBrowseId(provider: String(rest[2]), id: String(rest[3])): .browseDetail
-        case 5 where rest[0] == "discover" && rest[1] == "playlists" && AurralSpelling.isBrowseId(provider: String(rest[2]), id: String(rest[3]))
+        case 5 where rest[0] == "discover" && rest[1] == "playlists" && rest[2] == "deezer" && isDigits(rest[3], max: 20)
             && rest[4] == "library": .browseAdd
         default: nil
         }
@@ -263,11 +267,11 @@ public enum AurralRoute: CaseIterable, Sendable {
 
     public static func isAllowed(method: String, path: String) -> Bool { route(method: method, path: path) != nil }
 
-    /// Round 29 A (D354): the call is allowed and spelled for `contract` (a renamed route only to its own contract;
-    /// `.none` keeps 2.13's spelling, as nothing that sends one is offered then).
+    /// Round 29 A (D354): the call is allowed and spelled for `contract` (a renamed route only to its own contract).
+    /// Fix round 1 (task I2, security M1): `.none` (no contract known) refuses every renamed route, in both spellings.
     static func isAllowed(method: String, path: String, contract: AurralContract) -> Bool {
         guard let spelling = route(method: method, path: path)?.spelling else { return isAllowed(method: method, path: path) }
-        return spelling == (contract == .v2_3x ? .v2_3x : .v1_213)
+        return spelling == contract
     }
 
     /// The call is allowed with exactly these query names (each at most once, each one the route takes).

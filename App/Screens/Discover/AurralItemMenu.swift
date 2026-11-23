@@ -71,7 +71,7 @@ private struct AurralItemMenu: ViewModifier {
                     .accessibilityIdentifier("discover-delete-confirm")
                 Button(AurralDeleteCopy.keep, role: .cancel) {}
             } message: { item in
-                Text(AurralDeleteCopy.message(item.kind))
+                Text(AurralDeleteCopy.message(item))   // round 29 A fix round 1 (I1, D358): Aurral 3 keeps the songs
             }
             // The page's alert was dismissed after "Deleted": the page goes too.
             .onChange(of: message) { if message == nil, closes { dismiss() } }

@@ -61,13 +61,11 @@ import Testing
     }
 
     @Test func route_v2SpellingRefusedOnV1Server() async throws {
-        for contract in [AurralContract.v1_213, .none] {
-            for (method, path, _) in Self.v2Routes {
-                #expect(!AurralRoute.isAllowed(method: method, path: path, contract: contract), "\(contract) \(method) \(path)")
-            }
-            for (method, path) in Self.v1Spelled {
-                #expect(AurralRoute.isAllowed(method: method, path: path, contract: contract), "\(contract) \(method) \(path)")
-            }
+        for (method, path, _) in Self.v2Routes {
+            #expect(!AurralRoute.isAllowed(method: method, path: path, contract: .v1_213), "\(method) \(path)")
+        }
+        for (method, path) in Self.v1Spelled {
+            #expect(AurralRoute.isAllowed(method: method, path: path, contract: .v1_213), "\(method) \(path)")
         }
         let stub = StubAurral()
         stub.useAurral213()
@@ -78,6 +76,81 @@ import Testing
             await #expect(throws: AurralError.forbidden("\(method) \(path)")) { _ = try await client.ok(method: method, path: path) }
         }
         #expect(stub.requests.count == sent, "nothing was sent")
+    }
+
+    /// Fix round 1 (task I2, security M1): no contract known (nothing read yet, or an Aurral Magpie can't vouch for)
+    /// refuses every renamed route in both spellings, unsent; the routes both contracts spell alike still go.
+    @Test func route_noneRefusesEverySpelledRoute() async throws {
+        for (method, path, _) in Self.v2Routes {
+            #expect(!AurralRoute.isAllowed(method: method, path: path, contract: .none), "\(method) \(path)")
+        }
+        for (method, path) in Self.v1Spelled {
+            #expect(!AurralRoute.isAllowed(method: method, path: path, contract: .none), "\(method) \(path)")
+        }
+        #expect(AurralRoute.isAllowed(method: "GET", path: "api/playlists/status", contract: .none))
+        #expect(AurralRoute.isAllowed(method: "GET", path: "api/health/bootstrap", contract: .none))
+        let stub = StubAurral()
+        stub.useAurral213()
+        let session = AurralSession(username: StubAurral.defaultUsername, password: StubAurral.defaultPassword,
+                                    login: AurralLogin(token: stub.issueToken(), expiresAt: nil, user: StubAurral.defaultUser))
+        let client = AurralClient(base: stub.base, session: session, transport: stub)
+        #expect(await session.contract == .none)
+        let sent = stub.requests.count
+        await #expect(throws: AurralError.forbidden("DELETE api/playlists/shared-playlists/pl-1")) {
+            _ = try await client.deleteSharedPlaylist("pl-1")
+        }
+        await #expect(throws: AurralError.self) { _ = try await client.editorialShelf() }
+        await #expect(throws: AurralError.self) { _ = try await client.addEditorialPlaylist("908622995") }
+        #expect(stub.requests.count == sent, "nothing was sent")
+    }
+
+    /// Fix round 1 (task I2, security M1, task M3): a renamed route's 404 is "gone" only when a fresh bootstrap names
+    /// the same contract and a fresh status doesn't list the item; Aurral changed under Magpie (2.13 → 3 mid-session)
+    /// is a retryable `aurralChanged`, and the item is kept.
+    @Test func notFound_afterContractChange_isNotGone() async throws {
+        let stub = StubAurral()
+        stub.useAurral213()
+        stub.setSyncedCreationDelay(reads: 0)
+        stub.addSharedPlaylist(id: "pl-9", name: "Road Trip", provider: nil, songs: [("One", "A", 1_000)])
+        let session = stub.signedInSession()
+        let client = AurralClient(base: stub.base, session: session, transport: stub)
+        _ = try await client.bootstrap()
+        stub.useAurral3()   // upgraded under Magpie: 2.13's spelling now answers 404
+        await #expect(throws: AurralError.aurralChanged) { _ = try await client.deleteSharedPlaylist("pl-9") }
+        #expect(await session.contract == .v2_3x, "the bootstrap was read again")
+        #expect(stub.sharedPlaylistSongs("pl-9") != nil, "nothing deleted")
+        await #expect(throws: AurralError.aurralChanged) {
+            _ = try await AurralClient(base: stub.base, session: Self.v1Session(stub), transport: stub)
+                .removeChartFlowSongs(playlistId: "pl-9", jobIds: ["job-0"])
+        }
+        await #expect(throws: AurralError.aurralChanged) {
+            _ = try await AurralClient(base: stub.base, session: Self.v1Session(stub), transport: stub)
+                .appendChartFlowSongs(playlistId: "pl-9", tracks: Self.songs)
+        }
+        // Now on the right spelling, it really goes; a second delete's 404 is gone.
+        #expect(try await client.deleteSharedPlaylist("pl-9") == .queued(operationId: "op-delete"))
+        _ = try await client.status(); _ = try await client.status()
+        #expect(try await client.deleteSharedPlaylist("pl-9") == .alreadyGone)
+    }
+
+    /// A genuine 404 (same contract, the item not in a fresh status) is still gone, for the chart flow sends too.
+    @Test func notFound_sameContractAndUnlisted_isGone() async throws {
+        let stub = StubAurral()
+        stub.useAurral3()
+        let client = try await Self.v3Client(stub)
+        #expect(try await client.deleteSharedPlaylist("nope") == .alreadyGone)
+        await #expect(throws: AurralError.notFound) {
+            _ = try await client.appendChartFlowSongs(playlistId: "nope", tracks: Self.songs)
+        }
+        let asked = stub.asked
+        #expect(asked.filter { $0 == "GET /api/health/bootstrap" }.count == 3, "one bootstrap read per 404, plus the first")
+    }
+
+    /// A session seeded with 2.13's contract (as the app's is, from a bootstrap it read before).
+    static func v1Session(_ stub: StubAurral) -> AurralSession {
+        AurralSession(username: StubAurral.defaultUsername, password: StubAurral.defaultPassword,
+                      login: AurralLogin(token: stub.issueToken(), expiresAt: nil, user: StubAurral.defaultUser),
+                      contract: .v1_213)
     }
 
     @Test func route_v1SpellingRefusedOnV2Server() async throws {

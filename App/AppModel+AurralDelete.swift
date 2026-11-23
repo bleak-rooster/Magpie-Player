@@ -94,7 +94,8 @@ extension AppModel {
         guard let item = deletableAurralItem(playlistId: playlistId), let client = aurralClient else {
             throw AurralError.notPermitted
         }
-        guard item.id == confirmed.id, item.kind == confirmed.kind else { throw AurralDeleteRefusal.changed }
+        // Round 29 A fix round 1 (security L2): exactly what was confirmed, its words included.
+        guard item == confirmed else { throw AurralDeleteRefusal.changed }
         let ids = Set(discover.playlists.filter { $0.flow.id == item.id }.map(\.playlist.id))
         discover.removing[item.id] = AurralRemoval(item: item, playlistIds: ids, startedAt: discover.now())   // before sending
         let result: AurralDeleteResult

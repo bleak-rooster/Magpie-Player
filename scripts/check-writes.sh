@@ -758,7 +758,7 @@ if [ -z "${G1_SRC:-}" ]; then
               'case 2 where rest == ["discover", "playlists"]: .browseShelf' \
               'case 3 where rest == ["discover", "playlists", "links"]: .browseLinks' \
               'case 4 where rest[0] == "discover" && rest[1] == "playlists" && AurralSpelling.isBrowseId(provider: String(rest[2]), id: String(rest[3])): .browseDetail' \
-              'case 5 where rest[0] == "discover" && rest[1] == "playlists" && AurralSpelling.isBrowseId(provider: String(rest[2]), id: String(rest[3]))' \
+              'case 5 where rest[0] == "discover" && rest[1] == "playlists" && rest[2] == "deezer" && isDigits(rest[3], max: 20)' \
               'AurralRoute.isAllowed(method: method, path: path, contract: contract),' \
               'contract: await session.contract, transport: transport, log: log)' \
               'token: nil, body: body, contract: .none, transport: transport, log: log)'; do
@@ -816,7 +816,7 @@ if [ -z "${G1_SRC:-}" ]; then
         default: nil
         }'
   want_contract_check='        guard let spelling = route(method: method, path: path)?.spelling else { return isAllowed(method: method, path: path) }
-        return spelling == (contract == .v2_3x ? .v2_3x : .v1_213)'
+        return spelling == contract'
   [ "$(aurral_block 'var spelling: AurralContract? {')" = "$want_spelling" ] ||
     { echo "G1: $aurral: AurralRoute.spelling changed (a renamed route could go to the other contract)" >&2; bad=1; }
   [ "$(aurral_block 'static func isAllowed(method: String, path: String, contract: AurralContract) -> Bool {')" = "$want_contract_check" ] ||
@@ -851,7 +851,8 @@ if [ -z "${G1_SRC:-}" ]; then
     }
 
     public static func browseAdd(provider: String, id: String, contract: AurralContract) -> String? {
-        browseDetail(provider: provider, id: id, contract: contract).map { $0 + "/library" }
+        guard provider == "deezer" else { return nil }
+        return browseDetail(provider: provider, id: id, contract: contract).map { $0 + "/library" }
     }
 
     static func isBrowseId(provider: String, id: String) -> Bool {
@@ -985,7 +986,7 @@ if [ -z "${G1_SRC:-}" ]; then
   for want in 'try await ok(method: AurralRoute.chartFlowCreateMethod, path: AurralSpelling.playlists(contract: contract), body: body))' \
               'return try AurralQueued.decode(try await ok(method: AurralRoute.chartFlowAppendMethod,' \
               'path: AurralSpelling.playlists(contract: contract) + "/" + playlistId + "/tracks", body: body))' \
-              'let data = try await ok(method: AurralRoute.chartFlowRemoveSongsMethod,' \
+              'data = try await ok(method: AurralRoute.chartFlowRemoveSongsMethod,' \
               'path: AurralSpelling.playlists(contract: contract) + "/" + playlistId + "/track-removals", body: body)' \
               'let body = try? JSONSerialization.data(withJSONObject: ["jobIds": jobIds], options: [.sortedKeys]) else {' \
               'jobIds.allSatisfy({ AurralRoute.isPlainId(Substring($0)) }),' \
@@ -1172,21 +1173,23 @@ if [ -z "${G1_SRC:-}" ]; then
   # hub links (aurral.org, other servers), people, blends, pairing codes and device pairing, sessions, playlist
   # members, plugins and their actions, MCP, the play queue, radio, track and album requests, the user's API key and
   # the JSON library list. Any string literal naming one as a path (the stub for tests aside); in AurralKit, also as
-  # a bare segment, and the members key only where the status reads it.
-  aurral3_banned='community|hub-link|people|blends?|pairing-codes|auth/pair|auth/sessions|members|plugins|mcp|play-queue|library/radio|library/downloads/track|library/albums/request|users/me/api-key'
-  if grep -rnE --include='*.swift' "\"[^\"]*api/[^\"]*($aurral3_banned)([/?\"]|[^\"]*\")" "${product[@]}" |
+  # a bare segment, and the members key only where the status reads it. Fix round 1 (security L1): case-insensitive
+  # (Aurral's router matches `api/MCP` too), and friends added. A bare `api/requests` is not banned: Aurral 3 has none
+  # Magpie avoids, and build 32's E4 will name it legitimately.
+  aurral3_banned='community|hub-link|people|friends|blends?|pairing-codes|auth/pair|auth/sessions|members|plugins|mcp|play-queue|library/radio|library/downloads/track|library/albums/request|users/me/api-key'
+  if grep -rniE --include='*.swift' "\"[^\"]*api/[^\"]*($aurral3_banned)([/?\"]|[^\"]*\")" "${product[@]}" |
        grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' | grep -v '^Packages/MagpieKit/Sources/MagpieTestSupport/' | grep -q .; then
     echo "G1: a banned Aurral 3 route is named in product code" >&2; bad=1
   fi
   aurral_kit="Packages/MagpieKit/Sources/AurralKit"
-  if grep -rnE --include='*.swift' "\"($aurral3_banned|pair|sessions|radio|api-key)\"" "$aurral_kit" | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' |
+  if grep -rniE --include='*.swift' "\"($aurral3_banned|pair|sessions|radio|api-key)\"" "$aurral_kit" | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' |
        grep -vE "^$aurral_kit/AurralModels\.swift:[0-9]+:"'                flow\.memberUserIds = f\.objects\("members", cap: 100\)\.compactMap \{ \$0\.int\("id"\) \}$' |
        grep -q .; then
     echo "G1: a banned Aurral 3 route segment is named in AurralKit" >&2; bad=1
   fi
   [ "$(grep -rnF --include='*.swift' '"members"' "$aurral_kit" | grep -c .)" = 1 ] ||
     { echo "G1: AurralKit names Aurral's playlist members other than where the status reads them" >&2; bad=1; }
-  if grep -rnE --include='*.swift' '"api/library\??"|"api/library/?\?' "$aurral_kit" | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' | grep -q .; then
+  if grep -rniE --include='*.swift' '"api/library\??"|"api/library/?\?' "$aurral_kit" | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' | grep -q .; then
     echo "G1: Aurral's JSON library list is named in AurralKit" >&2; bad=1
   fi
   # Round 14 A4 fix round 1, A7 (owner, 2026-11-04, plan decision 11): the app never contacts Deezer or Apple itself:

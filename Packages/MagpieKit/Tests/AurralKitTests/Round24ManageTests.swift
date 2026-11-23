@@ -25,7 +25,8 @@ import Testing
         stub.setPermissions(.init(accessFlow: accessFlow, addArtist: true, addAlbum: true), for: "jordan")
         let session = AurralSession(username: "jordan", password: "pw",
                                     login: AurralLogin(token: stub.issueToken(username: "jordan"), expiresAt: nil,
-                                                       user: AurralUser(id: 2, username: "jordan", role: "user")))
+                                                       user: AurralUser(id: 2, username: "jordan", role: "user")),
+                                    contract: .v1_213)   // round 29 A fix round 1: a 2.13 bootstrap read
         return AurralClient(base: stub.base, session: session, transport: stub)
     }
 
@@ -139,7 +140,7 @@ import Testing
         mock.stub(method: "DELETE", pathSuffix: "/api/playlists/flows/flow-1", status: 500)
         mock.stub(method: "DELETE", pathSuffix: "/api/playlists/shared-playlists/pl-1", status: 502)
         let session = AurralSession(username: "jordan", password: nil,
-                                    login: AurralLogin(token: "t", expiresAt: nil, user: Self.user))
+                                    login: AurralLogin(token: "t", expiresAt: nil, user: Self.user), contract: .v1_213)
         let client = AurralClient(base: URL(string: "http://nas.local:3001")!, session: session, transport: mock)
         await #expect(throws: AurralError.http(status: 500)) { _ = try await client.deleteFlow("flow-1") }
         await #expect(throws: AurralError.http(status: 502)) { _ = try await client.deleteSharedPlaylist("pl-1") }
@@ -186,7 +187,7 @@ import Testing
         mock.stub(method: "POST", pathSuffix: "/approve", status: 409, body: Data(#"{"error":"Download job was removed"}"#.utf8))
         mock.stub(method: "POST", pathSuffix: "/deny", status: 409, body: Data(#"{"error":"Download job was removed"}"#.utf8))
         let session = AurralSession(username: "jordan", password: nil,
-                                    login: AurralLogin(token: "t", expiresAt: nil, user: Self.user))
+                                    login: AurralLogin(token: "t", expiresAt: nil, user: Self.user), contract: .v1_213)
         let other = AurralClient(base: URL(string: "http://nas.local:3001")!, session: session, transport: mock)
         await #expect(throws: AurralError.notHeldAnyMore) { try await other.approveHeldSong("job-1") }
         await #expect(throws: AurralError.notHeldAnyMore) { try await other.denyHeldSong("job-1") }

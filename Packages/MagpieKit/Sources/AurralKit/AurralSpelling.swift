@@ -41,9 +41,10 @@ public enum AurralSpelling {
         return provider == "deezer" ? "api/discover/editorial/" + id : nil
     }
 
-    /// Add flow: the browse playlist into the user's Aurral playlists.
+    /// Add flow: the browse playlist into the user's Aurral playlists. Fix round 1 (security L3): Deezer's only.
     public static func browseAdd(provider: String, id: String, contract: AurralContract) -> String? {
-        browseDetail(provider: provider, id: id, contract: contract).map { $0 + "/library" }
+        guard provider == "deezer" else { return nil }
+        return browseDetail(provider: provider, id: id, contract: contract).map { $0 + "/library" }
     }
 
     /// A provider Magpie may name, with an id of its shape.

@@ -43,7 +43,10 @@ public extension AurralClient {
         do {
             let data = try await ok(method: AurralRoute.chartFlowDeleteMethod, path: AurralSpelling.playlists(contract: contract) + "/" + playlistId)
             return .queued(operationId: (try? AurralQueued.decode(data))?.operationId)
-        } catch AurralError.notFound { return .alreadyGone }
+        } catch AurralError.notFound {
+            try await confirmGone(playlistId, sentWith: contract)   // round 29 A fix round 1: Aurral may have changed
+            return .alreadyGone
+        }
     }
 
     /// Approve: Aurral adds the copy it held back to the library. `notHeldAnyMore` when the song isn't held any more

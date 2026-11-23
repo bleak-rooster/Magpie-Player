@@ -130,5 +130,102 @@ import Testing
         defer { model.signOut() }
         #expect(model.aurralContract == .v1_213 && !model.aurralPlaylistDeleteKeepsSongs)
         #expect(model.chartFlowRemoveNote == DiscoverPagesCopy.removeFlowNote)
+        #expect(model.chartFlowEditNote == DiscoverPagesCopy.editFlowNote)
+    }
+
+    // MARK: - Fix round 1
+
+    /// Signed in with the user's flow "Discover Weekly" and own Aurral playlist "Road Songs", each with its Navidrome
+    /// copy, so Discover offers Delete on both (D212).
+    private func withOwnItems(v3: Bool) async throws -> AppModel {
+        nav.lists["pl-road-songs"] = ("Road Songs", ["a-words"])
+        aurral.setFlows([.init(id: "flow-dw", name: "Discover Weekly")])
+        aurral.setJobs([
+            .init(flowId: "flow-dw", artistName: "Low", trackName: "Lullaby", durationMs: 251_000),
+            .init(flowId: "flow-dw", artistName: "Low", trackName: "Words"),
+            .init(flowId: "flow-dw", artistName: "Nobody", trackName: "Unknown Song", durationMs: 180_000),
+        ])
+        aurral.addSharedPlaylist(id: "shared-road", name: "Road Songs", provider: nil,
+                                 songs: [(title: "Words", artist: "Low", durationMs: 200_000)])
+        let model = try await model(v3: v3)
+        await model.refreshDiscover(force: true)
+        return model
+    }
+
+    /// Task I1: the Delete dialog's words come from the item Discover offers: on Aurral 3 a playlist's songs stay; a
+    /// flow's words, and 2.13's, are as before.
+    @Test(arguments: [true, false]) func deletable_songsStayOnlyForAurral3Playlists(_ v3: Bool) async throws {
+        let model = try await withOwnItems(v3: v3)
+        defer { model.signOut() }
+        let playlist = try #require(model.deletableAurralItem(playlistId: "pl-road-songs"))
+        let flow = try #require(model.deletableAurralItem(playlistId: "pl-dw"))
+        #expect(playlist.kind == .playlist && playlist.songsStayInLibrary == v3)
+        #expect(flow.kind == .flow && !flow.songsStayInLibrary)
+        #expect(AurralDeleteCopy.message(playlist) == (v3 ? AurralDeleteCopy.songsStay : AurralDeleteCopy.message(.playlist)))
+        #expect(model.chartFlowEditNote == (v3 ? DiscoverPagesCopy.editFlowNoteSongsStay : DiscoverPagesCopy.editFlowNote))
+    }
+
+    /// Security L2: what is sent is exactly what was confirmed, words included: confirmed on 2.13's words, now on
+    /// Aurral 3's, nothing is sent.
+    @Test func delete_contractChangedSinceConfirm_sendsNothing() async throws {
+        let model = try await withOwnItems(v3: true)
+        defer { model.signOut() }
+        var confirmed = try #require(model.deletableAurralItem(playlistId: "pl-road-songs"))
+        confirmed.songsStayInLibrary = false   // what the dialog said before Aurral 3 was read
+        let before = aurral.asked.filter { $0.hasPrefix("DELETE") }
+        await #expect(throws: AurralDeleteRefusal.changed) {
+            _ = try await model.deleteAurralItem(playlistId: "pl-road-songs", confirmed: confirmed)
+        }
+        #expect(aurral.asked.filter { $0.hasPrefix("DELETE") } == before, "nothing sent")
+    }
+
+    /// Task I2 / security M1: the same account signs in again while Aurral 3's bootstrap fails. The new session takes
+    /// the contract from the bootstrap kept for the account, so Refresh now and Remove flow use Aurral 3's spelling;
+    /// nothing goes to 2.13's, and Refresh now keeps the flow.
+    @Test func reSignIn_failingBootstrap_neverSends213Spelling() async throws {
+        let model = try await model()
+        defer { model.signOut() }
+        let page = try await model.chartPage(.worldwide)
+        _ = try await model.createChartFlow(page, count: 10)
+        #expect(await model.checkChartFlow(page) == .live(.inYourFlows))
+        let id = try #require(model.chartFlow(for: .worldwide)?.playlistId)
+        aurral.setBootstrapStatus(500)
+        _ = try await model.connectAurral(base: aurral.base, username: StubAurral.defaultUsername,
+                                          password: StubAurral.defaultPassword)
+        aurral.setWorldwideChartOffset(3)
+        let before = aurral.asked.count
+        _ = try await model.refreshChartFlow(.worldwide)
+        let sent = Array(aurral.asked.dropFirst(before))
+        #expect(sent.contains("POST /api/playlists/static-playlists/\(id)/track-removals"), "\(sent)")
+        #expect(model.chartFlow(for: .worldwide)?.playlistId == id, "kept")
+        #expect(!model.aurralFeeds.chartFlows.wasRemoved(id))
+        try await model.removeChartFlow(.worldwide)
+        #expect(aurral.asked.contains("DELETE /api/playlists/static-playlists/\(id)"))
+        #expect(!aurral.asked.contains { $0.contains("shared-playlists") || $0.contains("discover/editorial") })
+    }
+
+    /// Task M3 / security M1: Aurral is upgraded from 2.13 to 3 mid-session; the next keep-up's 2.13 spelling meets a
+    /// 404, the bootstrap is read again and names another contract: the flow is not forgotten, and the next try uses
+    /// Aurral 3's spelling.
+    @Test func upgradeMidSession_keepUpForgetsNothing() async throws {
+        let model = try await model(v3: false)
+        defer { model.signOut() }
+        let start = Date()
+        model.aurralFeeds.now = { start }
+        let page = try await model.chartPage(.worldwide)
+        _ = try await model.createChartFlow(page, count: 10)
+        #expect(await model.checkChartFlow(page) == .live(.inYourFlows))
+        let id = try #require(model.chartFlow(for: .worldwide)?.playlistId)
+        await model.refreshDiscover(force: true)
+        aurral.setWorldwideChartOffset(3)
+        let moved = try await model.chartPage(.worldwide, fresh: true)
+        aurral.useAurral3()
+        model.aurralFeeds.now = { start.addingTimeInterval(AppModel.chartFlowKeepUpInterval + 60) }
+        #expect(await !model.keepChartFlowUp(moved), "the 2.13 spelling met a 404")
+        #expect(model.chartFlow(for: .worldwide)?.playlistId == id, "not forgotten")
+        #expect(!model.aurralFeeds.chartFlows.wasRemoved(id))
+        #expect(aurral.sharedPlaylistSongs(id)?.count == 10, "nothing changed on the server")
+        _ = try await model.resizeChartFlow(moved, count: 10)
+        #expect(aurral.asked.contains("POST /api/playlists/static-playlists/\(id)/track-removals"))
     }
 }

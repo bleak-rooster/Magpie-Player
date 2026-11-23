@@ -9,12 +9,17 @@ extension AurralClient {
     // MARK: - What this Aurral can do (D79, D80)
 
     /// `GET /api/health/bootstrap`, signed in (so it names the user's permissions and the download sources). Round 29 A
-    /// (D353): the session keeps the contract it names, which spells every renamed path from then on.
-    public func bootstrap() async throws -> AurralBootstrap {
+    /// (D353): the session keeps the contract it names, which spells every renamed path from then on. Fix round 1
+    /// (task M6): `notingContract: false` leaves that to the caller (`noteContract`), which checks first that the read
+    /// is still for the account it asked about.
+    public func bootstrap(notingContract: Bool = true) async throws -> AurralBootstrap {
         let bootstrap = try AurralBootstrap.decode(try await ok(method: "GET", path: "api/health/bootstrap"))
-        await session.noteContract(bootstrap.capabilities.contract)
+        if notingContract { await session.noteContract(bootstrap.capabilities.contract) }
         return bootstrap
     }
+
+    /// Round 29 A fix round 1 (task M6): the session spells for `contract` from now on.
+    public func noteContract(_ contract: AurralContract) async { await session.noteContract(contract) }
 
     /// `GET /api/auth/me`: the signed-in user and their permissions.
     public func me() async throws -> AurralUser {

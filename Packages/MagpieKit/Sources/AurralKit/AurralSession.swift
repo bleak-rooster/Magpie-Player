@@ -118,10 +118,13 @@ public actor AurralSession: CustomDebugStringConvertible {
     /// `onLogin` is told each new login (the app saves it to the Keychain); `onRefused`, once, that Aurral refused
     /// the password (the app forgets it and the token, for good: Z1 fix I1). Without a password or a login there is
     /// nothing to send: `needsSignIn` from the start, and no request.
-    public init(username: String, password: String?, login: AurralLogin?,
+    /// Round 29 A fix round 1 (task I2, security M1): `contract` seeds the session from a bootstrap already read for
+    /// this account (`.none` refuses every renamed route until one is).
+    public init(username: String, password: String?, login: AurralLogin?, contract: AurralContract = .none,
                 onLogin: @escaping @Sendable (AurralLogin) -> Void = { _ in },
                 onRefused: @escaping @Sendable () -> Void = {},
                 now: @escaping @Sendable () -> Date = { Date() }) {
+        self.contract = contract
         self.username = username
         self.password = password
         self.login = login

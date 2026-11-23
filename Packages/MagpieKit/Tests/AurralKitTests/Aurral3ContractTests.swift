@@ -67,7 +67,8 @@ import Testing
     @Test func stubV3BootstrapTeachesTheClient() async throws {
         let stub = StubAurral()
         stub.useAurral3()
-        let session = stub.signedInSession()
+        let session = AurralSession(username: StubAurral.defaultUsername, password: StubAurral.defaultPassword,
+                                    login: AurralLogin(token: stub.issueToken(), expiresAt: nil, user: StubAurral.defaultUser))
         let client = AurralClient(base: stub.base, session: session, transport: stub)
         #expect(await session.contract == .none, "nothing read yet")
         let b = try await client.bootstrap()
