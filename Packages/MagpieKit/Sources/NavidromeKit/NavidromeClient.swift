@@ -23,8 +23,12 @@ public actor NavidromeClient {
     private static let scanDebounce: TimeInterval = 10
     private static let log = Log.logger("navidrome")
 
+    public nonisolated let flavour: LibraryFlavour
+
     public init(endpoint: ServerEndpoint, credentials: NavidromeCredentials, transport: HTTPTransport,
-                clientName: String = "Magpie", now: @escaping @Sendable () -> Date = { Date() }) {
+                clientName: String = "Magpie", flavour: LibraryFlavour = .navidrome,
+                now: @escaping @Sendable () -> Date = { Date() }) {
+        self.flavour = flavour
         self.endpoint = endpoint
         self.credentials = credentials
         self.transport = transport
@@ -156,7 +160,7 @@ public actor NavidromeClient {
         return endpoint.url(base, path: "rest/\(method)", query: auth + extra)
     }
 
-    private func subsonic(_ method: String, _ extra: [URLQueryItem] = []) async throws -> SubsonicBody {
+    func subsonic(_ method: String, _ extra: [URLQueryItem] = []) async throws -> SubsonicBody {
         let (data, response) = try await authorized({ s in
             guard let url = self.subsonicURL(method, s, extra) else { throw URLError(.badURL) }
             return URLRequest(url: url)

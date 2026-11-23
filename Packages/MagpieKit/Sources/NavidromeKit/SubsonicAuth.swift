@@ -35,6 +35,8 @@ public enum NavidromeError: Error, Equatable, Sendable {
     case unexpectedResponse
     /// The server answered JSON, but not in a shape Magpie reads (e.g. a field changed in a newer version).
     case unexpectedData
+    case notOnThisServer
+    case busy(retryAfter: Int)
 }
 
 /// Subsonic token auth: `u, t, s, v, c, f`. The password is never sent.
