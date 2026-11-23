@@ -41,19 +41,21 @@ struct LibrarySourceSection: View {
             } header: {
                 Text("Your library")
             } footer: {
+                // On the footer, not the Section: a Section's modifiers go to each of its rows (one dialog each).
                 Text(LibrarySourceCopy.footer(choice.current)).accessibilityIdentifier("library-source-footer")
-            }
-            .confirmationDialog(asking.map(LibrarySwitchCopy.title(to:)) ?? "", isPresented: Binding(
-                get: { asking != nil }, set: { if !$0 { asking = nil } }), titleVisibility: .visible
-            ) {
-                Button(LibrarySwitchCopy.confirm(preview), role: .destructive) {
-                    if let target = asking { Task { await switchLibrary(to: target) } }
-                    asking = nil
+                .confirmationDialog(asking.map(LibrarySwitchCopy.title(to:)) ?? "", isPresented: Binding(
+                    get: { asking != nil }, set: { if !$0 { asking = nil } }), titleVisibility: .visible
+                ) {
+                    Button(LibrarySwitchCopy.confirm(preview), role: .destructive) {
+                        if let target = asking { Task { await switchLibrary(to: target) } }
+                        asking = nil
+                    }
+                    .accessibilityIdentifier("library-switch-confirm")
+                    Button("Cancel", role: .cancel) { asking = nil }
+                        .accessibilityIdentifier("library-switch-cancel")
+                } message: {
+                    Text(LibrarySwitchCopy.message(from: choice.current, preview))
                 }
-                .accessibilityIdentifier("library-switch-confirm")
-                Button("Cancel", role: .cancel) { asking = nil }
-            } message: {
-                Text(LibrarySwitchCopy.message(from: choice.current, preview))
             }
         }
     }
