@@ -67,7 +67,12 @@ and keeps playlists up to date for each person on your server. Magpie turns it i
   playlists. With **Show everyone's flows and playlists** on, you see the rest of the household's too. They're matched
   to the person who made them, not by name, so two people's "Chill" stay apart, even before their songs have reached
   your library (they show as "Downloading" or "Not ready yet" until then). Another person's name is shown only when
-  Aurral tells Magpie whose it is, which it does for Aurral admins.
+  Aurral tells Magpie whose it is, which it does for Aurral admins. On Aurral 3 each flow and playlist shows once,
+  under whoever owns it; copies an older Aurral left on your Navidrome server are hidden (Settings counts them, and
+  Magpie never deletes them).
+- **Where Aurral's playlists live.** Settings › Aurral › Aurral playlists keeps them in Discover (the default), moves
+  your own to Library › Playlists, Home's Playlists shelf and the car, or shows them in both. Flows always stay in
+  Discover, and Aurral's playlists can't be changed from Playlists.
 - **Discover opens at once.** Your flows and Aurral playlists are saved on the phone and refreshed in the background,
   changing in place when something is new. A flow's page shows its songs straight away and fills in your library's
   copies as it goes, so even a big flow opens quickly. Tap an artist in a playlist's artist list to open their page,
@@ -192,7 +197,7 @@ flowchart LR
 | [Lidarr](https://lidarr.audio) 3.x | Monitors and downloads the songs and albums you Try | Try, Finds and Keep |
 | [Tubifarry](https://github.com/TypNull/Tubifarry) (a Lidarr plugin) | Lets Lidarr search and download from Soulseek through slskd | Fast Try ("a few minutes") |
 | [slskd](https://github.com/slskd/slskd) | The Soulseek client that Tubifarry (and Aurral) download through | Tubifarry; Keep Soulseek connected; clean-up |
-| [Aurral](https://github.com/lklynet/aurral) 2.13 or newer | Recommendations, trending, charts, previews and flows | Discover |
+| [Aurral](https://github.com/lklynet/aurral) 2.13 or 3.x | Recommendations, trending, charts, previews and flows | Discover |
 | [ListenBrainz](https://listenbrainz.org) account | Weekly playlists, recommendations, scrobbling | Optional extras |
 
 **1. Navidrome (required).** Point it at your music folder. Sign in to Magpie with an admin account if you can: a

@@ -36,6 +36,25 @@ Two build variants:
 12. **CarPlay.** Request the CarPlay audio entitlement at developer.apple.com/contact/carplay (sign in, choose Audio, describe Magpie as a music player for your own server). Approval takes days to weeks. Granted (2026-11-05): `scripts/archive.sh --team AB12CD34EF --build N --upload` now carries it by default, and `MAGPIE_CARPLAY` is `YES` in `project.yml`, so runs from Xcode on your phone have CarPlay too. If CarPlay is ever revoked, archive with `--no-carplay`.
 13. **CarPlay without a car.** Download **Additional Tools for Xcode** (developer.apple.com/download/all), open **CarPlay Simulator**, connect the iPhone by cable, and Magpie appears once it carries the entitlement. The Xcode iOS simulator (I/O › External Displays › CarPlay) always works: simulator builds carry the entitlement.
 
+## Build 31: what to try
+
+Round 29, first half: Aurral 3, each flow once, and where Aurral's playlists show. (Playing your library from Aurral only comes in build 32.)
+
+**What's new**
+- **Aurral 3 works.** Discover, flows, Recommended, Trending and its chart flows, Add flow, Search again and Delete all work on Aurral 3 as they did on 2.13, and Aurral 2.13 keeps working. On Aurral 3, deleting one of your Aurral playlists or removing a chart flow keeps its songs in your library, and the confirmation says so.
+- **Each flow and playlist once, under whoever owns it.** With everyone's flows off you see each of yours once; with it on, everyone's, each once, other people's with their name under them. Library › Playlists holds none of Aurral's copies.
+- **Old copies are hidden.** Copies Aurral 2.13 left on your Navidrome server no longer show anywhere; Settings › Aurral › Aurral playlists counts them so you can delete them in Navidrome if you like. Magpie never deletes them.
+- **Aurral playlists: where they live.** Settings › Aurral › Aurral playlists: **In Discover** (the default), **In Playlists** (your own Aurral playlists move to Library › Playlists, Home's Playlists shelf and the car's Playlists; flows stay in Discover) or **In Discover and Playlists**. Wherever they show they can't be changed. The old "Show Discover playlists in Playlists" switch became In Discover and Playlists.
+
+**What to test**
+1. **Aurral 3.** Signed in to Aurral 3: Discover lists your flows and playlists, Recommended and Trending open, a chart flow can be made, refreshed and removed, and Delete playlist says "The playlist goes. Songs stay in your library."
+2. **Discover with everyone's off.** Settings › Aurral › Show everyone's flows and playlists off: each of your flows and playlists appears once in Library › Discover, Home's Your flows and the car's Discover.
+3. **Discover with everyone's on.** Each flow and playlist appears once, other people's with their name under them; none of yours twice.
+4. **Library › Playlists** (All and Yours) holds none of Aurral's copies under In Discover.
+5. **The old-copies line.** If Aurral 2.13 left copies on your server, the Aurral playlists footer says how many; none of them shows in Discover, Home, Playlists, the car or offline.
+6. **The three choices.** Settings › Aurral › Aurral playlists: try each of the three; check Library › Discover, Library › Playlists (All and Yours), Home's shelves and the car each time; then go offline and check again (the choice can be changed offline too).
+7. **Offline flows.** A downloaded flow shows once offline, with all its songs on the phone.
+
 ## Build 30: what to try
 
 Round 28: your two items, music on this phone offline and the artist in Search.
