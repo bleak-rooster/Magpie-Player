@@ -66,6 +66,15 @@ public struct AurralFlow: Sendable, Equatable, Hashable {
     public var sourceName: String?
     /// Round 16: a recipe flow's recipe (status `flows[]` only; nil for a shared playlist).
     public var recipe: FlowRecipe?
+    /// Round 29 A (owner, 2026-11-23): when Aurral made it (`createdAt`, ms since 1970 or ISO 8601; Aurral 3's file
+    /// names give a name's oldest owner the bare name, D359). Nil when absent or out of range. (D352)
+    public var createdAt: Date?
+    /// Round 29 A (owner, 2026-11-23): the flow a static playlist was made from (`sourceFlowId`, Aurral 3), at most
+    /// 100 characters; nil otherwise. (D352)
+    public var sourceFlowId: String?
+    /// Round 29 A (owner, 2026-11-23): the Aurral users a static playlist is shared with (`members[].id`, Aurral 3),
+    /// at most 100; empty when none or not said. (D352)
+    public var memberUserIds: [Int] = []
 
     public init(id: String, name: String, enabled: Bool = true, ownerUserId: Int? = nil, ownerUsername: String? = nil,
                 size: Int? = nil, nextRunAt: Date? = nil, lastRunAt: Date? = nil) {
@@ -114,6 +123,7 @@ public struct AurralStatus: Sendable, Equatable {
     public var operationPending: Int
     /// Aurral's own line ("Next update in 5 days").
     public var hint: Hint?
+    /// Round 29 A (D352): on Aurral 3 read from `staticPlaylists[]`, else `sharedPlaylists[]` (the Swift name stays).
     /// Round 14 A4 (D94): the user's synced playlists (`sharedPlaylists[]`): Add flow makes one from a Discover
     /// playlist or a chart (`POST /api/discover/editorial/:id/library`), and Aurral publishes it to Navidrome under its
     /// name like a flow. Read as flows (id, name, owner); Refresh Flow never applies to them.
@@ -178,6 +188,9 @@ public struct AurralStatus: Sendable, Equatable {
                 flow.autoDownload = f.bool("autoDownload")
                 flow.importProvider = f.dict("importSource")?.string("provider").map { String($0.prefix(64)) }
                 flow.sourceName = f.string("sourceName").map { String($0.prefix(64)) }
+                flow.createdAt = f.date("createdAt")   // round 29 A (D352)
+                flow.sourceFlowId = f.idText("sourceFlowId")
+                flow.memberUserIds = f.objects("members", cap: 100).compactMap { $0.int("id") }
                 if key == "flows" { flow.recipe = FlowRecipe.decode(f) }   // round 16
                 return flow
             }
@@ -196,7 +209,11 @@ public struct AurralStatus: Sendable, Equatable {
                                   workerActiveCount: worker.int("activeCount") ?? 0,
                                   operationProcessing: queue.bool("processing") ?? false,
                                   operationPending: queue.int("pending") ?? 0, hint: hint)
-        status.sharedPlaylists = flowList("sharedPlaylists")
+        // Round 29 A (owner, 2026-11-23): Aurral 3 (app contract 2) names them `staticPlaylists`; 2.13 `sharedPlaylists`.
+        // Both present: one per id, `staticPlaylists`'s copy first and winning. (D352)
+        let staticLists = flowList("staticPlaylists")
+        let staticIds = Set(staticLists.map(\.id))
+        status.sharedPlaylists = staticLists + flowList("sharedPlaylists").filter { !staticIds.contains($0.id) }
         return status
     }
 }
