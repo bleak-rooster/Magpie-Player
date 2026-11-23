@@ -228,4 +228,75 @@ import Testing
         _ = try await model.resizeChartFlow(moved, count: 10)
         #expect(aurral.asked.contains("POST /api/playlists/static-playlists/\(id)/track-removals"))
     }
+
+    // MARK: - Fix round 2
+
+    /// R1: the upgrade's 404 sends Magpie to re-read, and the re-read fails too (a 404): still not gone. Refresh now
+    /// and keep-up forget nothing and say Aurral changed.
+    @Test func upgradeMidSession_failedReRead_forgetsNothing() async throws {
+        let model = try await model(v3: false)
+        defer { model.signOut() }
+        let start = Date()
+        model.aurralFeeds.now = { start }
+        let page = try await model.chartPage(.worldwide)
+        _ = try await model.createChartFlow(page, count: 10)
+        #expect(await model.checkChartFlow(page) == .live(.inYourFlows))
+        let id = try #require(model.chartFlow(for: .worldwide)?.playlistId)
+        await model.refreshDiscover(force: true)
+        aurral.setWorldwideChartOffset(3)
+        let moved = try await model.chartPage(.worldwide, fresh: true)
+        aurral.useAurral3()
+        aurral.setBootstrapStatus(404)
+        model.aurralFeeds.now = { start.addingTimeInterval(AppModel.chartFlowKeepUpInterval + 60) }
+        #expect(await !model.keepChartFlowUp(moved))
+        #expect(model.chartFlow(for: .worldwide)?.playlistId == id, "not forgotten")
+        #expect(!model.aurralFeeds.chartFlows.wasRemoved(id))
+        await #expect(throws: AurralError.aurralChanged) { _ = try await model.resizeChartFlow(moved, count: 10) }
+        #expect(model.chartFlow(for: .worldwide)?.playlistId == id, "still not forgotten")
+        #expect(aurral.sharedPlaylistSongs(id)?.count == 10, "nothing changed on the server")
+        #expect(DiscoverCopy.message(for: AurralError.aurralChanged) == DiscoverCopy.aurralChanged)
+    }
+
+    /// R2 + m1: Aurral goes back to 2.13 under Magpie. The first Delete meets 2.13's 404, so `aurralChanged`: its own
+    /// words, `removing` cleared, the screens' bootstrap read again. The Delete confirmed under Aurral 3's words is then
+    /// refused; Discover offers it again at once, with 2.13's words, and only that sends 2.13's DELETE.
+    @Test func delete_aurralChanged_wordsClearedAndRetry() async throws {
+        let model = try await withOwnItems(v3: true)
+        defer { model.signOut() }
+        let confirmed = try #require(model.deletableAurralItem(playlistId: "pl-road-songs"))
+        #expect(confirmed.songsStayInLibrary)
+        aurral.useAurral213()
+        do {
+            _ = try await model.deleteAurralItem(playlistId: "pl-road-songs", confirmed: confirmed)
+            Issue.record("expected aurralChanged")
+        } catch {
+            #expect(error as? AurralError == .aurralChanged)
+            #expect(AurralDeleteCopy.message(for: error) == "Aurral has changed since Magpie last looked. Nothing was deleted. Try again.")
+        }
+        #expect(model.discover.removing["shared-road"] == nil, "cleared: Delete can be tried again")
+        #expect(model.aurralContract == .v1_213, "the screens read the bootstrap again")
+        let shared = { self.aurral.asked.filter { $0 == "DELETE /api/playlists/shared-playlists/shared-road" } }
+        await #expect(throws: AurralDeleteRefusal.changed) {
+            _ = try await model.deleteAurralItem(playlistId: "pl-road-songs", confirmed: confirmed)
+        }
+        #expect(shared().isEmpty, "never 2.13's DELETE under Aurral 3's words")
+        let again = try #require(model.deletableAurralItem(playlistId: "pl-road-songs"))
+        #expect(!again.songsStayInLibrary && AurralDeleteCopy.message(again) == AurralDeleteCopy.message(.playlist))
+        _ = try await model.deleteAurralItem(playlistId: "pl-road-songs", confirmed: again)
+        #expect(shared().count == 1)
+    }
+
+    /// m1 belt and braces: the session already spells for another contract than the screens' bootstrap: nothing sent.
+    @Test func delete_sessionContractDiffers_isRefused() async throws {
+        let model = try await withOwnItems(v3: true)
+        defer { model.signOut() }
+        let confirmed = try #require(model.deletableAurralItem(playlistId: "pl-road-songs"))
+        aurral.useAurral213()
+        _ = try await model.aurralClient?.bootstrap()   // the session learns 2.13; the screens haven't
+        let before = aurral.asked.filter { $0.hasPrefix("DELETE") }
+        await #expect(throws: AurralDeleteRefusal.changed) {
+            _ = try await model.deleteAurralItem(playlistId: "pl-road-songs", confirmed: confirmed)
+        }
+        #expect(aurral.asked.filter { $0.hasPrefix("DELETE") } == before)
+    }
 }

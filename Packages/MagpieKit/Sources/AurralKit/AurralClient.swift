@@ -416,7 +416,7 @@ public struct AurralClient: Sendable, CustomDebugStringConvertible, CustomReflec
     }
 
     /// Round 29 A (D353): the contract the session's last bootstrap read named (`AurralSpelling` spells by it).
-    var contract: AurralContract { get async { await session.contract } }
+    public var contract: AurralContract { get async { await session.contract } }
 
     private static func send(base: URL, method: String, path: String, query: [URLQueryItem] = [], token: String?,
                              body: Data?, contract: AurralContract, transport: HTTPTransport,

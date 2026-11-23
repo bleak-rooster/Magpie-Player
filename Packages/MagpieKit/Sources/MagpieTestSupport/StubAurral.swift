@@ -118,6 +118,7 @@ public final class StubAurral: HTTPTransport, @unchecked Sendable {
         /// Round 29 A: the login answers this status instead (Aurral 3's 403: a suspended or disabled account).
         var loginStatus: Int?
         var bootstrapStatus: Int?
+        var expireAfterNotFound = false
     }
 
     struct PendingSynced {
@@ -527,7 +528,7 @@ public final class StubAurral: HTTPTransport, @unchecked Sendable {
     public func setVersion(_ version: String?) { state.withLock { $0.version = version } }
     /// Round 14: Aurral 2.13.0, with its API contract (every Discover route served).
     public func useAurral213() {
-        state.withLock { $0.version = "2.13.0"; $0.features = Self.features213 }
+        state.withLock { $0.version = "2.13.0"; $0.features = Self.features213; $0.contract = 1 }   // round 29 A fix round 2: a downgrade too
     }
     /// Round 29 A (owner, 2026-11-23, D357): Aurral 3.0.1 on app contract 2. The bootstrap says `api.version` 2 with
     /// only the features added since (no `downloadSources`); the user's flow permission is `accessPlaylists`; the
@@ -636,6 +637,18 @@ public final class StubAurral: HTTPTransport, @unchecked Sendable {
     // MARK: - Serving
 
     public func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let answer = try await serve(request)
+        // Round 29 A fix round 2: the session is forgotten right after a 404 (a re-read then meets a 401).
+        if answer.1.statusCode == 404, state.withLock({ $0.expireAfterNotFound }) {
+            state.withLock { $0.expireAfterNotFound = false; $0.sessions = [:] }
+        }
+        return answer
+    }
+
+    /// Round 29 A fix round 2: after the next 404, Aurral forgets every session.
+    public func setDeleteNotFoundThenExpire(_ on: Bool) { state.withLock { $0.expireAfterNotFound = on } }
+
+    private func serve(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         guard let url = request.url, url.host?.lowercased() == host.lowercased() else {
             throw URLError(.cannotFindHost)   // never anywhere else: not sent
         }

@@ -10,9 +10,24 @@ import MagpieCore
 extension AurralClient {
     func confirmGone(_ id: String, sentWith contract: AurralContract) async throws {
         guard contract != .none else { throw AurralError.aurralChanged }
-        let fresh = try await bootstrap()
-        guard fresh.capabilities.contract == contract else { throw AurralError.aurralChanged }
-        let status = try AurralStatus.decode(try await ok(method: "GET", path: "api/playlists/status"))
+        let fresh: AurralBootstrap
+        let status: AurralStatus
+        do {
+            fresh = try await bootstrap()
+            guard fresh.capabilities.contract == contract else { throw AurralError.aurralChanged }
+            status = try AurralStatus.decode(try await ok(method: "GET", path: "api/playlists/status"))
+        } catch {
+            throw Self.unsure(error)
+        }
         guard !(status.flows + status.sharedPlaylists).contains(where: { $0.id == id }) else { throw AurralError.aurralChanged }
+    }
+
+    /// Fix round 2 (R1): a re-read that failed proves nothing: `aurralChanged`, whatever went wrong (a 404, a server
+    /// error, no answer), so the caller never reads it as "gone". Only a lost or refused sign-in keeps its own error.
+    static func unsure(_ error: Error) -> Error {
+        switch error as? AurralError {
+        case .unauthorized?, .signInNeeded?, .badLogin?, .notPermitted?: error
+        default: AurralError.aurralChanged
+        }
     }
 }

@@ -56,3 +56,49 @@ import Testing
         #expect(await session.contract == .v2_3x)
     }
 }
+
+/// Round 29 A fix round 2 (R1): when a renamed route's 404 sends Magpie to re-read, a failed re-read (bootstrap or
+/// status) is never "gone": it is `aurralChanged`; only sign-in failures keep their own error.
+@Suite struct AurralGoneReReadTests {
+    @Test func bootstrapReRead404_isAurralChanged() async throws {
+        let stub = StubAurral()
+        stub.useAurral213()
+        stub.addSharedPlaylist(id: "pl-9", name: "Road Trip", provider: nil, songs: [("One", "A", 1_000)])
+        let client = AurralClient(base: stub.base, session: stub.signedInSession(), transport: stub)
+        stub.useAurral3()             // 2.13's spelling now 404s
+        stub.setBootstrapStatus(404)  // and the re-read fails too
+        await #expect(throws: AurralError.aurralChanged) { _ = try await client.deleteSharedPlaylist("pl-9") }
+        await #expect(throws: AurralError.aurralChanged) {
+            _ = try await client.removeChartFlowSongs(playlistId: "pl-9", jobIds: ["job-0"])
+        }
+        await #expect(throws: AurralError.aurralChanged) {
+            _ = try await client.appendChartFlowSongs(playlistId: "pl-9", tracks: Aurral3RouteTests.songs)
+        }
+        #expect(stub.sharedPlaylistSongs("pl-9") != nil, "nothing deleted")
+    }
+
+    @Test func statusReRead404_isAurralChanged() async throws {
+        let stub = StubAurral()
+        stub.useAurral3()
+        let client = AurralClient(base: stub.base, session: stub.signedInSession(), transport: stub)
+        stub.setStatusFailure(404)
+        await #expect(throws: AurralError.aurralChanged) { _ = try await client.deleteSharedPlaylist("nope") }
+        await #expect(throws: AurralError.aurralChanged) {
+            _ = try await client.appendChartFlowSongs(playlistId: "nope", tracks: Aurral3RouteTests.songs)
+        }
+        stub.setStatusFailure(500)
+        await #expect(throws: AurralError.aurralChanged) { _ = try await client.deleteSharedPlaylist("nope") }
+    }
+
+    /// A lost session on the re-read stays a lost session (Settings asks to sign in again), never "gone".
+    @Test func reReadSignInFailure_keepsItsError() async throws {
+        let stub = StubAurral()
+        stub.useAurral3()
+        let session = AurralSession(username: StubAurral.defaultUsername, password: nil,
+                                    login: AurralLogin(token: stub.issueToken(), expiresAt: nil, user: StubAurral.defaultUser),
+                                    contract: .v2_3x)
+        let client = AurralClient(base: stub.base, session: session, transport: stub)
+        stub.setDeleteNotFoundThenExpire(true)
+        await #expect(throws: AurralError.signInNeeded) { _ = try await client.deleteSharedPlaylist("nope") }
+    }
+}

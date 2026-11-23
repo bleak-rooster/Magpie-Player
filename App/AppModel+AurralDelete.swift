@@ -96,6 +96,10 @@ extension AppModel {
         }
         // Round 29 A fix round 1 (security L2): exactly what was confirmed, its words included.
         guard item == confirmed else { throw AurralDeleteRefusal.changed }
+        // Fix round 2 (m1): the session must spell for the Aurral whose words were confirmed.
+        guard await client.contract == aurralContract, deletableAurralItem(playlistId: playlistId) == confirmed else {
+            throw AurralDeleteRefusal.changed
+        }
         let ids = Set(discover.playlists.filter { $0.flow.id == item.id }.map(\.playlist.id))
         discover.removing[item.id] = AurralRemoval(item: item, playlistIds: ids, startedAt: discover.now())   // before sending
         let result: AurralDeleteResult
@@ -107,6 +111,7 @@ extension AppModel {
             }
             discover.removing[item.id] = nil   // Aurral said no (or nothing was sent): nothing changed
             noteAurralError(error)
+            await noteAurralChanged(error)   // round 29 A fix round 2 (m1): read the bootstrap again
             throw error
         }
         guard result != .alreadyGone else {
@@ -122,6 +127,7 @@ extension AppModel {
     nonisolated static func isDefiniteRefusal(_ error: Error) -> Bool {
         switch error as? AurralError {
         case .forbidden?, .unauthorized?, .notPermitted?, .badLogin?, .signInNeeded?, .rateLimited?: true
+        case .aurralChanged?: true   // round 29 A fix round 2 (R2): Aurral answered 404 and nothing was deleted
         case .http(let status)?: (400...499).contains(status)
         default: false
         }
@@ -192,6 +198,8 @@ enum AurralDeleteCopy {
     /// the playlist's library songs without deleting their files, so on Aurral 3 the chart flow's Remove and Delete
     /// playlist say the songs stay (plan §8's words).
     static let songsStay = "The playlist goes. Songs stay in your library."
+    /// Round 29 A fix round 2 (R2): the delete met an Aurral that changed under Magpie; nothing was deleted.
+    static let aurralChanged = "Aurral has changed since Magpie last looked. Nothing was deleted. Try again."
     /// The confirmation's message for `item` (Aurral 3's playlist: `songsStay`).
     static func message(_ item: AurralItemToDelete) -> String {
         item.songsStayInLibrary ? songsStay : message(item.kind)
@@ -213,6 +221,7 @@ enum AurralDeleteCopy {
 
     /// What a delete that threw says.
     static func message(for error: Error) -> String {
-        (error as? AurralDeleteRefusal) == .changed ? changed : failed
+        if (error as? AurralDeleteRefusal) == .changed { return changed }
+        return (error as? AurralError) == .aurralChanged ? aurralChanged : failed   // round 29 A fix round 2 (R2)
     }
 }

@@ -29,6 +29,13 @@ extension AppModel {
         }
     }
 
+    /// Round 29 A fix round 2 (m1, D354): Aurral changed under Magpie (`aurralChanged`): the bootstrap is read again
+    /// at once, so the screens' capabilities and words and the session's spelling agree before the owner tries again.
+    func noteAurralChanged(_ error: Error) async {
+        guard (error as? AurralError) == .aurralChanged else { return }
+        await refreshAurralCapabilities(force: true)
+    }
+
     /// What this Aurral can do, as last read (none before the first read, without Aurral, or on 2.10).
     var aurralCapabilities: AurralCapabilities {
         guard aurralSetUp else { return .none }
