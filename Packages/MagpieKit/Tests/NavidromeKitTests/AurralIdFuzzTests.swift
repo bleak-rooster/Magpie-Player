@@ -79,8 +79,12 @@ import MagpieTestSupport
                 for url in [client.streamURL(songId: id, maxBitRate: 128, format: "mp3", timeOffset: round),
                             client.coverArtURL(id: id, size: 300)] {
                     if !fits { #expect(url == nil); continue }
-                    let sent = url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "id" }?.value }
-                    #expect(sent == id, "round \(round)")
+                    // Decoded byte for byte (Foundation's own decoding drops a leading U+FEFF; a server doesn't).
+                    let sent = url.flatMap { u in
+                        URLComponents(url: u, resolvingAgainstBaseURL: false)?.percentEncodedQueryItems?
+                            .first { $0.name == "id" }?.value.map(Self.percentDecoded)
+                    }
+                    #expect(sent == Array(id.utf8), "round \(round)")
                 }
                 _ = AurralLibraryMethod.allows(method: "deletePlaylist", query: [URLQueryItem(name: "id", value: id)])
                 _ = LibraryArtOrigin.rebuild(id, on: stub.base)
@@ -88,5 +92,19 @@ import MagpieTestSupport
             }
         }
         #expect(stub.requests.allSatisfy { ($0.url?.absoluteString.utf8.count ?? 0) < 8_000 })
+    }
+
+    /// `%XX` → its byte, every other byte as is.
+    static func percentDecoded(_ s: String) -> [UInt8] {
+        var out: [UInt8] = [], bytes = Array(s.utf8), i = 0
+        while i < bytes.count {
+            if bytes[i] == UInt8(ascii: "%"), i + 2 < bytes.count,
+               let byte = UInt8(String(decoding: bytes[(i + 1)...(i + 2)], as: UTF8.self), radix: 16) {
+                out.append(byte); i += 3
+            } else {
+                out.append(bytes[i]); i += 1
+            }
+        }
+        return out
     }
 }

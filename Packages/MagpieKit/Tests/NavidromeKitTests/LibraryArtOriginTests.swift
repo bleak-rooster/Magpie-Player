@@ -52,11 +52,16 @@ import MagpieTestSupport
 
     @Test func cover_sameOriginRedirectFollowed() async throws {
         let stub = StubAurralSubsonic()
-        let cover = URL(string: "http://nas.local:3001/rest/getCoverArt?id=art-album%3Aal1&size=300")!
+        let client = aurralClient(stub)
+        _ = try await client.connect()
+        let cover = try #require(client.coverArtURL(id: "art-album:al1", size: 300))
+        let before = stub.requests.count
         let data = try await LibraryArtOrigin.fetchCover(cover, base: stub.base, transport: stub)
+        #expect(stub.methods.suffix(1) == ["getCoverArt"])
         #expect(data == Data([0xFF, 0xD8, 0xFF, 0xE0]))
         #expect(stub.requests.map { $0.url?.path ?? "" }.last?.hasPrefix("/api/image-proxy/") == true)
-        for request in stub.requests {
+        #expect(stub.requests.count == before + 2)
+        for request in stub.requests.dropFirst(before) {
             #expect(request.value(forHTTPHeaderField: "Authorization") == nil)
             #expect(request.value(forHTTPHeaderField: "Cookie") == nil)
             #expect(request.httpShouldHandleCookies == false)
