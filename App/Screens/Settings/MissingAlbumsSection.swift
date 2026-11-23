@@ -116,7 +116,7 @@ struct MissingAlbumsSection: View {
     @State private var clearPlan: ClearAllPlan?
 
     var body: some View {
-        if model.showsMissingAlbums {
+        if model.showsMissingAlbums, !model.lidarrStepsAside {   // Round 29 E4 (D391): hidden in Aurral only
             let usable = model.missingAlbumsUsable
             let state = model.missingAlbums
             Section {

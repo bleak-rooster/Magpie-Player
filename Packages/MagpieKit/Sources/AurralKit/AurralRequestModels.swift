@@ -184,6 +184,8 @@ public struct AurralActivity: Sendable, Equatable, Identifiable {
     public var id: String
     public var kind: String?
     public var status: String
+    /// Aurral's own label (`statusLabel`): an album request stays `completed` "Requested" until it is "Downloaded".
+    public var statusLabel: String?
     public var title: String?
     public var artistName: String?
     public var trackName: String?
@@ -197,7 +199,8 @@ public struct AurralActivity: Sendable, Equatable, Identifiable {
     public var isAlbum: Bool { kind == "album_requested" }
 
     public var state: State {
-        switch status {
+        if isAlbum, status == "completed" { return statusLabel == "Downloaded" ? .inLibrary : .onTheWay }
+        return switch status {
         case "completed": .inLibrary
         case "failed": .couldntGet
         case "cancelled": .stopped
@@ -216,6 +219,7 @@ public struct AurralActivity: Sendable, Equatable, Identifiable {
         self.id = id
         self.status = String(status.prefix(40))
         kind = o.text("kind").map { String($0.prefix(60)) }
+        statusLabel = o.text("statusLabel").map { String($0.prefix(60)) }
         title = o.text("title")
         artistName = o.text("artistName")
         trackName = o.text("trackName")

@@ -70,9 +70,11 @@ public extension StubAurral {
                          jobId: String? = nil, albumId: String? = nil, requestedBy: Int? = nil,
                          albumGrabSource: String? = nil, actualSource: String? = nil,
                          requestedAt: String = "2026-11-22T09:00:00.000Z") -> [String: Any] {
-        var o: [String: Any] = ["id": id, "type": "activity", "kind": kind, "status": status, "requestedAt": requestedAt,
+        var o: [String: Any] = ["id": id, "type": "activity", "kind": kind, "requestedAt": requestedAt,
+                                "status": kind == "album_requested" ? "completed" : status,
                                 "title": track.map { "Queued \($0)" } ?? "Requested Blue Hour", "source": "aurral",
-                                "artistName": artist, "inQueue": status == "pending" || status == "processing"]
+                                "artistName": artist, "inQueue": status == "pending" || status == "processing",
+                                "statusLabel": kind == "album_requested" ? (status == "downloaded" ? "Downloaded" : "Requested") : status.capitalized]
         o["trackName"] = track ?? NSNull()
         o["jobId"] = jobId ?? NSNull()
         o["albumId"] = albumId ?? NSNull()

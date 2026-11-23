@@ -18,12 +18,14 @@ struct SlskdSettingsView: View {
             Section {
                 Text(SlskdCopy.intro).font(.footnote)
             }
-            if let connection = model.slskd {
+            if model.slskdStepsAside {   // Round 29 E4 (D391): Soulseek's page steps aside in Aurral only
+                StepsAsideNotice()
+            } else if let connection = model.slskd {
                 connected(connection)
             } else {
                 connectForm
             }
-            keepConnectedSection
+            if !model.slskdStepsAside { keepConnectedSection }   // Round 29 E4 (D391)
         }
         .navigationTitle(SlskdCopy.title)
         .navigationBarTitleDisplayMode(.inline)

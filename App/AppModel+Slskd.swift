@@ -12,6 +12,7 @@ extension AppModel {
     /// The connected slskd's client and gate for the runner, if any. Nil while its address is plain http to a public
     /// host without consent (so the key is never sent there).
     var slskdAccess: RequestRunner.SlskdAccess? {
+        guard !slskdStepsAside else { return nil }   // Round 29 E4 (D391): in Aurral only nothing is sent to slskd
         guard let slskd, plainHTTPConsent.allows(slskd.base) else { return nil }
         let client = SlskdClient(base: slskd.base, apiKey: slskd.apiKey, transport: transport)
         return RequestRunner.SlskdAccess(client: client, gate: SlskdWriteGate(client: client, defaultsSuite: gateDefaultsSuite))
@@ -70,6 +71,7 @@ extension AppModel {
     /// The connected slskd's client, read only. Nil without slskd, or while its address waits for the owner's OK to send
     /// the key over plain http.
     private var slskdReadClient: SlskdClient? {
+        guard !slskdStepsAside else { return nil }   // Round 29 E4 (D391)
         guard let slskd, plainHTTPConsent.allows(slskd.base) else { return nil }
         return SlskdClient(base: slskd.base, apiKey: slskd.apiKey, transport: transport)
     }

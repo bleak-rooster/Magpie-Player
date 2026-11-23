@@ -53,7 +53,7 @@ extension View {
             case .artists: ArtistsListView()
             case .albums: AlbumsListView()
             case .playlists: PlaylistsListView()
-            case .requests: ActivityView()
+            case .requests: RequestsRouteView()   // Round 29 E4 (D394): Aurral's in Aurral only
             case .finds: FindsView()
             case .request(let id): RequestDetailView(requestId: id)
             case .madeForYou(let playlist): MadeForYouView(playlist: playlist)

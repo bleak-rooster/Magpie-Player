@@ -97,7 +97,7 @@ extension AppModel {
     func downloadFlowSongs(flowId: String) async throws {
         guard !isOffline else { throw Self.forcedOfflineError }
         guard aurralCanAddFlow, let client = aurralClient else { throw AurralError.notPermitted }
-        _ = try await client.downloadFlow(flowId)
+        do { _ = try await client.downloadFlow(flowId) } catch AurralError.noDownloader { noteAurralHasNoSource(); throw AurralError.noDownloader }   // Round 29 E4 (D392)
         await refreshDiscoverStatus()
     }
 

@@ -310,6 +310,12 @@ final class AppModel {
     /// (AppModel+LibrarySource.swift, AppModel+LibrarySwitch.swift).
     @ObservationIgnored let librarySource: LibrarySourceState
     // Round 29 E1 end
+    // Round 29 E4
+    /// Round 29 E4 (owner, 2026-11-23, D391–D395): getting music through Aurral in Aurral only: what Magpie knows about
+    /// Aurral's sources, the user's activity and the requests this phone sent (AppModel+AurralSources.swift,
+    /// AppModel+AurralRequests.swift).
+    let aurralGetting = AurralGettingState()
+    // Round 29 E4 end
     /// Downloads for the signed-in scope (AppModel+Downloads.swift); nil when signed out.
     @ObservationIgnored var downloads: DownloadManager?
     /// What the player plays from the phone (Task 13); set from `downloads.localFiles`, built before `player`.
@@ -1209,6 +1215,7 @@ final class AppModel {
     /// A client for the connected Lidarr, if any. T2 fix round 2: nil while its address is plain http to a public
     /// host without consent (a reinstall), so no path can send the API key there (`lidarrAwaitingConsent`).
     var lidarrClient: LidarrClient? {
+        guard !lidarrStepsAside else { return nil }   // Round 29 E4 (D391): in Aurral only nothing is sent to Lidarr
         guard let lidarr, plainHTTPConsent.allows(lidarr.base) else { return nil }
         return LidarrClient(base: lidarr.base, apiKey: lidarr.apiKey, transport: transport)
     }

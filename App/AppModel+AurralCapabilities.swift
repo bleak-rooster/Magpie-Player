@@ -16,7 +16,8 @@ extension AppModel {
            discover.now().timeIntervalSince(at) < Self.aurralCapabilitiesInterval { return }
         let account = discover.connection?.account
         do {
-            var bootstrap = try await client.bootstrap(notingContract: false)
+            let read = try await client.bootstrapWithSources(notingContract: false)   // Round 29 E4 (D392): one read
+            var bootstrap = read.0
             if bootstrap.user == nil, bootstrap.capabilities.anyDiscover { bootstrap.user = try? await client.me() }
             guard discover.connection?.account == account else { return }   // another account meanwhile
             // Round 29 A fix round 1 (task M6): the session learns the contract only once the read is known to be this
@@ -24,6 +25,7 @@ extension AppModel {
             await client.noteContract(bootstrap.capabilities.contract)
             discover.bootstrap = bootstrap
             discover.bootstrapReadAt = discover.now()
+            await noteAurralSourceSignals(read.1)   // Round 29 E4 (D392): a "no" never outlives the next bootstrap
         } catch {
             noteAurralError(error)
         }

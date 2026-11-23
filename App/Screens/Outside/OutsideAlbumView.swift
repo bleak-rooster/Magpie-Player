@@ -76,6 +76,7 @@ struct OutsideAlbumView: View {
                         }
                     }
                 }
+                AurralGetAlbumLine(album: album)   // Round 29 E4 (D394): Aurral only; nothing otherwise
                 if let presentation = model.lidarrLine.presentation, model.phase != .offline {
                     ArtistLidarrLine(line: model.lidarrLine, presentation: presentation,
                                      addTitle: NewMusicCopy.addTitle(album.artist))

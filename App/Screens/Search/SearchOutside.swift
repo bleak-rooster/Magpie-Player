@@ -175,7 +175,7 @@ struct SearchPreviewSlot: ViewModifier {
                         .accessibilityIdentifier("search-no-preview")
                 }
             }
-            if app.outsideSongMenuAvailable {
+            if OutsideSongMenu.isAvailable(app) {   // Round 29 E4 (D394): Get this song in Aurral only
                 Menu { OutsideSongMenu(song: OutsideSong(recording, previewId: match?.preview?.trackId)) } label: {
                     Image(systemName: "ellipsis").frame(minWidth: Tokens.minHitSize, minHeight: Tokens.minHitSize)
                         .contentShape(Rectangle())

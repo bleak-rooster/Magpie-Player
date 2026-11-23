@@ -7,6 +7,10 @@ struct LidarrMonitoringToggle: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
+        if !model.lidarrStepsAside { toggle }   // Round 29 E4 (D391): hidden in Aurral only
+    }
+
+    private var toggle: some View {
         Section {
             Toggle(MonitoringCopy.toggle, isOn: Binding(
                 get: { model.monitoringChangesAllowed },

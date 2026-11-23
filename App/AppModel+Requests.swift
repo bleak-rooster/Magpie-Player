@@ -343,6 +343,7 @@ extension AppModel {
     /// Final fix 2 B-M2: Home's "Finish setting up" card, while something is left: Try doesn't work yet, or Finds
     /// is on but half set up (or needs set-up run again). Finds off is a choice, not a step left.
     var showsFinishSettingUp: Bool {
+        guard !isAurralOnly else { return false }   // Round 29 E4 (D391): Lidarr's set-up steps aside in Aurral only
         guard case .available = tryAvailability else { return true }
         return findsStatus == .notFinished || findsStatus == .needsSetUpAgain
     }
