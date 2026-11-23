@@ -1,0 +1,148 @@
+import Foundation
+import MagpieCore
+import Testing
+@testable import AurralKit
+
+/// Round 29 B (owner, 2026-11-23, item 3): "Right now every flow comes up twice since I can see everyone's flows and
+/// playlists when I want to only see it once based on whoever the flow/playlist belongs to." Step 0 (a playlist at
+/// Aurral 3's file path is that item's) and the old copies left beside it (D361, D362). Pure: no server, no network.
+
+private func item(_ id: String, _ name: String, owner: Int, _ username: String, created: TimeInterval) -> AurralFlow {
+    var flow = AurralFlow(id: id, name: name, ownerUserId: owner, ownerUsername: username)
+    flow.createdAt = Date(timeIntervalSince1970: created)
+    return flow
+}
+
+private func playlist(_ id: String, _ name: String) -> Playlist {
+    Playlist(id: id, name: name, songCount: 2, duration: 0, owner: "admin")
+}
+
+private func song(_ id: String, _ title: String) -> Song {
+    Song(id: id, title: title, artist: "Low", album: "A", duration: 200)
+}
+
+private func job(_ flowId: String, _ title: String) -> AurralJob {
+    AurralJob(id: "job-\(flowId)-\(title)", flowId: flowId, artistName: "Low", trackName: title, durationMs: 200_000)
+}
+
+private let chill = item("flow-chill", "Chill", owner: 3, "jordan", created: 100)
+private let focus = item("flow-focus", "Focus", owner: 3, "jordan", created: 200)
+private let gym = item("flow-gym", "Gym", owner: 2, "sam", created: 300)
+
+@Suite struct DiscoverIdentityAurral3Tests {
+    /// Q6's tie (H1): two copies of "Chill" with the same songs, one at `_playlists/Chill.m3u`, one at 2.13's old folder.
+    /// D203 alone claims neither; the file path claims the current one, and the old one is a leftover.
+    @Test func step0_claimsByFile() {
+        let playlists = [playlist("p-new", "Chill"), playlist("p-old", "Chill")]
+        let entries = ["p-new": [song("s1", "One"), song("s2", "Two")], "p-old": [song("s1", "One"), song("s2", "Two")]]
+        let jobs = [job("flow-chill", "One"), job("flow-chill", "Two")]
+        let before = DiscoverIdentity.resolve(aurralItems: [chill], playlists: playlists, jobs: jobs, saved: [:], entries: entries)
+        #expect(before.claims.isEmpty, "the tie D203 can't break: \(before.claims)")
+        let files = DiscoverIdentity.byFile(items: [chill], playlists: playlists,
+                                            paths: ["p-new": "/music/_playlists/Chill.m3u",
+                                                    "p-old": "/music/aurral-weekly-flow/_playlists/Chill.m3u"],
+                                            exactNames: true)
+        #expect(files.claims == ["flow-chill": "p-new"])
+        #expect(files.leftovers == ["p-old": "flow-chill"])
+        let after = DiscoverIdentity.resolve(aurralItems: [chill], playlists: playlists.filter { files.leftovers[$0.id] == nil },
+                                             jobs: jobs, saved: [:], entries: entries, fileClaims: files.claims)
+        #expect(after.claims == ["flow-chill": "p-new"])
+        #expect(after.proven == ["flow-chill": "p-new"], "saved like a proven claim (D204)")
+    }
+
+    /// Q6's whole Navidrome: three flows twice, each claimed by its file; three leftovers, each named as its item.
+    @Test func step0_q6EveryFlowOnce() {
+        let items = [chill, focus, gym]
+        var playlists: [Playlist] = [], paths: [String: String] = [:]
+        for flow in items {
+            playlists += [playlist("new-" + flow.name, flow.name), playlist("old-" + flow.name, flow.name)]
+            paths["new-" + flow.name] = "/music/_playlists/\(flow.name).m3u"
+            paths["old-" + flow.name] = "/music/aurral-weekly-flow/_playlists/\(flow.name).m3u"
+        }
+        let files = DiscoverIdentity.byFile(items: items, playlists: playlists, paths: paths, exactNames: true)
+        #expect(files.claims == ["flow-chill": "new-Chill", "flow-focus": "new-Focus", "flow-gym": "new-Gym"])
+        #expect(files.leftovers == ["old-Chill": "flow-chill", "old-Focus": "flow-focus", "old-Gym": "flow-gym"])
+    }
+
+    /// H2: a "jordan - Chill" copy Aurral 2.13 made through Navidrome's API (no file, `sync` false) beside the file copy:
+    /// D203's step 1 would give the prefixed one to jordan's item; step 0 gives the file copy, and the API copy is a
+    /// leftover, never claimed.
+    @Test func h2_prefixedLeftoverNeverWins() {
+        let playlists = [playlist("p-api", "jordan - Chill"), playlist("p-file", "Chill")]
+        let before = DiscoverIdentity.resolve(aurralItems: [chill], playlists: playlists, jobs: [], saved: [:], entries: [:])
+        #expect(before.claims == ["flow-chill": "p-api"], "today: the dead copy wins")
+        let files = DiscoverIdentity.byFile(items: [chill], playlists: playlists,
+                                            paths: ["p-api": "", "p-file": "/music/_playlists/Chill.m3u"], exactNames: true)
+        #expect(files.claims == ["flow-chill": "p-file"])
+        #expect(files.leftovers == ["p-api": "flow-chill"])
+        let after = DiscoverIdentity.resolve(aurralItems: [chill], playlists: playlists.filter { files.leftovers[$0.id] == nil },
+                                             jobs: [], saved: ["flow-chill": "p-api"], entries: [:], fileClaims: files.claims)
+        #expect(after.claims == ["flow-chill": "p-file"], "a saved claim on the old copy never wins: \(after.claims)")
+    }
+
+    /// H4: sam's two "Mix" items are "Mix.m3u" and "Mix (2).m3u": each claims its own file, so neither is a row of its
+    /// own beside its copy.
+    @Test func h4_noItemRowBesideItsCopy() {
+        let first = item("mix-1", "Mix", owner: 2, "sam", created: 10)
+        let second = item("mix-2", "Mix", owner: 2, "sam", created: 20)
+        let playlists = [playlist("p-mix", "Mix"), playlist("p-mix2", "Mix (2)")]
+        let files = DiscoverIdentity.byFile(items: [first, second], playlists: playlists,
+                                            paths: ["p-mix": "/music/_playlists/Mix.m3u", "p-mix2": "/music/_playlists/Mix (2).m3u"],
+                                            exactNames: true)
+        #expect(files.claims == ["mix-1": "p-mix", "mix-2": "p-mix2"])
+        #expect(files.leftovers.isEmpty)
+        let rows = DiscoverRules.itemRows(items: [first, second], linked: Set(files.claims.keys), unclaimed: [], empty: [])
+        #expect(rows.items.isEmpty)
+    }
+
+    /// Others' playlists on v3 (D364): sam's file copy is sam's item's, by its file (Aurral named it "sam - Chill"
+    /// because jordan's "Chill" is older).
+    @Test func step0_othersByTheirFile() {
+        let samsChill = item("sp-sam", "Chill", owner: 2, "sam", created: 500)
+        let playlists = [playlist("p-j", "Chill"), playlist("p-s", "sam - Chill")]
+        let files = DiscoverIdentity.byFile(items: [chill, samsChill], playlists: playlists,
+                                            paths: ["p-j": "/music/_playlists/Chill.m3u", "p-s": "/music/_playlists/sam - Chill.m3u"],
+                                            exactNames: true)
+        #expect(files.claims == ["flow-chill": "p-j", "sp-sam": "p-s"])
+    }
+
+    /// NFC and NFD both match (Navidrome keeps the file system's form).
+    @Test func step0_unicodeForms() {
+        let cafe = item("flow-cafe", "Caf\u{E9}", owner: 3, "jordan", created: 1)
+        let playlists = [playlist("p1", "Cafe\u{301}")]
+        let files = DiscoverIdentity.byFile(items: [cafe], playlists: playlists,
+                                            paths: ["p1": "/music/_playlists/Cafe\u{301}.m3u"], exactNames: true)
+        #expect(files.claims == ["flow-cafe": "p1"])
+    }
+
+    /// No file evidence (no paths: an older Navidrome, a failed read): nothing claimed by file and no leftover, so D203
+    /// decides as before.
+    @Test func noPaths_noEvidence() {
+        let playlists = [playlist("p-new", "Chill"), playlist("p-old", "Chill")]
+        let files = DiscoverIdentity.byFile(items: [chill], playlists: playlists, paths: [:], exactNames: true)
+        #expect(files == .none)
+    }
+
+    /// A user who isn't an admin sees only their own items: candidates (bare, prefixed, numbered). One file copy is
+    /// claimed; two of their candidates both present claim nothing (never a guess).
+    @Test func step0_nonAdminCandidates() {
+        let playlists = [playlist("p1", "jordan - Chill")]
+        let one = DiscoverIdentity.byFile(items: [chill], playlists: playlists,
+                                          paths: ["p1": "/music/_playlists/jordan - Chill.m3u"], exactNames: false)
+        #expect(one.claims == ["flow-chill": "p1"])
+        let two = DiscoverIdentity.byFile(items: [chill], playlists: [playlist("p1", "Chill"), playlist("p2", "Chill (2)")],
+                                          paths: ["p1": "/music/_playlists/Chill.m3u", "p2": "/music/_playlists/Chill (2).m3u"],
+                                          exactNames: false)
+        #expect(two.claims.isEmpty && two.leftovers.isEmpty)
+    }
+
+    /// A playlist at a current path no item's file name fits is no leftover (it is still at Aurral's folder): D203's.
+    @Test func currentPathUnknownFile_notALeftover() {
+        let playlists = [playlist("p-new", "Chill"), playlist("p-odd", "Chill (7)")]
+        let files = DiscoverIdentity.byFile(items: [chill], playlists: playlists,
+                                            paths: ["p-new": "/music/_playlists/Chill.m3u", "p-odd": "/music/_playlists/Chill (7).m3u"],
+                                            exactNames: true)
+        #expect(files.claims == ["flow-chill": "p-new"])
+        #expect(files.leftovers.isEmpty)
+    }
+}

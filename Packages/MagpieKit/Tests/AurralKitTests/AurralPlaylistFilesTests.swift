@@ -1,0 +1,94 @@
+import Foundation
+import MagpieCore
+import Testing
+@testable import AurralKit
+
+/// Round 29 B (owner, 2026-11-23): Aurral 3.0.1's playlist file names (`services/playlists/playlistFiles.ts`
+/// `playlistDisplayNames`), ported (D359).
+@Suite struct AurralPlaylistFilesTests {
+    func item(_ id: String, _ name: String, owner: Int, _ username: String, created: TimeInterval?) -> AurralFlow {
+        var flow = AurralFlow(id: id, name: name, ownerUserId: owner, ownerUsername: username)
+        flow.createdAt = created.map { Date(timeIntervalSince1970: $0) }
+        return flow
+    }
+
+    @Test func files_oldestOwnerKeepsBareName() {
+        let names = AurralPlaylistFiles.names(items: [
+            item("b", "Chill", owner: 2, "sam", created: 200),
+            item("a", "Chill", owner: 3, "jordan", created: 100),
+        ])
+        #expect(names["a"] == "Chill")
+        #expect(names["b"] == "sam - Chill")
+    }
+
+    @Test func files_laterOwnerPrefixed() {
+        // Case and the sanitised form fold together: "chill" is "Chill"'s name for the next owner.
+        let names = AurralPlaylistFiles.names(items: [
+            item("a", "Chill", owner: 3, "jordan", created: 100),
+            item("b", "chill", owner: 2, "sam", created: 200),
+            item("c", "Focus", owner: 2, "sam", created: 300),
+        ])
+        #expect(names == ["a": "Chill", "b": "sam - chill", "c": "Focus"])
+    }
+
+    @Test func files_copyNumbers() {
+        // A second "Mix" of sam's (the name's owner) keeps no prefix but is numbered; a prefixed name still taken too.
+        let names = AurralPlaylistFiles.names(items: [
+            item("m1", "Mix", owner: 2, "sam", created: 100),
+            item("m2", "Mix", owner: 2, "sam", created: 200),
+            item("m3", "Mix", owner: 2, "sam", created: 300),
+            item("j1", "Mix", owner: 3, "jordan", created: 400),
+            item("j2", "Mix", owner: 3, "jordan", created: 500),
+        ])
+        #expect(names == ["m1": "Mix", "m2": "Mix (2)", "m3": "Mix (3)", "j1": "jordan - Mix", "j2": "jordan - Mix (2)"])
+    }
+
+    @Test func files_withoutDateSortLastById() {
+        let names = AurralPlaylistFiles.names(items: [
+            item("z", "Chill", owner: 2, "sam", created: nil),
+            item("y", "Chill", owner: 4, "alex", created: nil),
+            item("x", "Chill", owner: 3, "jordan", created: 900),
+        ])
+        #expect(names == ["x": "Chill", "y": "alex - Chill", "z": "sam - Chill"])
+    }
+
+    @Test func files_sanitiseMatchesAurral() {
+        #expect(AurralPlaylistFiles.sanitize(#"  AC/DC: "Best" <of> a|b?c*d\e  "#) == "AC_DC_ _Best_ _of_ a_b_c_d_e")
+        let names = AurralPlaylistFiles.names(items: [
+            item("a", "Rock/Pop", owner: 3, "jordan", created: 1),
+            item("b", "Rock:Pop", owner: 2, "sam", created: 2),   // same file name once sanitised
+        ])
+        #expect(names == ["a": "Rock_Pop", "b": "sam - Rock_Pop"])
+    }
+
+    @Test func files_nonAdminCandidates() {
+        let mine = item("a", "Chill", owner: 3, "jordan", created: 1)
+        let candidates = AurralPlaylistFiles.candidates(for: mine)
+        #expect(candidates.first == "Chill")
+        #expect(candidates.contains("jordan - Chill"))
+        #expect(candidates.contains("Chill (2)") && candidates.contains("Chill (99)"))
+        #expect(candidates.contains("jordan - Chill (2)") && candidates.contains("jordan - Chill (99)"))
+        #expect(!candidates.contains("Chill (100)") && !candidates.contains("Chill (1)"))
+        #expect(candidates.count == 2 * 99)
+    }
+
+    @Test func currentFile_onlyAurral3sFolder() {
+        #expect(AurralPlaylistFiles.currentFileName(path: "/music/_playlists/Chill.m3u") == "Chill")
+        #expect(AurralPlaylistFiles.currentFileName(path: #"D:\Music\_playlists\Chill (2).m3u"#) == "Chill (2)")
+        #expect(AurralPlaylistFiles.currentFileName(path: "/music/aurral-weekly-flow/_playlists/Chill.m3u") == nil)
+        #expect(AurralPlaylistFiles.currentFileName(path: "/music/_playlists/Chill.nsp") == nil)
+        #expect(AurralPlaylistFiles.currentFileName(path: "/music/playlists/Chill.m3u") == nil)
+        #expect(AurralPlaylistFiles.currentFileName(path: "") == nil)
+        #expect(AurralPlaylistFiles.currentFileName(path: nil) == nil)
+        #expect(AurralPlaylistFiles.currentFileName(path: "/music/_playlists/.m3u") == nil)
+    }
+
+    @Test func contract2_isAurral3WithApiVersion2() {
+        #expect(AurralPlaylistFiles.isContract2(appVersion: "3.0.1", apiVersion: 2))
+        #expect(AurralPlaylistFiles.isContract2(appVersion: "v3.1.0", apiVersion: 2))
+        #expect(!AurralPlaylistFiles.isContract2(appVersion: "2.13.0", apiVersion: 1))
+        #expect(!AurralPlaylistFiles.isContract2(appVersion: "2.13.0", apiVersion: 2))
+        #expect(!AurralPlaylistFiles.isContract2(appVersion: "3.0.1", apiVersion: 3))
+        #expect(!AurralPlaylistFiles.isContract2(appVersion: nil, apiVersion: 2))
+    }
+}

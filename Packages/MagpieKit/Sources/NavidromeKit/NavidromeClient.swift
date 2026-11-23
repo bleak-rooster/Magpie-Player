@@ -716,7 +716,8 @@ public actor NavidromeClient {
     }
 
     /// A GET on the native API with the session's JWT; keeps a refreshed token. Throws for a non-2xx answer.
-    private func native(_ path: String, _ query: [URLQueryItem]) async throws -> (Data, HTTPURLResponse) {
+    /// Round 29 B (D360): internal, for `nativePlaylists()` in its own file (a marked overlap with round 29 D).
+    func native(_ path: String, _ query: [URLQueryItem]) async throws -> (Data, HTTPURLResponse) {
         let (data, response) = try await authorized({ s in
             guard let url = self.endpoint.url(s.base ?? self.endpoint.bases[0], path: path, query: query) else {
                 throw URLError(.badURL)

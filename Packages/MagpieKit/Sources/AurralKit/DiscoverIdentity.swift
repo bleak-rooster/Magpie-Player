@@ -51,9 +51,12 @@ public enum DiscoverIdentity {
     /// can contradict it. Fix round 1 (I1): `unread`: the items whose own songs were asked for but not given (an error,
     /// or none listed). The general list may hold only some of an item's songs (2.13 files a playlist's Library songs
     /// under "library"), so for these it never drops a saved claim: the claim holds, and is saved again.
+    /// Round 29 B (D361): `fileClaims`: step 0's (`byFile`), claimed first and proven, ahead of every other step; a pair
+    /// whose playlist isn't among `playlists` is left out.
     public static func resolve(aurralItems: [AurralFlow], playlists: [Playlist], jobs: [AurralJob], saved: [String: String],
                                entries: [String: [Song]], running: Set<String> = [],
-                               itemJobs: [String: [AurralJob]] = [:], unread: Set<String> = []) -> Assignment {
+                               itemJobs: [String: [AurralJob]] = [:], unread: Set<String> = [],
+                               fileClaims: [String: String] = [:]) -> Assignment {
         let index = Index(items: aurralItems, playlists: playlists, jobs: jobs, entries: entries, itemJobs: itemJobs)
         var state = Claims()
         var proven: [String: String] = [:]
@@ -61,6 +64,11 @@ public enum DiscoverIdentity {
             guard !running.contains(pair.item), let fit = index.fit(pair) else { return false }
             return !fit.passes
         }
+        // 0. Round 29 B (D361): Aurral 3's file path, one to one.
+        let listed = Set(playlists.map(\.id)), known = Set(aurralItems.map(\.id))
+        let byFile = fileClaims.map { Pair(item: $0.key, playlist: $0.value) }
+            .filter { listed.contains($0.playlist) && known.contains($0.item) }
+        for pair in state.claimUnique(byFile) { proven[pair.item] = pair.playlist }
         // 1. The owner's name in the playlist's, unless another item carries the name more plainly (M5).
         let prefixed = index.ranks.filter { pair, rank in
             rank.prefixed && !(index.byPlaylist[pair.playlist] ?? []).contains { other in
@@ -302,5 +310,70 @@ public enum DiscoverIdentity {
             for pair in unique { claim(pair) }
             return Array(unique)
         }
+    }
+}
+
+/// Round 29 B (owner, 2026-11-23, item 3): "Right now every flow comes up twice since I can see everyone's flows and
+/// playlists when I want to only see it once based on whoever the flow/playlist belongs to" (D361, D362). Root cause
+/// (Q6, plan §2.5): on Aurral 3 each flow has two Navidrome copies with the same songs (Aurral 3's `_playlists` file and an
+/// older one), so D203 met a tie (H1) and claimed neither; and `staticPlaylists` went unread (H3, fixed by D352).
+extension DiscoverIdentity {
+    /// What Navidrome's playlist paths prove on an Aurral 3 read.
+    public struct FileEvidence: Sendable, Equatable {
+        /// `[aurralItemId: playlistId]`: the playlist at the item's file path, one to one (step 0).
+        public var claims: [String: String]
+        /// `[playlistId: aurralItemId]`: the old copies (named as one of Aurral's, not at a current `_playlists` path, on a
+        /// read that found some item's file copy), each with the item it is named as ("" when the name fits more than
+        /// one item, or none whose file copy was found).
+        public var leftovers: [String: String]
+
+        public init(claims: [String: String] = [:], leftovers: [String: String] = [:]) {
+            self.claims = claims; self.leftovers = leftovers
+        }
+
+        public static let none = FileEvidence()
+    }
+
+    /// Step 0 (D361, amends D203), run before `resolve`'s steps on an Aurral 3 read only. `playlists`: the Navidrome
+    /// playlists named as an Aurral item (D181) that D182 keeps as Aurral's; `paths`: their native `path` by id (missing:
+    /// no file). `exactNames`: Aurral listed every user's items (an admin), so each item's file name is known
+    /// (`AurralPlaylistFiles.names`); otherwise each own item's candidates (`AurralPlaylistFiles.candidates`).
+    /// - A playlist at `…/_playlists/<file>.m3u` (Aurral 3's folder) whose file is an item's name (NFC and NFD alike, case
+    ///   folded) is that item's, when that pair is the only one for both. `resolve(fileClaims:)` saves it like D204's.
+    /// - With at least one such claim (the paths are visible), a playlist **not** at a current `_playlists` path is an old
+    ///   copy (a 2.13 copy made through Navidrome's API, or its file at 2.13's old folder): Aurral's, never claimed, never a
+    ///   row (D362). A playlist at a current path that no file name fits is neither: D203 decides it.
+    /// Ties (H1) and stale prefixes (H2) can't decide anything here: the path does.
+    public static func byFile(items: [AurralFlow], playlists: [Playlist], paths: [String: String],
+                              exactNames: Bool) -> FileEvidence {
+        func folded(_ name: String) -> String { name.precomposedStringWithCanonicalMapping.lowercased() }
+        var itemsByFile: [String: Set<String>] = [:]
+        if exactNames {
+            for (item, name) in AurralPlaylistFiles.names(items: items) { itemsByFile[folded(name), default: []].insert(item) }
+        } else {
+            var seen = Set<String>()
+            for item in items.prefix(AurralPlaylistFiles.maxItems) where !item.id.isEmpty && seen.insert(item.id).inserted {
+                for name in AurralPlaylistFiles.candidates(for: item) { itemsByFile[folded(name), default: []].insert(item.id) }
+            }
+        }
+        var pairs: [Pair] = [], current = Set<String>(), listed = Set<String>()
+        for playlist in playlists where listed.insert(playlist.id).inserted {
+            guard let file = AurralPlaylistFiles.currentFileName(path: paths[playlist.id]) else { continue }
+            current.insert(playlist.id)
+            for item in itemsByFile[folded(file)] ?? [] { pairs.append(Pair(item: item, playlist: playlist.id)) }
+        }
+        var state = Claims()
+        state.claimUnique(pairs)
+        let claims = state.claims
+        guard !claims.isEmpty else { return .none }
+        // The old copies, each with the item it is named as (D181), among the items whose file copy was found.
+        let old = playlists.filter { !current.contains($0.id) }
+        let index = Index(items: items.filter { claims[$0.id] != nil }, playlists: old, jobs: [], entries: [:])
+        var leftovers: [String: String] = [:]
+        for playlist in old {
+            let named = index.byPlaylist[playlist.id] ?? []
+            leftovers[playlist.id] = named.count == 1 ? (named.first ?? "") : ""
+        }
+        return FileEvidence(claims: claims, leftovers: leftovers)
     }
 }

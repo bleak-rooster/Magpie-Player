@@ -109,3 +109,59 @@ struct NativeArtist: Decodable {
     let missing: Bool?
     let starred: Bool?
 }
+
+/// Round 29 B (owner, 2026-11-23): one row of `/api/playlist` (field names verified against Navidrome 0.64.2
+/// `model/playlist.go`). Lenient: a field of the wrong type reads as absent, so one odd row never loses the list (D360).
+struct NativePlaylistRow: Decodable {
+    let id: String?
+    let name: String?
+    let ownerId: String?
+    let ownerName: String?
+    let path: String?
+    let sync: Bool?
+    let songCount: Int?
+    let createdAt: String?
+
+    private enum CodingKeys: String, CodingKey { case id, name, ownerId, ownerName, path, sync, songCount, createdAt }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try? c.decodeIfPresent(String.self, forKey: .id)
+        name = try? c.decodeIfPresent(String.self, forKey: .name)
+        ownerId = try? c.decodeIfPresent(String.self, forKey: .ownerId)
+        ownerName = try? c.decodeIfPresent(String.self, forKey: .ownerName)
+        path = try? c.decodeIfPresent(String.self, forKey: .path)
+        sync = try? c.decodeIfPresent(Bool.self, forKey: .sync)
+        songCount = try? c.decodeIfPresent(Int.self, forKey: .songCount)
+        createdAt = try? c.decodeIfPresent(String.self, forKey: .createdAt)
+    }
+}
+
+/// Round 29 B (D360): a Navidrome playlist as its native list names it, with the file it was imported from. Ids are
+/// opaque (at most 1,024 UTF-8 bytes; longer rows are dropped); a path over 4,096 bytes, or empty, is no file.
+public struct NativePlaylist: Sendable, Equatable, Hashable {
+    public var id: String
+    public var name: String
+    public var ownerId: String?
+    public var ownerName: String?
+    /// The playlist file's path on the server (an imported `.m3u`); nil for one made in Navidrome or through its API.
+    public var path: String?
+    /// Whether Navidrome keeps it in step with its file.
+    public var sync: Bool?
+    public var songCount: Int?
+    public var createdAt: Date?
+
+    public init(id: String, name: String, ownerId: String? = nil, ownerName: String? = nil, path: String? = nil,
+                sync: Bool? = nil, songCount: Int? = nil, createdAt: Date? = nil) {
+        self.id = id; self.name = name; self.ownerId = ownerId; self.ownerName = ownerName; self.path = path
+        self.sync = sync; self.songCount = songCount; self.createdAt = createdAt
+    }
+
+    init?(_ row: NativePlaylistRow) {
+        guard let id = row.id, !id.isEmpty, id.utf8.count <= 1024 else { return nil }
+        self.init(id: id, name: String((row.name ?? "").prefix(1000)), ownerId: row.ownerId.map { String($0.prefix(1024)) },
+                  ownerName: row.ownerName.map { String($0.prefix(1024)) },
+                  path: row.path.flatMap { !$0.isEmpty && $0.utf8.count <= 4096 ? $0 : nil }, sync: row.sync,
+                  songCount: row.songCount.map { max(0, $0) }, createdAt: Mapping.date(row.createdAt))
+    }
+}
