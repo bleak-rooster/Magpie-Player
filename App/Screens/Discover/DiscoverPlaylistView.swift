@@ -386,7 +386,7 @@ struct DiscoverListView: View {
     }
 
     /// Round 28 O3 (D343): the flows Library › Discover lists offline; none without Aurral.
-    static func offlineFlows(_ model: AppModel) async -> [Playlist] { await model.offlineFlows() }
+    static func offlineFlows(_ model: AppModel) async -> [Playlist] { await model.offlineDiscoverFlows() }   // Round 29 C (D367)
 
     /// Fix round 1 (review M6): one offline row: the flow, its songs on the phone and how many it has.
     struct OfflineRow { var playlist: Playlist; var onPhone: Int; var total: Int? }
@@ -394,7 +394,7 @@ struct DiscoverListView: View {
     /// Fix round 1 (review M6): the flows on the phone with their counts (each flow's page from the saved file).
     static func offlineRows(_ model: AppModel) async -> [OfflineRow] {
         var rows: [OfflineRow] = []
-        for flow in await model.offlineFlows() {
+        for flow in await model.offlineDiscoverFlows() {   // Round 29 C (D367)
             let page = await model.offlineFlowPage(id: flow.id)
             rows.append(OfflineRow(playlist: flow, onPhone: page?.onPhone ?? flow.songCount, total: page?.total))
         }

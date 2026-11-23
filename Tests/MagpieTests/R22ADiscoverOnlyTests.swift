@@ -304,8 +304,8 @@ import Testing
         #expect(try await !model.editablePlaylists().contains { $0.id == "pl-dw" }, "never in the add sheets")
         #expect(!model.canEdit(try #require(library.first { $0.id == "pl-dw" })), "read-only")
         #expect(try await model.discoverPlaylists().contains { $0.id == "pl-dw" }, "still under Discover")
+        // Round 29 C (D365, supersedes D188's toggle): the switch is the Aurral playlists choice's In both now.
         let scope = try #require(model.navidromeScope)
-        #expect(defaults.bool(forKey: AppModel.showDiscoverInPlaylistsKeyPrefix + scope))
-        #expect(AurralAutoDownloadCopy.showInPlaylists == "Show Discover playlists in Playlists")
+        #expect(defaults.string(forKey: AppModel.aurralPlaylistPlacementKeyPrefix + scope) == "inBoth")
     }
 }
