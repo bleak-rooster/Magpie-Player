@@ -74,6 +74,9 @@ struct AurralLibraryIT {
             let list = try await client.albumList(type, size: 5, offset: 0)
             print("AurralLibraryIT: getAlbumList2 type \(type.rawValue) answered \(list.count) album(s)")
         }
+        // Plan §5 E2 req 3: whether `search3` with an empty query lists every song (E2's Library › Songs), reported.
+        let everything = try await client.search("", songCount: 500, albumCount: 0, artistCount: 0)
+        print("AurralLibraryIT: search3 with an empty query answered \(everything.songs.count) song(s)")
         if let genre = try await client.genres().first {
             print("AurralLibraryIT: getAlbumList2 type byGenre answered \(try await client.albums(genre: genre.name, size: 5, offset: 0).count) album(s)")
         }
