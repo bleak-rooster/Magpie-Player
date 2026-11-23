@@ -73,11 +73,12 @@ extension AppModel {
 
     /// D273: the playlists never listed: as last read, else as saved for the account (fix round 1, I1: before the
     /// launch's first read, or with Aurral down, the empty playlists stay hidden, as D189's others' do).
+    /// Round 29 B (D362): and the old copies of Aurral 3's flows and playlists, as saved (never rows, anywhere).
     var hiddenDiscoverPlaylistIds: Set<String> {
         guard aurralSetUp else { return [] }
-        if discover.hiddenRead { return discover.hiddenPlaylistIds }
+        if discover.hiddenRead { return discover.hiddenPlaylistIds.union(discoverLeftoverIds) }
         guard let scope = navidromeScope else { return [] }
-        return Set(appDefaults.stringArray(forKey: Self.discoverHiddenPlaylistsKey(scope)) ?? [])
+        return Set(appDefaults.stringArray(forKey: Self.discoverHiddenPlaylistsKey(scope)) ?? []).union(discoverLeftoverIds)
     }
 
     /// Hook from `identifyDiscoverPlaylists`, on each read of Aurral: which items are rows of their own and which of

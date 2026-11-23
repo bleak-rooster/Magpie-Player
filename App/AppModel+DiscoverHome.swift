@@ -48,9 +48,12 @@ extension AppModel {
     /// flow is the one its songs belong to, else the one it had (renamed as the status says), else none (no Refresh).
     /// `evidence` gets the kept playlists whose songs show them Aurral's (R22A): only their songs teach Magpie what
     /// Aurral's copies and library are, never a playlist that is Discover's only for want of proof.
+    /// Round 29 B fix round 2 (owner item 3; D182 amended): `others`: other users' items with their ids
+    /// (`AurralStatus.othersPlaylists`); `allJobs`: every job Aurral listed (anyone's, as an admin reads them).
     func keptDiscoverPlaylists(flows: [AurralFlow], all: [Playlist], candidates: [DiscoverPlaylist],
                                entries: [String: [Song]], before: Set<String>, jobsRead: Bool,
-                               evidence: inout Set<String>) -> [DiscoverPlaylist] {
+                               evidence: inout Set<String>, others: [AurralFlow] = [],
+                               allJobs: [AurralJob]? = nil) -> [DiscoverPlaylist] {
         let known = knownAurralSongIds
         let jobs = discover.jobs
         let libraries = savedDiscoverLibraryIds
@@ -58,12 +61,34 @@ extension AppModel {
         // before); one never told apart is Aurral's.
         let ownBefore = ownPlaylistIds
         var own = Set<String>(), found = Set<String>()
+        // Round 29 B fix round 2 (D182 amended): a copy is judged against the songs of EVERY Aurral item it is named as
+        // (any owner's), never only the first same-named flow's (`flowPlaylists` names one): a copy holding another
+        // user's flow's songs is Aurral's, never the signed-in user's own, and never leaves Discover as theirs.
+        let items = (flows + others).filter { !$0.id.isEmpty }
+        let jobsByItem = Dictionary(grouping: (allJobs ?? jobs).filter { $0.flowId != nil }, by: { $0.flowId ?? "" })
+        let mine = Set(flows.map(\.id))
+        // Fix round 3 (m2b): every item's names folded once into one index, each candidate looked up once (linear).
+        let nameIndex = DiscoverRules.SameNameIndex(items: items)
+        // Round 29 B end
         var kept = Self.keptFlowPlaylists(candidates) { candidate in
             let flowId = candidate.flow.id, id = candidate.playlist.id
-            let told = DiscoverRules.isOwnersOwn(songs: entries[id],
-                                                 flowJobs: flowId.isEmpty ? [] : jobs.filter { $0.flowId == flowId },
-                                                 jobsRead: jobsRead, runActive: !flowId.isEmpty && isFlowRunActive(flowId),
+            // Round 29 B fix round 2 (D182 amended)
+            var sameNamed = nameIndex.itemIds(named: candidate.playlist.name)
+            if !flowId.isEmpty { sameNamed.insert(flowId) }
+            let runActive = sameNamed.contains { mine.contains($0) && isFlowRunActive($0) }
+            // Fix round 3 (m2a): the user's own same-named items' songs as before (recording id, else artist + title
+            // with the durations); another user's count only by recording id (a song in Aurral's copies or libraries
+            // is already Aurral's), so the user's own playlist sharing a title with someone's flow stays theirs.
+            let flowJobs = sameNamed.filter(mine.contains).sorted().flatMap { jobsByItem[$0] ?? [] }
+            let othersRecordings = Set(sameNamed.subtracting(mine).flatMap { jobsByItem[$0] ?? [] }.compactMap(\.trackMBID))
+            let othersSong = jobsRead && (entries[id] ?? []).contains { song in
+                song.recordingMBID.map(othersRecordings.contains) == true
+            }
+            // Round 29 B end
+            var told = DiscoverRules.isOwnersOwn(songs: entries[id], flowJobs: flowJobs,
+                                                 jobsRead: jobsRead, runActive: runActive,
                                                  aurralSongIds: known, aurralLibraries: libraries)
+            if othersSong { told = false }   // Round 29 B: another user's flow's song by recording id: Aurral's
             let isOwn = told ?? (ownBefore.contains(id) && !before.contains(id))
             if isOwn { own.insert(id) }
             if told == false { found.insert(id) }
