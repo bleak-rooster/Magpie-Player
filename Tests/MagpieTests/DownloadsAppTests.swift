@@ -282,7 +282,9 @@ extension AppModel {
         #expect(await eventually { model.downloads!.localFiles.isEmpty })
     }
 
-    @Test func signInSweepsOtherScopesOnly() async throws {
+    /// Round 30 C (D408): an earlier account's folder with no tombstone is kept (it was removed before round 30); a
+    /// tombstoned one goes, with its tombstone.
+    @Test func signInSweepsTombstonedScopesOnly() async throws {
         let fm = FileManager.default
         let audio = tmp.appending(path: "Magpie/Audio")
         let stale = audio.appending(path: "0123456789abcdef01234567")
@@ -293,10 +295,16 @@ extension AppModel {
         try Data("keep".utf8).write(to: outside.appending(path: "keep.txt"))
         try fm.createSymbolicLink(at: audio.appending(path: "linkscope"), withDestinationURL: outside)
         try fm.createSymbolicLink(at: stale.appending(path: "inner"), withDestinationURL: outside)
+        let kept = audio.appending(path: "89abcdef0123456789abcdef")
+        try fm.createDirectory(at: kept, withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: kept.appending(path: "b.mp3"))
+        try AudioScopes.tombstone(root: tmp, scope: "0123456789abcdef01234567")
 
         let model = try await signedInModel(fetcher: FakeFetcher())
         await model.downloads!.settled()
-        #expect(!fm.fileExists(atPath: stale.path), "an earlier account's audio is gone")
+        #expect(!fm.fileExists(atPath: stale.path), "a tombstoned account's audio is gone")
+        #expect(!fm.fileExists(atPath: audio.appending(path: ".erase-0123456789abcdef01234567").path), "and its tombstone")
+        #expect(fm.fileExists(atPath: kept.appending(path: "b.mp3").path), "an untombstoned account's audio stays")
         #expect(fm.fileExists(atPath: oddName.path), "only scope-shaped names are touched")
         #expect((try? fm.destinationOfSymbolicLink(atPath: audio.appending(path: "linkscope").path)) != nil, "links are left")
         #expect(fm.fileExists(atPath: outside.appending(path: "keep.txt").path), "nothing behind a link is removed")

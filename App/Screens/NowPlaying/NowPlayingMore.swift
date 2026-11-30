@@ -37,7 +37,8 @@ struct NowPlayingMoreItems: Equatable {
     /// Round 27 A (owner item 17, D305): Automix… seeded by this song.
     var automix = false
 
-    enum DownloadItem: Equatable { case download, remove, cancel }
+    /// `hidden`: Round 30 C fix round 3 (R1): no download item while downloads can't start.
+    enum DownloadItem: Equatable { case download, remove, cancel, hidden }
 
     /// The items' titles in order, by group (tests; the menu draws the same).
     var titles: [[String]] {
@@ -50,6 +51,7 @@ struct NowPlayingMoreItems: Equatable {
         case .download: groups.append(["Download"])
         case .remove: groups.append(["Remove download"])
         case .cancel: groups.append(["Cancel download"])
+        case .hidden: break
         }
         groups.append(["Go to album", "Go to artist"])
         groups.append(["Song info"])
@@ -69,11 +71,12 @@ extension AppModel {
         let isFind = !hidesFindsAndTries && isFind(song)   // Round 29 E2 (D387): no Keep or Not for me in Aurral only
         let keep = isFind && findsSetup?.library != nil ? FindsShelf.keepRequest(for: song, in: requests) : nil
         let notForMe = isFind ? FindsShelf.notForMeRequest(for: song, in: requests, songs: findSongs) : nil
-        let download: NowPlayingMoreItems.DownloadItem = switch downloadStatus([song.id]) {
+        var download: NowPlayingMoreItems.DownloadItem = switch downloadStatus([song.id]) {
         case .none: .download
         case .downloaded: .remove
         default: .cancel
         }
+        if downloadsUnavailable { download = .hidden }   // Round 30 C fix round 3 (R1)
         return NowPlayingMoreItems(keep: keep, notForMe: notForMe,
                                    favourite: lyricsMode ? isFavourite(.song(song.id)) : nil,
                                    download: download, album: links.album, artist: links.artist,
@@ -134,6 +137,8 @@ struct NowPlayingMoreMenu: View {
                     Button("Remove download", systemImage: "trash", role: .destructive) { removing = song }
                 case .cancel:
                     Button("Cancel download", systemImage: "xmark") { Task { await model.removeSongDownload(song.id) } }
+                case .hidden:
+                    EmptyView()
                 }
             }
             Section {

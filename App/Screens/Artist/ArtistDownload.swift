@@ -99,7 +99,7 @@ struct ArtistDownloadMenuItems: View {
     var body: some View {
         let status = model.downloads?.artistStatus(artist.id) ?? .none
         if status == .none {
-            if !model.isOffline {
+            if !model.isOffline, !model.downloadsUnavailable {   // Round 30 C fix round 3 (R1)
                 Button(ArtistDownloadCopy.action, systemImage: "arrow.down.circle") {
                     Task { await state.gather(model, albums: albums) }
                 }

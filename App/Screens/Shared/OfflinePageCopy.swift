@@ -29,6 +29,8 @@ enum OfflinePageCopy {
     /// A failed online read with the phone's copy shown (D341), and its way to read again (fix round 1, design M4).
     static let phoneCopy = "Couldn\u{2019}t reach your library. Showing what\u{2019}s on this phone."
     static let phoneCopySymbol = "wifi.exclamationmark"
+    /// Round 30 C fix round 1 (I1, D411): the phone's copy while the library hasn't answered and nothing has failed.
+    static let checkingLibrary = "Checking your library\u{2026}"
     static let tryAgain = "Try again"
     /// A flow's Download (D343; fix round 1, design M2, M3: today's capsule, with a line under it).
     static let downloadFlowLabel = "Download"
@@ -55,6 +57,9 @@ enum PageSource: Equatable, Sendable {
     case phone
     /// Online, but the read failed: the phone's copy, with `PhoneCopyNote` (D341).
     case phoneCopy
+    /// Round 30 C fix round 1 (controller ruling I1, D411): the phone's copy while the library hasn't answered yet and
+    /// no read has failed: the quiet `PhoneCheckingNote` ("Checking your library…"), no Try again.
+    case phoneChecking
 
     var isPhone: Bool { self != .server }
 
@@ -74,6 +79,44 @@ enum PageSource: Equatable, Sendable {
 }
 
 /// Round 28 O3 (D341): "<n> of <m> songs on this phone" under a partial page's header, as text plus its symbol (D3).
+/// Round 30 C fix round 1 (controller ruling I1, D411): the quiet note over the phone's copy while the library hasn't
+/// answered yet: a small progress indicator and "Checking your library…" (text plus symbol; VoiceOver reads the text);
+/// no Try again, since nothing has failed. Becomes `PhoneCopyNote` only when the read gets no answer.
+struct PhoneCheckingNote: View {
+    private let themed = Themed()
+
+    var body: some View {
+        HStack(spacing: Tokens.Spacing.xs) {
+            ProgressView().controlSize(.small).accessibilityHidden(true)
+            Text(OfflinePageCopy.checkingLibrary)
+                .font(.footnote)
+                .foregroundStyle(themed.palette.ink2Color)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, Tokens.Spacing.margin)
+        .padding(.vertical, Tokens.Spacing.s)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(OfflinePageCopy.checkingLibrary)
+        .accessibilityIdentifier("phone-checking-note")
+    }
+}
+
+/// Round 30 C fix round 1 (I1): the note a page's phone copy carries: checking (nothing failed yet) or couldn't reach
+/// (D341, with Try again); none for the server's page or the offline page.
+struct PhoneSourceNote: View {
+    let source: PageSource
+    let retry: () async -> Void
+
+    var body: some View {
+        switch source {
+        case .phoneCopy: PhoneCopyNote(retry: retry)
+        case .phoneChecking: PhoneCheckingNote()
+        case .server, .phone: EmptyView()
+        }
+    }
+}
+
 struct OnPhoneCountLine: View {
     let onPhone: Int
     let total: Int?

@@ -135,7 +135,7 @@ struct ArtistView: View {
         // Round 28 O3 (D341): the phone's page plays what's on the phone, its albums then its other songs.
         let phoneSongs = page.source.isPhone ? Self.phoneSongs(page) : []
         return VStack(alignment: .leading, spacing: Tokens.Spacing.xxl) {
-            if page.source == .phoneCopy { PhoneCopyNote(retry: load) }
+            PhoneSourceNote(source: page.source, retry: load)   // Round 30 C fix round 1 (I1): checking or couldn’t reach
             VStack(spacing: Tokens.Spacing.m) {
                 header(page).padding(.horizontal, Tokens.Spacing.margin)
                 // Y7: the same ActionBar as Album and Playlist, keeping its own margins.
@@ -376,10 +376,27 @@ struct ArtistView: View {
             return
         }
         let target = model.downloads
+        // Round 30 C (D411): the library hasn't answered yet: the phone's copy now, the server's page when it answers.
+        // Fix round 1 (I1): with "Checking your library…" until the read answers or fails.
+        var phoneFirst: (mark: [UUID], songIds: Set<String>, copy: Page)?
+        if model.showsPhoneFirst, onScreen?.isPhone ?? true,
+           let copy = await phonePage(model, artistId: artistId, source: .phoneChecking) {
+            show(.shown(copy))
+            let songIds = copy.songs.map(\.id) + copy.albums.flatMap { ($0.songs ?? []).map(\.id) }
+            phoneFirst = (model.phoneFirstQueueMark(), Set(songIds), copy)
+        }
         do {
             let (artist, read) = try await model.request { [artistId] in try await $0.artist(id: artistId) }
             let albums = model.hidingFlowDuplicates(read)   // Y6: not Aurral's copy of what the library has
-            show(.shown(Page(artist: artist, albums: albums)))
+            // Played from the copy: the server's page at the next visit (the page is still recorded below); the library has
+            // answered, so the checking note goes (fix round 1, M2).
+            if let phoneFirst, !model.phoneFirstMayReplace(since: phoneFirst.mark, pageSongIds: phoneFirst.songIds) {
+                var kept = phoneFirst.copy
+                kept.source = .phone
+                show(.shown(kept))
+            } else {
+                show(.shown(Page(artist: artist, albums: albums)))
+            }
             model.noteAlbumSongCounts(albums)   // P1: backfills downloads saved without the album's count
             model.noteFavourite(.artist(artist.id), artist.starred)   // R7
             await model.recordArtistPage(artist, albums: albums, into: target)   // round 28 O3 (O2's D333)
