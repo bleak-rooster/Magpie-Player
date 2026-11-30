@@ -12,6 +12,33 @@ struct QueueRowProbe {
 
 extension EnvironmentValues {
     @Entry var queueRowProbe: QueueRowProbe? = nil
+    @Entry var queueEditProbe: QueueEditProbe? = nil
+}
+
+/// Round 30 A fix round 1 (review I1, D400): a hosted test's ear on each queue row's edit state: the entry, its section
+/// ("upNext" or "rest") and the `editMode` the row itself sees. Nil (nothing reported) in the app.
+extension Notification.Name {
+    /// Round 30 A fix round 1 (I1): hosted tests press the queue's Edit / Done with this (the app never posts it).
+    static let queueToggleEditForTests = Notification.Name("magpie.queue.toggleEditForTests")
+}
+
+struct QueueEditProbe {
+    let report: (UUID, String, EditMode) -> Void
+    init(_ report: @escaping (UUID, String, EditMode) -> Void) { self.report = report }
+}
+
+/// Reads the edit state where it is placed (a row's background) and reports it; draws nothing.
+private struct QueueEditReader: View {
+    let entryId: UUID
+    let section: String
+    let probe: QueueEditProbe
+    @Environment(\.editMode) private var editMode
+
+    var body: some View {
+        let mode = editMode?.wrappedValue ?? .inactive
+        probe.report(entryId, section, mode)
+        return Color.clear.accessibilityHidden(true)
+    }
 }
 
 /// The queue: what's playing, Shuffle and Repeat, Up Next (plays before the rest), then the rest
@@ -20,11 +47,15 @@ extension EnvironmentValues {
 struct QueueView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.queueRowProbe) private var queueRowProbe
+    @Environment(\.queueEditProbe) private var queueEditProbe
     @State private var confirmClear = false
     /// Round 30 A (owner item 12, 2026-11-30; D400): the queue's own Edit state. The toolbar's `EditButton` and the list
     /// in this sheet could disagree (the delete controls came and went while editing, and Up Next kept its minus after
     /// Done); one state drives both now.
     @State private var editMode: EditMode = .inactive
+    /// Round 30 A fix round 1 (review I1): whether Up Next's placeholder showed when Edit began. While editing it stays
+    /// as it was (no row is inserted or removed under the edit controls); Done lets it follow the queue again.
+    @State private var placeholderWhileEditing: Bool?
     private let themed = Themed()
 
     var body: some View {
@@ -49,13 +80,14 @@ struct QueueView: View {
                         .listRowSeparator(.hidden)
                 }
                 Section {
-                    if queue.upNext.isEmpty {
+                    if placeholderWhileEditing ?? queue.upNext.isEmpty {
                         Text("Songs you add with Play Next land here, ahead of the rest.")
                             .font(.footnote).foregroundStyle(themed.palette.ink2Color)
                             .listRowBackground(Color.clear)
                             .moveDisabled(true)
+                            .deleteDisabled(true)
                     }
-                    ForEach(queue.upNext) { row($0, offline: offline) }
+                    ForEach(queue.upNext) { row($0, offline: offline).background(editReader($0, "upNext")) }
                         .onMove { QueueRowEdits.move($0, to: $1, in: upNextRows, player: player) }
                         .onDelete { QueueRowEdits.remove($0, of: upNextRows, player: player) }
                 } header: {
@@ -65,12 +97,14 @@ struct QueueView: View {
                             .foregroundStyle(themed.palette.ink2Color).textCase(nil)
                     }
                 }
+                .environment(\.editMode, $editMode)   // R30 A fix round 1 (I1): rows moving in take the current state
                 if !rest.isEmpty {
                     Section {
-                        ForEach(rest) { row($0, offline: offline) }
+                        ForEach(rest) { row($0, offline: offline).background(editReader($0, "rest")) }
                             .onMove { QueueRowEdits.move($0, to: $1, in: restRows, player: player) }
                             .onDelete { QueueRowEdits.remove($0, of: restRows, player: player) }
                     } header: { header("Playing next") }
+                    .environment(\.editMode, $editMode)
                 }
                 if queue.current == nil {
                     ContentUnavailableView("Nothing in the queue", systemImage: "list.bullet")
@@ -91,9 +125,7 @@ struct QueueView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     // Round 30 A (D400): Edit / Done, as `EditButton` titles them, on the queue's own state.
                     // Done is the tick the system's Edit button showed; VoiceOver reads "Edit" / "Done".
-                    Button {
-                        withAnimation { editMode = editMode.isEditing ? .inactive : .active }
-                    } label: {
+                    Button { toggleEdit(upNextEmpty: queue.upNext.isEmpty) } label: {
                         if editMode.isEditing {
                             Label("Done", systemImage: "checkmark").labelStyle(.iconOnly)
                         } else {
@@ -109,9 +141,26 @@ struct QueueView: View {
             } message: {
                 Text("The song that's playing keeps playing.")
             }
+            .onReceive(NotificationCenter.default.publisher(for: .queueToggleEditForTests)) { _ in
+                toggleEdit(upNextEmpty: queue.upNext.isEmpty)   // fix round 1 (I1): hosted tests' Edit / Done
+            }
             .magpieScreen()
         }
         .presentationDetents([.medium, .large])
+    }
+
+    /// Round 30 A (D400), fix round 1 (I1): Edit holds the section layout (Up Next's placeholder) as it is; Done lets
+    /// it follow the queue again.
+    private func toggleEdit(upNextEmpty: Bool) {
+        withAnimation {
+            if editMode.isEditing {
+                editMode = .inactive
+                placeholderWhileEditing = nil
+            } else {
+                placeholderWhileEditing = upNextEmpty
+                editMode = .active
+            }
+        }
     }
 
     private func header(_ title: String) -> some View {
@@ -147,6 +196,7 @@ struct QueueView: View {
             }
         }
         .animation(nil, value: skipped)
+        .environment(\.editMode, $editMode)   // R30 A fix round 1 (I1): a row promoted or moved mid-edit
         .listRowInsets(EdgeInsets())
         .listRowBackground(Color.clear)
         .accessibilityAction(named: "Remove") { QueueRowEdits.remove(entry.id, player: model.player) }
@@ -196,5 +246,10 @@ struct QueueView: View {
         case .all: "All"
         case .one: "One song"
         }
+    }
+
+    /// Round 30 A fix round 1 (I1): what a row reports of its edit state, for hosted tests only.
+    @ViewBuilder private func editReader(_ entry: QueueEntry, _ section: String) -> some View {
+        if let queueEditProbe { QueueEditReader(entryId: entry.id, section: section, probe: queueEditProbe) }
     }
 }
