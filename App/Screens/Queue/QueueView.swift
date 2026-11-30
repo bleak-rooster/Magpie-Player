@@ -21,6 +21,10 @@ struct QueueView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.queueRowProbe) private var queueRowProbe
     @State private var confirmClear = false
+    /// Round 30 A (owner item 12, 2026-11-30; D400): the queue's own Edit state. The toolbar's `EditButton` and the list
+    /// in this sheet could disagree (the delete controls came and went while editing, and Up Next kept its minus after
+    /// Done); one state drives both now.
+    @State private var editMode: EditMode = .inactive
     private let themed = Themed()
 
     var body: some View {
@@ -29,6 +33,7 @@ struct QueueView: View {
         let rest = Array(queue.upcoming.dropFirst(queue.upNext.count))
         // The rows as drawn: swipes and drags act on these entries, looked up in the live queue (QueueRowEdits).
         let upNextRows = queue.upNext.map(\.id), restRows = rest.map(\.id)
+        let offline = model.isOffline   // Round 30 A (D400): read once, not by every row
         NavigationStack {
             List {
                 if let current = queue.current?.song {
@@ -50,7 +55,7 @@ struct QueueView: View {
                             .listRowBackground(Color.clear)
                             .moveDisabled(true)
                     }
-                    ForEach(queue.upNext) { row($0) }
+                    ForEach(queue.upNext) { row($0, offline: offline) }
                         .onMove { QueueRowEdits.move($0, to: $1, in: upNextRows, player: player) }
                         .onDelete { QueueRowEdits.remove($0, of: upNextRows, player: player) }
                 } header: {
@@ -62,7 +67,7 @@ struct QueueView: View {
                 }
                 if !rest.isEmpty {
                     Section {
-                        ForEach(rest) { row($0) }
+                        ForEach(rest) { row($0, offline: offline) }
                             .onMove { QueueRowEdits.move($0, to: $1, in: restRows, player: player) }
                             .onDelete { QueueRowEdits.remove($0, of: restRows, player: player) }
                     } header: { header("Playing next") }
@@ -74,6 +79,7 @@ struct QueueView: View {
             }
             .listStyle(.plain)
             .listRowSeparatorTint(themed.palette.sepColor)
+            .environment(\.editMode, $editMode)
             .navigationTitle("Queue")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -82,7 +88,20 @@ struct QueueView: View {
                         .disabled(queue.upcomingCount == 0)
                         .accessibilityIdentifier("queue-clear")
                 }
-                ToolbarItem(placement: .topBarTrailing) { EditButton() }
+                ToolbarItem(placement: .topBarTrailing) {
+                    // Round 30 A (D400): Edit / Done, as `EditButton` titles them, on the queue's own state.
+                    // Done is the tick the system's Edit button showed; VoiceOver reads "Edit" / "Done".
+                    Button {
+                        withAnimation { editMode = editMode.isEditing ? .inactive : .active }
+                    } label: {
+                        if editMode.isEditing {
+                            Label("Done", systemImage: "checkmark").labelStyle(.iconOnly)
+                        } else {
+                            Text("Edit")
+                        }
+                    }
+                    .accessibilityIdentifier("queue-edit")
+                }
             }
             .confirmationDialog("Clear everything after this song?", isPresented: $confirmClear,
                                 titleVisibility: .visible) {
@@ -102,9 +121,10 @@ struct QueueView: View {
 
     /// Round 28 O3 (owner, 2026-11-15; D342): offline, an entry not on the phone is dimmed with "Not on this phone"
     /// under it (text plus symbol, D3), and VoiceOver says it's skipped; `SongRow` itself is unchanged (a wrapper). Back
-    /// online the label goes. No animation either way.
-    private func row(_ entry: QueueEntry) -> some View {
-        let skipped = Self.skippedOffline(entry.song.id, offline: model.isOffline,
+    /// online the label goes. No animation either way. Round 30 A (D400): only that change is drawn without animation
+    /// (the row's own edit controls keep theirs), and `offline` is read once by the list.
+    private func row(_ entry: QueueEntry, offline: Bool) -> some View {
+        let skipped = Self.skippedOffline(entry.song.id, offline: offline,
                                           onPhone: { model.downloads?.localFiles[$0] != nil })
         queueRowProbe?.report(entry.song.id, skipped)   // fix round 1 (review M3): what each row showed, for tests
         return Group {
@@ -126,7 +146,7 @@ struct QueueView: View {
                 Artwork(entry.song.coverArtId, side: 48) { SongRow(song: entry.song, state: .library, artwork: $0) }
             }
         }
-        .transaction { $0.animation = nil }
+        .animation(nil, value: skipped)
         .listRowInsets(EdgeInsets())
         .listRowBackground(Color.clear)
         .accessibilityAction(named: "Remove") { QueueRowEdits.remove(entry.id, player: model.player) }
