@@ -323,6 +323,12 @@ final class AppModel {
     /// AppModel+AurralRequests.swift).
     let aurralGetting = AurralGettingState()
     // Round 29 E4 end
+    // Round 30 D
+    /// Round 30 D (owner, 2026-11-30): Your flows' Random order, one per launch, dealt again on Home's pull to refresh
+    /// and on choosing Random; the phone's Home and the car's share it (AppModel+FlowPlays.swift, D414).
+    @ObservationIgnored var makeFlowsShuffleSeed: () -> UInt64 = { UInt64.random(in: .min ... .max) }
+    @ObservationIgnored var flowsShuffleSeed = UInt64.random(in: .min ... .max)
+    // Round 30 D end
     /// Downloads for the signed-in scope (AppModel+Downloads.swift); nil when signed out.
     @ObservationIgnored var downloads: DownloadManager?
     /// What the player plays from the phone (Task 13); set from `downloads.localFiles`, built before `player`.
