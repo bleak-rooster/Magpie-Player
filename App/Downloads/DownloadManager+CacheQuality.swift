@@ -65,6 +65,15 @@ extension DownloadManager {
         return (from.maxBitRate ?? 0) < (target.maxBitRate ?? 0)
     }
 
+    /// Round 30 B (owner, 2026-11-30): whether a copy at `from` is below `target` (D404): a conversion when the target
+    /// is Original, or a lower bit rate. The same rate in another format is not below, and nothing is below the original.
+    nonisolated static func isBelow(_ from: StreamQuality, target: StreamQuality) -> Bool {
+        guard from != target, from != .original else { return false }
+        if target == .original { return true }
+        guard let have = from.maxBitRate, let want = target.maxBitRate else { return false }
+        return have < want
+    }
+
     /// Whether a response's type fits what was asked for (review M3): a server with transcoding off answers with the
     /// original, which mustn't be kept under the transcode's label. An unnamed type (octet-stream) is let through to
     /// the playable check.

@@ -21,6 +21,9 @@ extension AppModel {
         var current: String?
         var fallback: String?
         var reconnecting: String?
+        /// Round 30 B (D404): the current song stopped on a failure, and whether it was streaming.
+        var failed = false
+        var streaming = false
     }
 
     /// Keeps the stream quality current, and shows the transcode hint when the player falls back to the original
@@ -33,13 +36,22 @@ extension AppModel {
             return self.network.status.isConnected && !self.isOffline
         }
         player.startsConversionsPartWay = { [weak self] in self?.advertisedExtensions?.contains("transcodeOffset") ?? false }
+        // Round 30 B (D404): on Wi-Fi a cached copy below the Wi-Fi quality is streamed over.
+        localFiles.setStreamsOver { [weak self] in self?.streamsOverCache($0) ?? false }
         qualityBox.set(currentStreamQuality)
         qualityWatch = Task { [weak self] in
             guard let network = self?.network else { return }
             let statuses = Observations { @MainActor in network.status }
-            for await _ in statuses {
+            var wasOpenWiFi = Self.isOpenWiFi(network.status)   // Round 30 B (D404)
+            for await status in statuses {
                 guard let self else { return }
                 let quality = self.currentStreamQuality
+                // Round 30 B (D404): Wi-Fi came or went with the same quality: whether the upcoming songs stream over
+                // a lower cached copy changed, so they are sent again.
+                if Self.isOpenWiFi(status) != wasOpenWiFi {
+                    wasOpenWiFi = Self.isOpenWiFi(status)
+                    if quality == self.qualityBox.value { self.player.upcomingURLsChanged() }
+                }
                 guard quality != self.qualityBox.value else { continue }   // a change that keeps the quality
                 self.qualityBox.set(quality)
                 self.player.upcomingURLsChanged()
@@ -49,12 +61,14 @@ extension AppModel {
         hintWatch = Task { [weak self, player] in
             let inputs = Observations { @MainActor in
                 PlaybackHintInputs(current: player.queue.current?.song.id, fallback: player.lastFallbackSongId,
-                                   reconnecting: player.reconnectingSongId)
+                                   reconnecting: player.reconnectingSongId, failed: player.lastError != nil,
+                                   streaming: player.currentURL.map { !$0.isFileURL } ?? false)
             }
             var previous: PlaybackHintInputs?
             for await now in inputs {
                 guard let self else { return }
                 self.playbackHintInputsChanged(now, previous: previous)
+                self.streamOverCacheFailed(now)   // Round 30 B (D404)
                 previous = now
             }
         }
@@ -91,3 +105,32 @@ extension AppModel {
         Task { [weak self] in _ = try? await self?.serverAdvertises("transcodeOffset") }
     }
 }
+
+// Round 30 B
+extension AppModel {
+    /// Round 30 B (owner, 2026-11-30): whether `songId` streams at the Wi-Fi quality instead of its phone copy (D404):
+    /// online on Wi-Fi without Low Data Mode, the copy is a cache entry below the quality now, and its stream hasn't
+    /// failed this session. A download always plays from the phone; offline, mobile data and Low Data Mode as before.
+    func streamsOverCache(_ songId: String) -> Bool {
+        guard !isOffline, !reachability.isSuspect, let manager = downloads, manager.kind(of: songId) == .cache,
+              let from = manager.localQualities[songId] else { return false }
+        guard Self.isOpenWiFi(network.status) else { return false }
+        return DownloadManager.isBelow(from, target: currentStreamQuality)
+    }
+
+    /// Round 30 B (D404): Wi-Fi without Low Data Mode, where a lower cached copy is streamed over.
+    nonisolated static func isOpenWiFi(_ status: NetworkStatus) -> Bool {
+        status.isConnected && !status.isCellular && !status.isConstrained
+    }
+
+    /// Round 30 B (D404): the current song's stream over its cached copy failed (the player stopped on it): the copy
+    /// plays instead, from where it was, for the rest of the session. No skip.
+    fileprivate func streamOverCacheFailed(_ now: PlaybackHintInputs) {
+        guard now.failed, now.streaming, let song = now.current, localFiles.hasFile(song), !localFiles.streamFailed(song),
+              downloads?.kind(of: song) == .cache else { return }
+        localFiles.markStreamFailed(song)
+        guard localFiles.url(for: song)?.isFileURL == true else { return }   // the copy itself failed earlier
+        player.retryAfterFailure()
+    }
+}
+// Round 30 B end
