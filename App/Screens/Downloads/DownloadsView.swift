@@ -12,6 +12,8 @@ struct DownloadsView: View {
     @State private var catalog: OfflineCatalog?
     @State private var kind = Kind.albums
     @State private var removing: Song?
+    /// Round 30 C (D412): "Only complete albums", read from this phone's setting when the screen opens.
+    @State private var completeOnly = false
     private let themed = Themed()
 
     enum Kind: String, CaseIterable, Identifiable {
@@ -68,14 +70,21 @@ struct DownloadsView: View {
         .songRemovalDialog($removing)
         // Again whenever a song lands on or leaves the phone.
         .task(id: model.downloads?.localFiles.count) { catalog = await model.offlineCatalog }
+        .onAppear { completeOnly = model.downloadsCompleteAlbumsOnly }
+        .onChange(of: completeOnly) { _, on in model.downloadsCompleteAlbumsOnly = on }
     }
 
     /// `sections`: the shown kind's letter runs (the index's), for the letter headers past 25 (round 24, D225).
     @ViewBuilder private func content(_ catalog: OfflineCatalog, sections: [LetterIndex.Section]) -> some View {
         switch kind {
         case .albums:
-            let albums = catalog.albums()
-            if albums.isEmpty { empty } else { AlbumLetterGrid(albums: albums, sections: sections) }
+            if catalog.albums().isEmpty {
+                empty
+            } else {
+                completeOnlyToggle
+                let albums = model.downloadedAlbums(in: catalog, completeOnly: completeOnly)
+                if albums.isEmpty { noneComplete } else { AlbumLetterGrid(albums: albums, sections: sections) }
+            }
         case .artists:
             let artists = catalog.artists()
             if artists.isEmpty { empty } else { rows(artists, id: \.id, sections: sections) { artistRow($0) } }
@@ -101,7 +110,7 @@ struct DownloadsView: View {
     private var index: (sections: [LetterIndex.Section], ids: [String]) {
         guard let catalog else { return ([], []) }
         let rows: [(name: String, id: String)] = switch kind {
-        case .albums: catalog.albums().map { ($0.name, $0.id) }
+        case .albums: model.downloadedAlbums(in: catalog, completeOnly: completeOnly).map { ($0.name, $0.id) }
         case .artists: catalog.artists().map { ($0.name, $0.id) }
         case .playlists: catalog.playlists().map { ($0.name, $0.id) }
         case .songs: catalog.songs().map { ($0.title, $0.id) }
@@ -114,6 +123,23 @@ struct DownloadsView: View {
         ContentUnavailableView("Nothing downloaded yet", systemImage: "arrow.down.circle",
                                description: Text("Albums and playlists you download play here without a connection."))
             .accessibilityIdentifier("downloads-empty")
+    }
+
+    /// Round 30 C (D412): Downloads › Albums' switch (copy: plan §5.5).
+    private var completeOnlyToggle: some View {
+        Toggle(DownloadsFilterCopy.completeOnly, isOn: $completeOnly)
+            .font(.body)
+            .frame(minHeight: 44)
+            .padding(.horizontal, Tokens.Spacing.largeTitleMargin)
+            .accessibilityHint(DownloadsFilterCopy.completeOnlyHint)
+            .accessibilityIdentifier("downloads-complete-only")
+    }
+
+    /// Round 30 C (D412): the switch is on and no album is complete yet.
+    private var noneComplete: some View {
+        ContentUnavailableView(DownloadsFilterCopy.noneComplete, systemImage: "square.stack",
+                               description: Text(DownloadsFilterCopy.noneCompleteDetail))
+            .accessibilityIdentifier("downloads-none-complete")
     }
 
     private func rows<Item, ID: Hashable, Row: View>(_ items: [Item], id: KeyPath<Item, ID>,
