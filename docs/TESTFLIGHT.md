@@ -40,9 +40,15 @@ Two build variants:
 
 Round 30, from your list of 13 (and the last fixes to round 29's getting music through Aurral). Playing your library from Aurral only reached your phone with build 31.
 
-<!-- R30 A, B, F items (seek, downloads concurrency, cache quality, Quick access, car buttons, queue Edit, A–Z bar) added at their merge -->
+<!-- R30 F items (the A–Z bar, the draggable scroll bar) added at its merge -->
 
 **What's new**
+- **Seeks land.** Dragging the scrubber (on the phone, the lock screen or the car) moves the song there, streamed, downloaded or cached; the time stays where you put it while a stream catches up.
+- **The queue's Edit** keeps its controls on every song while you edit, and the tick takes them all away.
+- **Quick access** adds an album or playlist only once one of its songs has played long enough to count.
+- **The car's buttons** go shuffle, star, repeat.
+- **Only the number of downloads you set** runs at a time, in the background too; extra ones go back to the queue with nothing lost, and one that hasn't started says "Waiting to start".
+- **Better than the cache on Wi-Fi.** A song cached at a lower quality streams at your Wi-Fi quality and the cache is replaced; **Download** keeps a cached song at once and then fetches it at your download quality.
 - **Nothing lost across updates.** Downloads, cached songs and artwork stay when Magpie updates, including the move from TestFlight to an App Store version (as long as it keeps the same bundle id, `com.bleak-rooster.magpie`, and the same Apple team). Signing out still removes that account's music.
 - **Downloads during the 30-second wait.** Albums, artists and playlists with songs on the phone open at once with what's on the phone ("Checking your library…") while Magpie waits for your library, and your library's page replaces it when it answers.
 - **Only complete albums.** Downloads › Albums has a switch that shows only albums with every song downloaded; the car follows it.
@@ -57,9 +63,19 @@ Round 30, from your list of 13 (and the last fixes to round 29's getting music t
 4. **Your flows order.** Settings › Home & Library › Your flows on Home › Order: choose Random, pull down on Home: the order changes; compare the car's Home Discover shelf (the same order). Try A to Z and Last played; each footer says the car's Home uses the order too.
 5. **Make a genre group.** Library › Genres (Grouped) › New group: name it, pick a few genres (search works), Create. It shows in Library › Genres, Home's Genres shelf, Downloads › Genres and the car; its genres stay in their usual groups too. From its page's ⋯, Edit group… (change the name or genres, Save) and Delete group… (the genres stay where they were).
 6. **Clean up Requests and Finds.** With a few Tries on their way and a find or two, run Clean up from Requests' ⋯: the dialog says what it will stop and let go; afterwards Requests and Finds are empty and the summary says "All cleaned up." (or what couldn't be done). Kept music is untouched. In Aurral only, try "Clean up Requests…" on Requests.
+7. **Seek everywhere.** Seek in a streamed song, a downloaded one and a cached one, by dragging on the phone and with the car's scrubber: each lands where you let go and plays on from there. Pause, seek, wait a minute, press Play: it starts where you sought. After a song fails or the queue ends, drag the scrubber, then press Play: it starts there.
+8. **The queue's Edit.** With a song playing and a few Up Next songs (Play next on three songs, Add to queue on a few more), open the queue and tap Edit: no flicker, every song has its minus; delete the Up Next songs one by one: the rest keep theirs. Tap the tick: no minus stays. Do Edit/tick a few times quickly.
+9. **Quick access.** Play an album from its page and skip at once: no tile. Play another and let a song pass halfway: its tile appears on Home.
+10. **The car's buttons.** In the car's Now Playing: shuffle on the left, the star in the middle, repeat on the right (with Keep between the star and repeat for a find).
+11. **Leave and return mid-download.** Settings › Downloads: 2 at a time, Download in the background on. Start 8 or more downloads, leave Magpie for a minute, come back: Downloading now shows at most 2 as Downloading (others "Waiting to start" or queued), and every download finishes.
+12. **A cached song on Wi-Fi.** With a song cached at a low quality and the Wi-Fi quality set to Original, play it on Wi-Fi: Now Playing says Streaming; the next time it plays it says From cache · Original.
+13. **Download a cached song offline.** Turn on Offline mode, Download a song that's only cached: it shows as downloaded at once. Go online (on Wi-Fi): it's fetched again at your download quality and stays downloaded.
+14. **First launch with downloads queued from build 31.** Before updating, queue several downloads in build 31 and close Magpie. Open build 32: the downloads carry on, never more than your setting at once, and none is lost.
 
 **Known gaps**
 - Music from another account you signed in with earlier stays on the phone until that account signs in and out again; there's no Settings row to remove it yet.
+- The queue's Edit flicker wasn't seen in the simulator; if you still see it, say so (Edit then the tick leaving minus buttons is fixed).
+- A song that was cached at a lower quality may briefly show an error before falling back to the cached copy if its better stream fails.
 - Requests still finishing their own clean-up leave the list within 30 minutes; if you close Magpie meanwhile they stay listed until you clean up again or Remove them.
 
 ## Build 31: what to try
