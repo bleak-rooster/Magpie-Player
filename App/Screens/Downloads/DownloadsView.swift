@@ -29,6 +29,9 @@ struct DownloadsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Tokens.Spacing.l) {
                 OfflineNoticeRow()   // round 28 O3 fix round 1 (design H5): at accessibility sizes, it scrolls away
+                if model.downloadsUnavailable {   // Round 30 C fix round 2 (R1, D408)
+                    DownloadsUnavailableLine().padding(.horizontal, Tokens.Spacing.largeTitleMargin)
+                }
                 DownloadingNowLink().padding(.horizontal, Tokens.Spacing.largeTitleMargin)   // P1, while anything downloads
                 Picker("Show", selection: $kind) {
                     ForEach(Kind.allCases) { Text($0.rawValue).tag($0) }

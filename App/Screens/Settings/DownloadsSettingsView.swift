@@ -23,6 +23,8 @@ struct DownloadsSettingsView: View {
 
     var body: some View {
         Form {
+            // Round 30 C fix round 2 (R1): downloads can't start this session (D408).
+            if model.downloadsUnavailable { Section { DownloadsUnavailableLine() } }
             // P1: hidden when nothing is downloading.
             let active = model.downloadActivityCount
             if active > 0 {

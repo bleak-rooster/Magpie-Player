@@ -22,7 +22,9 @@ extension AppModel {
         // Fix round 1 (security CM1, CM2): a tombstone naming this scope (a sign-out cut short) is finished now, before
         // any store is built on it, so nothing can load its old index; if it can't be, downloads stay off this session
         // and the tombstone stays for the next start. No store is ever opened under a tombstone.
-        guard finishScopeTombstone(scope) else { return }
+        // Fix round 2 (R1): said in Downloads and Settings, the Download capsule hidden, retried on each return.
+        guard finishScopeTombstone(scope) else { downloadsUnavailable = true; return }
+        downloadsUnavailable = false
         let store = AudioStore(root: dataDirectory, scope: scope,
                                isProtectedDataAvailable: ProtectedDataSnapshot.shared.isAvailable)
         let manager = DownloadManager(
@@ -81,7 +83,7 @@ extension AppModel {
     /// tombstone too (D408).
     func stopDownloads(erase: Bool) {
         let erasing = erase ? (downloads?.store.directory.lastPathComponent ?? navidromeScope) : nil
-        if let erasing { tombstoneScope(erasing) }
+        if let erasing { tombstoneScope(erasing); downloadsUnavailable = false }   // fix round 2: nothing to say signed out
         favouritesSync?.cancel()
         favouritesSync = nil
         preDownloadWatch?.cancel()

@@ -197,20 +197,35 @@ import UIKit
         try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: audio.path)
         #expect(first.downloads == nil, "no store or manager under a tombstone")
         #expect(AudioScopes.isTombstoned(root: tmp, scope: Self.scope), "kept for the next start")
+        // Fix round 2 (R1, no dead buttons): Download isn't offered, and the line says why.
+        #expect(first.downloadsUnavailable && !DownloadButton.isOffered(first))
+        #expect(DownloadsUnavailableLine.text == "Downloads can\u{2019}t start right now. Close and reopen Magpie to try again.")
+        #expect(DownloadsUnavailableLine.symbol == "exclamationmark.triangle")
+        // Back in the foreground with the erase now possible: downloads start, the line goes, Download is offered.
+        NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
+        #expect(await eventually { first.downloads != nil }, "the foreground retry starts downloads")
+        #expect(!first.downloadsUnavailable && DownloadButton.isOffered(first))
+        #expect(!AudioScopes.isTombstoned(root: tmp, scope: Self.scope))
+        let retried = try #require(first.downloads)
+        #expect(await eventually { retried.isStarted })
+        first.download([Self.song("s-retry", track: 8)], reason: .song)
+        await retried.settled()
+        #expect(await retried.store.entry(songId: "s-retry") != nil, "downloads work after the retry")
         first.stopDownloads(erase: false)
+        await first.downloadsTeardown?.value
 
         let next = try await signedIn(fetcher: FakeFetcher())
         let downloads = try #require(next.downloads, "the erase succeeds: downloads on")
         #expect(!AudioScopes.isTombstoned(root: tmp, scope: Self.scope))
         #expect(await eventually { downloads.isStarted })
-        #expect(await downloads.store.entries().isEmpty, "the signed-out music went")
+        #expect(await downloads.store.entries().map(\.songId) == ["s-retry"], "the signed-out music went; the retry's download stays")
         next.download([Self.song("s-new", track: 7)], reason: .song)
         await downloads.settled()
         #expect(await downloads.store.entry(songId: "s-new") != nil)
         AudioScopes.sweep(root: tmp, keeping: Self.otherScope)
         let reread = AudioStore(root: tmp, scope: Self.scope)
         await reread.load()
-        #expect(await reread.entries().map(\.songId) == ["s-new"],
+        #expect(await reread.entries().map(\.songId).sorted() == ["s-new", "s-retry"],
                 "no tombstone outlived the erase: a further sweep keeps the new download")
     }
 
