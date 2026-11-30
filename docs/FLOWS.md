@@ -106,6 +106,23 @@ one switch, also in Settings › Aurral, for Home, Library › Discover and the 
 their name under it ("made by sam" for VoiceOver). Library › Discover keeps the server's order. Without Aurral the
 section isn't shown.
 
+Round 30, Your flows order (D414): Settings › Home & Library › Your flows on Home › **Order** is **Last played** (the
+default), **A to Z** or **Random**, each with a footer that says the car's Home uses the same order. Random is one order
+per launch, dealt again when you pull down on Home (online or in Offline mode) or choose Random; plays don't move it,
+and a flow added or gone leaves the others where they were. The car's Home Discover shelf, online and offline, uses the
+same order and the same deal (before, always last played, D297). Nothing moves under your eyes: changing the Order
+reads the shelf again. Library › Discover keeps the server's order.
+
+Round 30, genre groups you make (D415): Library › Genres (Grouped) › **New group** (`plus`): name the group ("Late
+nights") and pick any genres, A–Z with album counts and a search field; Create needs a name and one genre. A genre you
+pick stays in its usual group too. The group's page ⋯ has **Edit group…** (name and genres, Save) and **Delete
+group…** ("Delete “<name>”?" / "The genres in it stay where they are."), only for groups made this way; deleting
+leaves every genre where it was otherwise. Up to 16 groups (shared with Move to group's new groups; Create stays off at
+the limit and says so), 64 genres a group, 256 across them. The car, Home's Genres shelf and Downloads › Genres list
+made groups; making and editing them is phone only. A made group none of whose genres the server has now is left out
+of those lists, but shows in Library › Genres as a row with 0 counts: its page says "No albums in this group." with
+Shuffle off and still offers Delete group…, and Genres › Edit lists it with Delete. Move to group… is unchanged.
+
 ### c. Playback and streaming
 - **Stream URL.** `GET /rest/stream?id=<song>&estimateContentLength=true` plus the Subsonic auth parameters. The app sends **no `format` and no `maxBitRate`**: the stream-URL builder supports them, but they are always nil. **Magpie never transcodes.** Whatever transcoding happens is Navidrome's own server-side choice. With no format requested, Navidrome sends the original file unless a transcoding is configured for the Magpie player on the server.
 - **What gets stored on the server** is decided by the Magpie quality profiles in Lidarr:
@@ -312,6 +329,27 @@ while its copy goes and then searches itself. The run stops starting removals 30
 - **Adding a new artist** (round 22, D176–D177): every add of an artist not in your library yet (an artist page's Add to your library, Whole artist, and a song's or album's Add to library of a new artist) shows the Add sheet, preset with Settings › New music › When you add an artist, to choose Albums / EPs / Singles (at least one), the kinds and following; Add with my defaults no longer skips it for a new artist (it still confirms Add more in one step). The release asked for always comes too (its kind is added to the choice). The choice maps to Magpie's own metadata profile for it (`Magpie <Albums+EPs+Singles…> · <Studio…>`, made once through the gate; a same-named profile set up differently stops the add).
 
 Code: `App/{FindsSetupStore,AppModel+Finds,AppModel+Keep,AppModel+NotForMe,AppModel+BringInMore}.swift`, `Requests/RequestRunner+{Keep,NotForMe,BringInMore}.swift`, `LidarrKit/{PathGuard,LidarrClient}.swift`, `App/Screens/Finds/FindsShelf.swift`
+
+Round 30, **Clean up Requests and Finds** (D420–D422): Library › Requests or Finds › ⋯ (`ellipsis.circle`) › "Clean up
+Requests and Finds…" (`sparkles`). Hidden offline, without a Lidarr (Navidrome alone; Navidrome + Aurral), when there's
+nothing to clean up, and not in the car; disabled on both screens while a clean-up runs. Tapping it reads first
+(nothing is written), then asks once: "This stops the <n> songs still on their way, lets go of the <m> finds you
+haven’t kept, and clears the list. Music you’ve kept stays in your library." (a part with nothing in it is left out;
+with nothing to stop or let go, "This clears the list."; " Finds you let go can’t be brought back." when Lidarr's
+recycle bin is off). Then, one at a time and each from a fresh read: Stop looking on every request on its way; Not for
+me on every find you haven't kept, through Not for me's own checked path and the write gate (only what Magpie brought
+into the Finds folder; never a kept find, and a permanent delete only if the dialog said so); then the finished
+requests, Finds › Recently let go, the New marks of finds that went and the closed ledgers are forgotten. Kept music,
+your own artists, Magpie's profiles, the Finds folder setup and the change log stay. The run is tied to the Lidarr, the
+library and the Aurral account it was planned for and stops if one changes or the phone goes offline; what it couldn't
+do stays listed, and the summary says "All cleaned up." or "Cleaned up. <k> couldn’t be done right now; they’re still
+listed." Requests still finishing their own clean-up (undoing Magpie's monitor, draining Lidarr's search) are followed
+for up to 30 minutes and leave the list once done; the follow is in memory, so a relaunch leaves them listed for a later
+clean-up or their Remove. With changes off (read again when the run starts) it clears only finished requests: "Your
+finds stay until changes are allowed in Settings. This clears the requests that are finished." In Aurral only, "Clean
+up Requests…" on Aurral's Requests reads Aurral's activity afresh, stops your own requests still going, forgets this
+phone's list and hides the rows it cleared (per Aurral account); one it couldn't stop, or one that arrived after the
+dialog, stays listed with its Stop. No new write shape.
 
 Round 24, owner's own artists (D237–D244; off by default behind Settings › Lidarr "Let Magpie change what Lidarr
 monitors for my artists"): an artist's ⋯ › "Change what’s monitored" (Albums / EPs / Singles) moves it to Magpie's
@@ -535,6 +573,13 @@ mode**) or by itself when your library stops answering.
   download. Online, when a page read gets no answer and the phone has the page, the phone's copy shows under
   "Couldn’t reach your library. Showing what’s on this phone." with Try again; a library that answers with an error
   keeps its error, and a page already on screen is never swapped for the phone's copy.
+- **The phone first while the library hasn't answered** (round 30, D411). While Magpie is still checking the
+  connection (suspect, the first 30 seconds) or the library hasn't answered since launch, an album, artist or playlist
+  with songs on the phone (opened from Downloads or anywhere) opens at once with what's on the phone under "Checking
+  your library…" with a small progress mark and no Try again. The library's page replaces it in place when it answers,
+  unless you've started playing from it (then the copy stays, without a note, and the library's page shows on your
+  next visit). If the read gets no answer, the page becomes the phone's copy above, with "Couldn’t reach your library.
+  Showing what’s on this phone." and Try again. A page with nothing on the phone waits for the library as before.
 - **Flows** (D335, D343). A flow's page has **Download** beside Play and Shuffle (online): every song, using your
   library's copy where it has one. Once started, the capsule shows its progress, with Remove download in its menu.
   While online the phone's copy keeps in step with the flow (new songs download, on Wi-Fi unless mobile data is
@@ -577,6 +622,82 @@ Code: `MagpieCore/{ReachabilityMachine,OfflineGate}.swift`, `App/AppModel+Offlin
 `App/Screens/Shared/{OfflineNotice,OfflinePageCopy,PhoneCopyNote}.swift`, `Playback/Player.swift`,
 `CarPlayUI/CarPlayController+Customisation.swift`
 
+### l. Your library from Aurral only (round 29, D376–D395)
+
+- **Where your library plays from** (D376–D378). With Aurral 3 signed in, Settings › Aurral › **Play your library
+  from** chooses **Navidrome (with Aurral)** or **Aurral only**. Aurral only plays, browses and searches your library
+  from Aurral's `/rest`, with a token made from your saved Aurral password (fresh salt per URL; never the password or
+  API key in a URL). Navidrome may stay signed in, but nothing is sent to it except the favourite copy below. The first
+  screen asks "Where's your music?": Navidrome (the default) or Aurral; Aurral alone needs Aurral 3 or later ("Playing
+  your library from Aurral needs Aurral 3 or later. Sign in with Navidrome instead, or update Aurral."). Lidarr is
+  optional either way. In Aurral only, Settings › Navidrome says "Not in use. Your library plays from Aurral." or
+  offers Connect Navidrome. When Aurral refuses the session, nothing is sent to the library and pages say "You've been
+  signed out. Sign in again to play your library." with Sign In Again; downloads keep playing and nothing is deleted.
+- **The switch** (D379, R29X2). Switching (either way, or to another Aurral account in Aurral only) deletes this
+  phone's downloads of the old library after a warning that names what goes ("<n> songs, including <a> albums, <p>
+  playlists and <f> flows, <size>. It can't be undone. Your music on … isn't touched; you can download it again later.
+  What's playing stops."). A journal (`Application Support/Magpie/library-switch.json`, no addresses or names) is saved
+  first; if the app is stopped midway, the switch finishes at the next launch before anything is shown ("Finishing the
+  switch…"), waiting for first unlock if it must; a failed step says "Couldn't finish changing your library." with
+  Try Again. A damaged journal deletes nothing. The new library's files are never touched, and nothing is sent to any
+  server. "Your library now plays from Aurral." (or Navidrome) once, on Home and to VoiceOver.
+- **What it looks like** (D384–D388, R29P). Discover lists Aurral's own flows and playlists, one row each, yours unless
+  "Show everyone's" is on. Your hand-made Aurral playlists are your playlists and can be edited in Playlists once
+  Discover has read them; imports follow Settings › Aurral › Aurral playlists; nobody else's can be changed. Try, Keep,
+  Let go and Finds are hidden. Songs keep Aurral's order with no A–Z index; the car reads up to 2,000 songs and offers
+  "Find more songs with Search." past them (a library of exactly 2,000 shows them all, without that line). Genres lose
+  their sort and filter; Settings › Aurral says "Aurral keeps one library." The car follows every rule.
+- **Busy** (D372, D382). A 429 from Aurral reads as busy (never offline): fetchers wait for its `Retry-After` (at most
+  15 minutes); more than 900 s left reads as a clock set back, not busy.
+- **Favourites** (D389, D390, R29P). In Aurral only, Favourite and Unfavourite go to Aurral (starring a flow song there
+  also keeps it in the library; the first time, Magpie says so). If Navidrome is still signed in, Magpie copies the
+  favourite into it: the same song by its MusicBrainz recording id, else exactly one song with the same artist and
+  title and a length within 3 s (never by name alone); albums and artists by MusicBrainz id, else exactly one with the
+  same names. Magpie saves the pair before it tells Navidrome, and if an answer is lost it reads Navidrome back before
+  sending again. If Navidrome doesn't have the item (or doesn't answer), Aurral's favourite stands and Magpie tries
+  again when Navidrome next answers and at most once a day, for up to 14 days; Settings › Navidrome counts what waits.
+  Unfavouriting is copied the same way. Signing out of Navidrome stops the copy's work at once; signing back in, even to
+  the same account, starts fresh, and its first step waits for any favourite already on its way, then checks Navidrome
+  before sending anything.
+- **Getting new music** (D391–D395). In Aurral only, Magpie asks Aurral for new music: **Get this album** on an album
+  page that isn't in your library, **Get this song** in an outside song's ⋯ menu (and on Search's and Made for you's
+  rows). Aurral picks where it comes from (its Lidarr plugin for albums when that's set up, else its own sources).
+  Library › Requests lists your own requests from Aurral, with Stop and Try again on them. Magpie's own Lidarr and
+  Soulseek screens step aside and are sent nothing; they return when your library plays from Navidrome. With no download
+  source, or an account that can't add music, the buttons hide and Settings › Aurral › Getting new music says why.
+  Magpie never reads Aurral's plugin list; it says "Albums come through Lidarr" once Aurral's activity shows Lidarr
+  fetched an album. Signing out of Aurral forgets the requests this phone sent.
+- **Offline** (D381). Offline follows the library: the checks go to Aurral's address in Aurral only; records,
+  downloads and saved pages are per library scope.
+
+Code: `App/AppModel+LibrarySource*.swift`, `App/AppModel+AurralMode*.swift`, `App/AppModel+FavouriteMirror.swift`,
+`App/AppModel+AurralRequests.swift`, `NavidromeKit/LibraryFlavour.swift`, `AurralKit/AurralClient+Requests.swift`
+
+### m. Downloads: kept across updates, complete albums, when they can't start (round 30, D408–D413)
+
+- **Nothing lost across updates** (D408–D410). Music, cached songs and artwork are kept per account under
+  Application Support (`Magpie/Audio/<scope>/`, `Magpie/Artwork/<scope>/`), and an update keeps them. Only signing out
+  or switching where your library plays from removes an account's folder: Magpie first writes a small "erase" note for
+  it (`Magpie/Audio/.erase-<scope>`), so a sign-out cut short is finished at the next start, before that account's
+  downloads open. Folders of other accounts are never removed on their own; they come back if that account signs in
+  again. Build 31's on-disk formats are pinned by fixtures every later build must read, and `check-release.sh` keeps
+  the app the same app for iOS (bundle id, no App Group or keychain access group, the Keychain service, the background
+  download session; RUNBOOK §5).
+- **Only complete albums** (D412). Downloads › Albums has "Only complete albums" (off by default, this iPhone), shown
+  once something is downloaded: it shows only albums with every song downloaded (cached songs don't count; with the
+  album's count unknown, an album downloaded as an album with no song only cached). The A–Z bar follows the list; the
+  car's Downloads albums follow the switch. With nothing complete: "No complete albums yet" / "Albums show here once
+  every song is on this iPhone."
+- **While the library hasn't answered** (D411). Downloads and its pages work at once during the 30-second wait (§3k).
+- **When downloads can't start** (D413). If Magpie can't finish erasing a signed-out folder for the account signing
+  in, downloads stay off rather than open over it: Downloads and Settings › Downloads say "Downloads can’t start right
+  now. Close and reopen Magpie to try again.", every Download button, menu item and swipe is hidden (Keep favourites
+  downloaded is disabled), and Magpie tries again each time it comes to the front.
+
+Code: `Playback/Storage/AudioScopes.swift`, `App/AppModel+Downloads.swift`, `App/AppModel+DownloadsUnavailable.swift`,
+`App/AppModel+DownloadsFilter.swift`, `App/AppModel+PhoneFirst.swift`, `App/Downloads/DownloadIndex.swift`,
+`Tests/Fixtures/compat-b31`
+
 ## 4. Where data lives and what leaves the phone
 
 | Data | Where | Protection |
@@ -585,11 +706,14 @@ Code: `MagpieCore/{ReachabilityMachine,OfflineGate}.swift`, `App/AppModel+Offlin
 | Write switch, Lidarr setup, Finds setup, Finds library id, Finds song ids and played finds, Count plays, http consent, look, recent searches (last 8 queries, cleared on sign-out) | UserDefaults | none (not secret) |
 | Match index snapshot, change log, ledger, requests | `Application Support/Magpie/…` | atomic writes, `completeFileProtectionUntilFirstUserAuthentication`, excluded from backup. On sign-out: snapshot and every requests file erased; ledger entries kept only for a Lidarr with an open entry; change log never deleted |
 | Cover art | memory, and on disk for downloads (`Magpie/Audio/<scope>/covers/`, one per album or song, artist pictures at 300 px; round 28, D334) | memory cleared on sign-in/out; covers no download or record names are deleted |
-| Audio | downloads and the cache of upcoming songs, `Magpie/Audio/<scope>/` (the scope is the app's own id, never a server string) | excluded from backup; erased at sign-out; Remove all downloads clears downloads |
+| Audio | downloads and the cache of upcoming songs, `Magpie/Audio/<scope>/` (the scope is the app's own id, never a server string) | excluded from backup; erased at sign-out (round 30: only once an erase note for that scope is on disk; another account's folder is never swept, D408); Remove all downloads clears downloads |
 | Round 28: offline page records (album, artist and playlist names, ids, owners' usernames, counts, order and dates only; never URLs, tokens, salts or addresses) and lyrics kept for downloaded songs | `Magpie/Audio/<scope>/records.json` (at most 8 MB) and `lyrics/<sha256(song id)>.json` (at most 20 MB in all) | atomic writes, complete-until-first-unlock, excluded from backup; pruned with the last download that needs them; cleared by Remove all downloads and at sign-out |
 | Round 28: Offline mode and Go offline automatically | UserDefaults (the `OfflineMode` preference; `magpie.offline.automaticChoice` while Offline mode is on) | none (not secret); Offline mode survives a relaunch, offline by itself never does |
 | Round 27: Discover's saved rows and pages (row fields, ids and owners' usernames only; never URLs, tokens, MBIDs, ISRCs or addresses) | `Application Support/Magpie/Discover/<hash>-lists.json`, per account and Aurral user, at most 4 MB | excluded from backup; removed with the Discover feeds file (Aurral sign-out, sign-out, another Aurral user) |
 | Round 29: the Aurral playlists choice (`magpie.aurralPlaylistPlacement.<scope>`) and Aurral 3's old copies (`magpie.discoverLeftovers.<scope>`, `magpie.discoverLeftoversUncounted.<scope>`: playlist ids and the Aurral item each is named as) | UserDefaults, per account | none (not secret); old copies forgotten with the Discover keys, at sign-out and with another Aurral user |
+| Round 30: Only complete albums (`magpie.downloads.completeAlbumsOnly`), Aurral rows a clean-up cleared (`magpie.aurralCleared.<account>`, activity ids, at most 2,000), genre groups you make (in the genre preferences: group names and genre names) | UserDefaults and Magpie's preference files | none (not secret); the cleared rows aren't removed at Aurral sign-out (they only hide rows) |
+| Round 30: erase notes (`Magpie/Audio/.erase-<scope>`, the scope's hex name only) | Application Support | atomic, flushed, excluded from backup; removed once the scope is erased |
+| Round 29: the library switch journal (from-scope, to-source, account hash, times; no addresses or names) | `Application Support/Magpie/library-switch.json` | atomic, after first unlock, excluded from backup; removed when the switch finishes |
 | Round 27: flow plays (playlist id and date, at most 300) | `Magpie/Home/<scope>.flowplays.json` | excluded from backup; removed at sign-out with Home's folder |
 | Round 27: missing-album search schedule (`missingSearchEvery`, `missingSearchAsked`, `missingSearchFrom`) and the gate's ten-minute record (`magpie.lidarr.missingSearch.<scope>`), per Lidarr; Automix length and variety; Find lyrics online | UserDefaults | none (not secret); the Lidarr keys go on disconnect and sign-out |
 | Round 27: lyrics fetched this session (100 songs) and LRCLIB's answers | memory only | forgotten at sign-out; never written to disk |
@@ -611,6 +735,12 @@ nothing leaves the phone at all, not even a check. Offline by itself, only the r
 design: the song already playing (AVPlayer's stream, let go when Offline mode is turned on with nothing on the phone to
 play), the download session (it makes no task offline) and the Local Network check (a connection to a home address
 that sends no request).
+
+Round 29, Aurral only (D380, D381, D389): the library's requests go to Aurral's `/rest` (token per URL from the
+saved Aurral password, never the password or key). In automatic offline only Aurral's authenticated `rest/ping` and
+`rest/getUser`, while a reconnect runs, go out, and only to Aurral's address. Navidrome, only if it is still signed in,
+hears only the favourite copy: its lookups (`getMusicFolders`, `search3`, `/api/song?mbz_recording_id=`,
+`getSong`/`getAlbum`/`getArtist`, its sign-in) and `star`/`unstar`. A library switch's deletion sends nothing.
 
 ## 5. Known limits
 - Requests advance only while the app is running. There is no background fetch, and the ready notice is local only.
@@ -640,4 +770,8 @@ that sends no request).
 - Round 29: household members who aren't Navidrome admins see none of Aurral 3's private copies through Navidrome; their own flows show as "Not ready yet" (the hint to play from Aurral only arrives with build 32).
 - Round 29: where your item and another person's share a name and were made at the same moment, Magpie can't know Aurral's order between them and claims neither by file; the older matching decides. Another person's flow songs without MusicBrainz recording ids can't tell their same-named copy from your own playlist.
 - Round 29: an old copy, once saved, isn't read again; if Magpie couldn't tell your own same-named, file-less playlist from Aurral's on that read, it stays hidden while Aurral 3 keeps finding file copies (it is not counted if you own it).
+- Round 29: in Aurral only the favourite copy can't favourite in Navidrome what Navidrome doesn't have; it waits up to 14 days. Albums whose MusicBrainz ids aren't carried over Subsonic match only by album artist and name (§3l).
+- Round 30: another account's downloads stay on the phone until that account signs in and out again; there is no Settings row to remove them yet (§3m).
+- Round 30: the first sign-in after a sign-out cut short erases that account's old folder on the main thread; a very large folder can make that one sign-in pause briefly (§3m).
+- Round 30: a clean-up's follow-up of requests still finishing is in memory; a relaunch within its 30 minutes leaves them listed until a later clean-up or their Remove (§3g).
 - More: [RUNBOOK §5](RUNBOOK.md#5-known-limits-risks-and-troubleshooting) and the residual risks in [security-v1-finds.md](reviews/security-v1-finds.md#residual-risks-accepted-or-out-of-client-reach).

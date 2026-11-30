@@ -156,6 +156,24 @@ A lost answer is never followed by the same write until a fresh read shows what 
 - **Same name, same moment.** Where your item and another person's share a name and the same creation time, Magpie can't know Aurral's order between them and claims neither by file; the older matching decides, never as the wrong person's. Another person's flow songs without MusicBrainz recording ids can't tell their same-named copy from your own playlist.
 - **Aurral's rate limit** (for the Aurral library client, used from build 32): 5,000 requests per 15 minutes per address. A 429 reads as "busy" for up to 15 minutes (60 s when Aurral sends no `Retry-After`), never as offline.
 
+**Round 29 notes (Aurral only, builds 31–32):**
+- **Library switch journal.** `Application Support/Magpie/library-switch.json` holds an unfinished switch (no addresses or names). Deleting it by hand abandons the switch: the library opens as saved, and nothing more is deleted.
+- **Aurral 3 UI tests** (`LibrarySourceUITests`, `AurralOnlyFirstRunUITests.testFirstRunAurralOnly`, `AurralModeUITests`) need `MAGPIE_IT=1` with `MAGPIE_AURRAL3_URL`, `AURRAL3_ADMIN_USER` and `AURRAL3_ADMIN_PASSWORD` (from `dev/bootstrap.sh --aurral3`'s `.env.local`), passed as `TEST_RUNNER_…`.
+- **The favourite copy** can't favourite in Navidrome what Navidrome doesn't have; it waits up to 14 days. Albums whose MusicBrainz ids aren't carried over Subsonic match only by album artist and name.
+- **`GET /api/requests`** (Aurral 3) lists only the signed-in user's viewable activity; an admin sees everyone's, and Magpie shows only the user's own.
+
+**Round 30 notes (build 32):**
+- **What must never change for data to carry over (D410).** For an update to keep downloads, cached songs, artwork and the sign-in (TestFlight to the App Store included), the App Store app must have the same bundle id (`com.bleak-rooster.magpie`) and the same Apple team, no App Group and no keychain access group, the Keychain service `com.bleak-rooster.magpie.session` and the background download session `com.bleak-rooster.magpie.downloads`. iOS keeps each app's data apart, so another bundle id or team starts empty. `scripts/check-release.sh` fails if any of these change (D410). On-disk formats are pinned by `Packages/MagpieKit/Tests/Fixtures/compat-b31` (`UpgradeCompatTests`, `UpgradeKeepsEverythingAppTests`): change a format only with a migration and a new fixture folder, never by rewriting this one (D409).
+- **Erase notes (D408).** Sign-out and a library switch write `Magpie/Audio/.erase-<scope>` before erasing; the next start finishes any that are left. A folder of another account with no note is never removed (no Settings row for it yet, X3). If the note for the account signing in can't be finished, downloads stay off and say "Downloads can’t start right now. Close and reopen Magpie to try again." (D413); a return to the front tries again.
+- **Clean up Requests and Finds (D420–D422)** writes only through the per-row paths (Stop looking, Not for me through `LidarrWriteGate`); it adds no write shape and leaves the change log, kept music, your artists, profiles and the Finds setup alone. Requests still finishing their clean-up are followed in memory for up to 30 minutes.
+- **What to try by hand (round 30 C, D, E):**
+  - *Updates keep everything:* install build 31, download an album and play a few songs so some are cached, then install build 32 over it: Downloads, the cached songs and the artwork are all still there, and you're still signed in.
+  - *Downloads during the 30-second wait:* with the server stopped (or the dev Navidrome `docker stop`ped), relaunch and open a downloaded album from Downloads at once: it shows "Checking your library…" with its songs, and turns into "Couldn’t reach your library…" with Try again if the library doesn't answer. Start the server again: the library's page replaces the copy.
+  - *Only complete albums:* download one whole album and one song of another; Downloads › Albums › Only complete albums shows only the whole one, and the car's Downloads albums follow.
+  - *Your flows order:* Settings › Home & Library › Your flows on Home › Order: Random; pull down on Home and see a new order; the car's Home Discover shelf matches; A to Z and Last played do too.
+  - *Genre groups:* Library › Genres (Grouped) › New group: name it, pick genres, Create; it shows in Library › Genres, Home's Genres shelf, Downloads › Genres and the car; Edit group… and Delete group… from its page.
+  - *Clean up:* with a few Tries on their way and a find or two (dev stack, changes allowed), run Clean up from Requests' ⋯: kept music is untouched, Finds and Requests end empty, the change log is unchanged. With changes off, only finished requests go.
+
 **Navidrome login rate limit:** about 5 logins per 20 seconds, then **429**. If you reinstall and reconnect repeatedly, wait 20 s. Same for `scripts/it.sh` runs.
 
 **Troubleshooting**
