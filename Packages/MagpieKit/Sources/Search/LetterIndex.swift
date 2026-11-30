@@ -93,28 +93,63 @@ public enum LetterIndex {
                              maxProbes: Int, nameAt: @Sendable (Int) async throws -> String?) async throws -> Int {
         guard wanted > 0 else { return 0 }
         var probes = 0
-        func reaches(_ offset: Int) async throws -> Bool {
+        func name(_ offset: Int) async throws -> String? {
             try Task.checkCancellation()   // the screen went away: stop reading
             probes += 1
-            guard let name = try await nameAt(offset) else { return true }   // past the end
-            return rank(name, articles) >= wanted
+            return try await nameAt(offset)
+        }
+        // Round 30 F fix round 1 (owner item 13, 2026-11-30; D425): the server's order is its own sort name (sort tag,
+        // leading quotes, brackets and "¡" "¿" dropped), so a few names sit out of our rank's order: "¡Forward, Russia!"
+        // (ours "#", rank 27) among the F's, "(What's the Story)" (rank 0) among the W's, an album whose sort tag files
+        // it under another letter. A probe that trusted such a name sent the jump to the wrong place, often a "#" album.
+        // For a letter, a probe is decided by names filed under letters, checked against the next one: a name filed
+        // under "#" defers to the next letter name (within `lookahead`), and a letter name that reaches the letter
+        // must be followed by one that does too.
+        let lettersOnly = (1...26).contains(wanted)
+        let lookahead = 4
+        /// The rank of the first name filed under a letter after `offset` (27 at the list's end); nil if none is near.
+        func letterRank(after offset: Int) async throws -> Int? {
+            for i in (offset + 1)...(offset + lookahead) {
+                guard let n = try await name(i) else { return 27 }
+                let r = rank(n, articles)
+                if (1...26).contains(r) { return r }
+            }
+            return nil
+        }
+        func reaches(_ offset: Int) async throws -> Bool {
+            guard let first = try await name(offset) else { return true }   // past the end
+            let r = rank(first, articles)
+            guard lettersOnly else { return r >= wanted }
+            if (1...26).contains(r) {
+                guard r >= wanted else { return false }
+                return try await letterRank(after: offset).map { $0 >= wanted } ?? true
+            }
+            return try await letterRank(after: offset).map { $0 >= wanted } ?? (r >= wanted)
         }
         var lo = 0, hi: Int
         if let total {
             hi = max(total, 0)
+        } else if try await reaches(0) {
+            hi = 0
         } else {
-            if try await reaches(0) { return 0 }
             var probe = 1
+            var bounded = true
             while try await !reaches(probe) {
                 lo = probe + 1
-                guard probes < maxProbes / 2, probe < Int.max / 4 else { return lo }
+                guard probes < maxProbes / 2, probe < Int.max / 4 else { bounded = false; break }
                 probe *= 2
             }
-            hi = probe
+            hi = bounded ? probe : lo
         }
         while lo < hi, probes < maxProbes {
             let mid = lo + (hi - lo) / 2
             if try await reaches(mid) { hi = mid } else { lo = mid + 1 }
+        }
+        guard lettersOnly else { return lo }
+        // Where the search ended on a name filed under "#", the first name filed under a letter after it, if near.
+        for i in lo...(lo + lookahead) {
+            guard let n = try await name(i) else { break }
+            if (1...26).contains(rank(n, articles)) { return i }
         }
         return lo
     }
@@ -125,12 +160,26 @@ public enum LetterIndex {
     /// `windowStart`: the server offset of the first loaded item (a jump far ahead loads from there, so the run it
     /// starts in may have begun earlier and isn't trusted). `complete`: everything from `windowStart` to the end is
     /// loaded, so a missing letter goes to the nearest one.
+    ///
+    /// Round 30 F fix round 1 (D425): the server's order can put a letter's name out of place (a sort tag files "Magical
+    /// Mystery Tour" among the B's), so a letter's run counts only where the next run filed under a letter doesn't go
+    /// back before it (or there is none).
     public static func loadedTarget(_ letter: String, sections: [Section], windowStart: Int, complete: Bool) -> Int? {
-        if windowStart > 0 {
-            return sections.first { $0.key == letter && $0.isFirstOfKey && $0.range.lowerBound > 0 }?.range.lowerBound
+        let runs = sections.indices.filter { i in
+            let s = sections[i]
+            guard s.key == letter, windowStart == 0 || s.range.lowerBound > 0 else { return false }
+            return letter == "#" ? s.isFirstOfKey : inOrder(i, sections)
         }
-        if let exact = sections.first(where: { $0.key == letter && $0.isFirstOfKey }) { return exact.range.lowerBound }
+        if let first = runs.first { return sections[first].range.lowerBound }
+        guard windowStart == 0 else { return nil }
         return complete ? target(letter, in: sections)?.range.lowerBound : nil
+    }
+
+    /// The letter run at `i` is in the server's order: the next run filed under a letter is at or after its letter.
+    private static func inOrder(_ i: Int, _ sections: [Section]) -> Bool {
+        let own = letters.firstIndex(of: sections[i].key) ?? 0
+        guard let next = sections[(i + 1)...].first(where: { $0.key != "#" }) else { return true }
+        return (letters.firstIndex(of: next.key) ?? 0) >= own
     }
 
     /// How a paged list reaches the server offset a seek found.
