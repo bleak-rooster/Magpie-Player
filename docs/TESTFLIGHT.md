@@ -36,9 +36,35 @@ Two build variants:
 12. **CarPlay.** Request the CarPlay audio entitlement at developer.apple.com/contact/carplay (sign in, choose Audio, describe Magpie as a music player for your own server). Approval takes days to weeks. Granted (2026-11-05): `scripts/archive.sh --team AB12CD34EF --build N --upload` now carries it by default, and `MAGPIE_CARPLAY` is `YES` in `project.yml`, so runs from Xcode on your phone have CarPlay too. If CarPlay is ever revoked, archive with `--no-carplay`.
 13. **CarPlay without a car.** Download **Additional Tools for Xcode** (developer.apple.com/download/all), open **CarPlay Simulator**, connect the iPhone by cable, and Magpie appears once it carries the entitlement. The Xcode iOS simulator (I/O › External Displays › CarPlay) always works: simulator builds carry the entitlement.
 
+## Build 32: what to try
+
+Round 30, from your list of 13 (and the last fixes to round 29's getting music through Aurral). Playing your library from Aurral only reached your phone with build 31.
+
+<!-- R30 A, B, F items (seek, downloads concurrency, cache quality, Quick access, car buttons, queue Edit, A–Z bar) added at their merge -->
+
+**What's new**
+- **Nothing lost across updates.** Downloads, cached songs and artwork stay when Magpie updates, including the move from TestFlight to an App Store version (as long as it keeps the same bundle id, `com.bleak-rooster.magpie`, and the same Apple team). Signing out still removes that account's music.
+- **Downloads during the 30-second wait.** Albums, artists and playlists with songs on the phone open at once with what's on the phone ("Checking your library…") while Magpie waits for your library, and your library's page replaces it when it answers.
+- **Only complete albums.** Downloads › Albums has a switch that shows only albums with every song downloaded; the car follows it.
+- **Your flows: Last played, A to Z or Random**, on Home and in the car's Home.
+- **Genre groups you make.** Library › Genres › New group: a name and any genres you pick.
+- **Clean up Requests and Finds** from the ⋯ on Requests or Finds.
+
+**What to test**
+1. **Update over build 31.** Before installing build 32, download an album and play a few other songs (so they're cached). Install build 32: Downloads lists the same music, the cached songs play without a wait, the covers are there, and you're still signed in.
+2. **Downloads with your library out of reach.** Away from home without Tailscale (or with the server stopped), open Magpie and go straight to Downloads: a downloaded album opens at once with its songs and "Checking your library…". If the library doesn't answer it says "Couldn’t reach your library. Showing what’s on this phone." with Try again; after 30 seconds Magpie goes offline as usual.
+3. **Only complete albums.** Download one whole album and one song of another. Downloads › Albums › Only complete albums: only the whole album shows; turn it off and both show. Check the car's Downloads albums with it on.
+4. **Your flows order.** Settings › Home & Library › Your flows on Home › Order: choose Random, pull down on Home: the order changes; compare the car's Home Discover shelf (the same order). Try A to Z and Last played; each footer says the car's Home uses the order too.
+5. **Make a genre group.** Library › Genres (Grouped) › New group: name it, pick a few genres (search works), Create. It shows in Library › Genres, Home's Genres shelf, Downloads › Genres and the car; its genres stay in their usual groups too. From its page's ⋯, Edit group… (change the name or genres, Save) and Delete group… (the genres stay where they were).
+6. **Clean up Requests and Finds.** With a few Tries on their way and a find or two, run Clean up from Requests' ⋯: the dialog says what it will stop and let go; afterwards Requests and Finds are empty and the summary says "All cleaned up." (or what couldn't be done). Kept music is untouched. In Aurral only, try "Clean up Requests…" on Requests.
+
+**Known gaps**
+- Music from another account you signed in with earlier stays on the phone until that account signs in and out again; there's no Settings row to remove it yet.
+- Requests still finishing their own clean-up leave the list within 30 minutes; if you close Magpie meanwhile they stay listed until you clean up again or Remove them.
+
 ## Build 31: what to try
 
-Round 29, first half: Aurral 3, each flow once, and where Aurral's playlists show. (Playing your library from Aurral only comes in build 32.)
+Round 29, first half: Aurral 3, each flow once, and where Aurral's playlists show. (Playing your library from Aurral only shipped in this build too; build 32 adds the last fixes to getting music through Aurral.)
 
 **What's new**
 - **Aurral 3 works.** Discover, flows, Recommended, Trending and its chart flows, Add flow, Search again and Delete all work on Aurral 3 as they did on 2.13, and Aurral 2.13 keeps working. On Aurral 3, deleting one of your Aurral playlists or removing a chart flow keeps its songs in your library, and the confirmation says so.
@@ -123,6 +149,7 @@ Run straight from Xcode with a free "Personal Team": open `Magpie.xcodeproj`, Ma
 - Background audio, the Local Network prompt text, launch screen, app icon (light, dark and tinted, generated by `scripts/render-app-icon.swift`).
 - Privacy manifest (`App/PrivacyInfo.xcprivacy`): no tracking, no data collected by the developer, and the two "required reason" APIs Magpie uses (UserDefaults for its own settings; system uptime for the MusicBrainz rate limiter). When App Store Connect asks for App Privacy details (needed before an external or App Store release, not for internal testing), the answer is "Data Not Collected": Magpie only talks to your own servers and, if you connect them, ListenBrainz and MusicBrainz on your behalf.
 - `scripts/check-release.sh` archives both variants unsigned and checks all of the above.
+- **Same app, same data (round 30, D410).** For an update to keep downloads, cached songs, artwork and the sign-in (TestFlight to the App Store included), the App Store app must have the same bundle id (`com.bleak-rooster.magpie`) and the same Apple team, no App Group and no keychain access group, the Keychain service `com.bleak-rooster.magpie.session` and the background download session `com.bleak-rooster.magpie.downloads`. iOS keeps each app's data apart, so another bundle id or team starts empty. `scripts/check-release.sh` fails if any of these change (D410). On-disk formats are pinned by `Packages/MagpieKit/Tests/Fixtures/compat-b31` (`UpgradeCompatTests`, `UpgradeKeepsEverythingAppTests`): change a format only with a migration and a new fixture folder, never by rewriting this one (D409).
 
 ## Not certain
 
