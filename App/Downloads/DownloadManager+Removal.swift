@@ -32,11 +32,11 @@ extension DownloadManager {
     private func remove(_ removal: Removal) async {
         if pendingUnread { removalsWhileUnread.append(removal) }   // also for the downloads pending.json holds
         let only = removal.songIds.map(Set.init)
-        // Round 30 B fix round 2 (R2): a song's waiting upgrade goes with its removal (all of the reason's when the
-        // removal names no songs); a song kept for another reason only loses the upgrade.
+        // Round 30 B fix rounds 2–3 (R2, R3): a waiting upgrade goes with its own download's removal, matched like
+        // the download (a removal for another reason, such as an unfavourite, never drops it).
         func matches(_ job: Job) -> Bool {
             if job.kind == .replace, let upgrade = job.upgrade {
-                return only.map { $0.contains(job.songId) } ?? (upgrade == removal.reason)
+                return upgrade == removal.reason && only?.contains(job.songId) != false
             }
             return job.kind == .download(removal.reason) && only?.contains(job.songId) != false
         }
@@ -188,7 +188,7 @@ extension DownloadManager {
         for item in saved {
             let id = item.metadata.songId
             if item.upgrade == true {   // Round 30 B fix round 2 (R1)
-                guard !removals.contains(where: { $0.songIds?.contains(id) ?? ($0.reason == item.reason) }),
+                guard !removals.contains(where: { $0.reason == item.reason && $0.songIds?.contains(id) != false }),
                       !(jobs + stoppedByFull).contains(where: { $0.songId == id && $0.kind == .replace }) else { continue }
                 let job = Job(kind: .replace, metadata: item.metadata, quality: item.quality, upgrade: item.reason)
                 if item.full == true { stoppedByFull.append(job) } else { jobs.append(job) }

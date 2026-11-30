@@ -190,4 +190,23 @@ import Testing
         #expect(m.jobs.contains { $0.kind == .replace } && m.activity.isEmpty)
         #expect(!m.hasActiveDownloads && !m.showsKeepOpen)
     }
+
+    /// Fix round 3 (R3): a removal for another reason (the favourite going) never drops the owner's own Download
+    /// upgrade: it is still queued, and fetched at the download quality once online.
+    @Test func anotherReasonsRemovalKeepsTheUpgrade() async throws {
+        let (m, f) = await makeManager(quality: .original)
+        m.preDownload(songs("c1"), quality: .mp3Low); await m.settled()
+        offline.on = true
+        m.networkChanged()
+        m.download(songs("c1"), reason: .song); await m.settled()
+        m.download(songs("c1"), reason: .favourites); await m.settled()   // favourited too
+        #expect(await m.store.entry(songId: "c1")?.reasons == [.song, .favourites])
+        await m.remove(.favourites, songIds: ["c1"])   // unfavourited
+        #expect(m.jobs.contains { $0.songId == "c1" && $0.kind == .replace }, "the upgrade is still queued")
+        offline.on = false
+        m.networkChanged(); await m.settled()
+        #expect(fetches(f, "c1", format: "raw") == 1)
+        let entry = try #require(await m.store.entry(songId: "c1"))
+        #expect(entry.quality == .original && entry.reasons == [.song])
+    }
 }
