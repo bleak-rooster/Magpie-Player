@@ -66,7 +66,7 @@ extension CarPlayLibraryAdapter {
             && model.madeForYouShelf.isEmpty && madeForYouReadGeneration != generation
         if readsMadeForYou { madeForYouReadGeneration = generation }
         async let refreshed: Void = refreshMadeForYou(if: readsMadeForYou)
-        // Round 27 H (D297): Discover's shelf is the car's own, by last played, whatever the phone's Home order. Fix
+        // Round 27 H (D297): Discover's shelf is the car's own (round 30 D, D414: in the phone's Home order). Fix
         // round 1 (I1): read alongside the other shelves, so a slow Aurral never holds them up. Each answer is awaited
         // into its own constant (B1/D120's shape: never a `.success(try await …)` built inline).
         async let discoverRead = carDiscoverShelf(if: sections.contains(.discover))
@@ -127,8 +127,8 @@ extension CarPlayLibraryAdapter {
         if needed { await model.refreshMadeForYou() }
     }
 
-    /// Round 27 H (D297): the car's Discover home shelf, played newest first then A to Z; nil when not shown. Offline
-    /// nothing is asked (Discover isn't a Home section offline).
+    /// Round 27 H (D297): the car's Discover home shelf; nil when not shown. Round 30 D (D414): in Home's order (Last
+    /// played, A to Z or Random, one dealt order with the phone's). Offline nothing is asked here (`offlineHomeShelves`).
     private func carDiscoverShelf(if wanted: Bool) async -> Result<[Playlist], any Error>? {
         guard wanted, !model.isOffline else { return nil }
         do {
@@ -255,14 +255,14 @@ extension CarPlayLibraryAdapter {
     }
 
     /// Car Home offline (`CarPlayPreferences.visibleHomeSections`): Downloaded (the phone's shelf), Discover (the flows
-    /// on the phone, by the car's last-played order, D297) and Playlists (those holding a download), each cut to
+    /// on the phone, in Home's order: round 30 D, D414) and Playlists (those holding a download), each cut to
     /// `size`; empty shelves left out. Nothing is asked of the server.
     private func offlineHomeShelves(_ sections: [HomeSection], size: Int) async -> [CPHomeShelf] {
         let count = max(0, size)
         let downloaded = sections.contains(.downloaded) ? ((try? await model.homeShelves(for: [.downloaded])) ?? []) : []
         var flows: [Playlist] = []
         if sections.contains(.discover) {
-            flows = HomeFlowsOrder.lastPlayed.sorted(await model.offlineDiscoverFlows(), lastPlayed: model.flowPlays)
+            flows = model.homeFlowsSorted(await model.offlineDiscoverFlows())   // Round 30 D (D414): Home's order
         }
         // Round 29 C (D367): Home's shelves as the phone's, by Settings › Aurral › Aurral playlists.
         let playlists = sections.contains(.playlists) ? await model.offlinePlaylistsShown(home: true) : []
