@@ -4,6 +4,7 @@ import MagpieCore
 import MagpieTestSupport
 import NavidromeKit
 import Testing
+@testable import CarPlayUI
 @testable import Magpie
 
 /// Round 27 H (owner, 2026-11-14): "On the home screen of the app, there should be a switch in settings to present your
@@ -216,6 +217,69 @@ import Testing
         #expect(before == ["pl-dw", "pl-empty", "pl-sam"])
     }
 
+    // MARK: - Round 30 D: Random, and the car follows the setting (D414)
+
+    /// The car's Discover home shelf: its playlist ids, in order.
+    private func carFlows(_ model: AppModel) async throws -> [String] {
+        let shelves = try await CarPlayLibraryAdapter(model: model).homeShelves([.discover], size: CarPlayRows.homeShelfMaxSize)
+        return (shelves.first?.items ?? []).compactMap { item in if case .playlist(let p) = item { p.id } else { nil } }
+    }
+
+    /// Round 30 D (owner item 5, Q6): the car's Home follows Settings › Home & Library › Order, Random included, in the
+    /// phone's very order (one seed). Before round 30 it was always by last played (D297).
+    @Test func carFollowsTheSetting() async throws {
+        let model = try await signedIn()
+        defer { model.signOut() }
+        model.showEveryonesFlows = true
+        model.noteFlowPlayed(playlistId: "pl-empty", at: t0)
+        #expect(try await carFlows(model) == ["pl-empty", "pl-dw", "pl-sam"], "Last played, the default")
+        model.setHomeFlowsOrder(.alphabetical)
+        #expect(try await carFlows(model) == ["pl-dw", "pl-sam", "pl-empty"], "A to Z, as on the phone")
+        model.makeFlowsShuffleSeed = { 7 }
+        model.setHomeFlowsOrder(.random)
+        #expect(model.flowsShuffleSeed == 7, "choosing Random deals a new order")
+        let all = try await model.discoverPlaylists()
+        let dealt = HomeFlowsOrder.random.sorted(all, lastPlayed: [:], seed: 7).map(\.id)
+        #expect(try await carFlows(model) == dealt)
+        #expect(try await homeFlows(model) == dealt, "the phone's Home and the car's in one order")
+        model.noteFlowPlayed(playlistId: "pl-sam", at: t0.addingTimeInterval(9))
+        #expect(try await carFlows(model) == dealt, "a play doesn't move a random order")
+        model.setHomeFlowsOrder(.lastPlayed)
+        #expect(try await carFlows(model) == ["pl-sam", "pl-empty", "pl-dw"])
+    }
+
+    /// Q6: a new random order when Home is pulled down (and each launch: a new model deals its own); showing Home again
+    /// keeps the order. With the other orders, a pull keeps the seed.
+    @Test func pullToRefreshReshuffles() async throws {
+        let model = try await signedIn(extraFlows: 6)
+        defer { model.signOut() }
+        var next: UInt64 = 10
+        model.makeFlowsShuffleSeed = { next += 1; return next }
+        model.setHomeFlowsOrder(.random)
+        #expect(model.flowsShuffleSeed == 11)
+        let all = try await model.discoverPlaylists()
+        let key = HomeLoad.Key.make(sections: [.discover], offline: false, onPhone: nil, genres: .defaultValue)
+        func shown() -> [String] {
+            (model.homeFeed.load?.found[.discover]?.items ?? []).compactMap { if case .playlist(let p) = $0 { p.id } else { nil } }
+        }
+        func dealt(_ seed: UInt64) -> [String] {
+            Array(HomeFlowsOrder.random.sorted(all, lastPlayed: [:], seed: seed).map(\.id).prefix(AppModel.homeShelfSize))
+        }
+        await model.homeFeed.show(key)
+        #expect(shown() == dealt(11))
+        await model.homeFeed.show(key)
+        #expect(shown() == dealt(11), "Home showing again keeps the order")
+        model.reshuffleHomeFlows()
+        #expect(model.flowsShuffleSeed == 12)
+        await model.homeFeed.refresh(key)
+        #expect(shown() == dealt(12) && dealt(12) != dealt(11), "pulled down: a new order")
+        #expect(try await carFlows(model) == Array(HomeFlowsOrder.random.sorted(all, lastPlayed: [:], seed: 12).map(\.id)
+            .prefix(CarPlayRows.homeShelfMaxSize)), "the car takes the new order too")
+        model.setHomeFlowsOrder(.alphabetical)
+        model.reshuffleHomeFlows()
+        #expect(model.flowsShuffleSeed == 12, "only Random deals again")
+    }
+
     // MARK: - D299: whose flow, on Home
 
     @Test func homeTile_captionOnlyForOthersWithEveryoneOn() async throws {
@@ -243,9 +307,13 @@ import Testing
         #expect(HomeAndLibraryView.showsFlowsSection(model))
         #expect(HomeFlowsCopy.section == "Your flows on Home")
         #expect(HomeFlowsCopy.order == "Order")
-        #expect(HomeFlowsOrder.allCases.map(HomeFlowsCopy.title) == ["Last played", "A to Z"])
-        #expect(HomeFlowsCopy.footer(.lastPlayed) == "Flows you\u{2019}ve played lately come first; the rest follow A to Z.")
-        #expect(HomeFlowsCopy.footer(.alphabetical) == nil, "fix round 1 (M2): only for Last played")
+        // Round 30 D (D414, plan §5.5): Random joins, and every choice says the car's Home follows it.
+        #expect(HomeFlowsOrder.allCases.map(HomeFlowsCopy.title) == ["Last played", "A to Z", "Random"])
+        #expect(HomeFlowsCopy.footer(.lastPlayed) == "Flows you\u{2019}ve played lately come first; the rest follow A to Z."
+                + " The car\u{2019}s Home uses this order too.")
+        #expect(HomeFlowsCopy.footer(.alphabetical) == "The car\u{2019}s Home uses this order too.")
+        #expect(HomeFlowsCopy.footer(.random) == "A new order each time Magpie opens, or when you pull down on Home."
+                + " The car\u{2019}s Home uses this order too.")
         #expect(HomeFlowsCopy.everyoneFooter == EveryonesFlowsCopy.footer + " This also applies to Discover and the car.")
         #expect(EveryonesFlowsCopy.toggle == "Show everyone\u{2019}s flows and playlists", "D190's, unchanged (Q3)")
     }
