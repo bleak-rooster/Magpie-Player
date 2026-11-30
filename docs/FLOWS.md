@@ -255,7 +255,7 @@ Round 24: a recent search's whole row is the button, and the Recent list refresh
 (D226). Library › Artists, Albums and Songs each have their own search field that searches only that kind with
 `search3` (no new route; offline, the offline catalogue's filter); while it holds a query the A–Z bar goes, and
 clearing returns to the same place (D224). Long A–Z lists (over 25, bar shown) have a header per letter run, and a
-letter jump lands on its header (D225). Playlists › All shows who made someone else's playlist (D223).
+letter jump lands on its header (D225). A letter jump follows the server's own A–Z order, so albums it files out of ours (a leading "¡" or bracket, a sort tag) never send the jump to "#" or an earlier letter (D425; one case after a past-Z "#" name is open). The bar maps a touch from its fixed slots (D424). The list's scroll indicator runs just left of the bar and can be held and dragged to scroll fast (D427). Playlists › All shows who made someone else's playlist (D223).
 Round 26 (D256–D269): Settings' **In your library only, for artists in Lidarr** is gone (round 25 reverted). For an
 artist Lidarr has (monitored or not, or a find you kept; not a find still on trial), both artist pages show **Top
 songs**: up to five songs you already have, picked from Aurral's list, then ListenBrainz's, then the library's

@@ -40,7 +40,7 @@ Two build variants:
 
 Round 30, from your list of 13 (and the last fixes to round 29's getting music through Aurral). Playing your library from Aurral only reached your phone with build 31.
 
-<!-- R30 F items (the A–Z bar, the draggable scroll bar) added at its merge -->
+**The A–Z bar (item 13).** In Library › Albums (and Artists, Songs, Playlists, Downloads), tap letters across the bar, including G, S and T, straight after opening the list and after a search: each should land on its letter, never "#" unless you pick "#". Then scroll a long list, hold the scroll bar just left of the letters (it thickens) and drag it to scroll fast. Known gap: a letter right after an album whose name starts with a quote or "¡" and that your server files after Z may still miss (round 31).
 
 **What's new**
 - **Seeks land.** Dragging the scrubber (on the phone, the lock screen or the car) moves the song there, streamed, downloaded or cached; the time stays where you put it while a stream catches up.
