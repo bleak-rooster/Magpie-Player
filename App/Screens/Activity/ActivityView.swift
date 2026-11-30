@@ -47,6 +47,7 @@ struct ActivityView: View {
         .navigationTitle("Requests")
         .navigationBarTitleDisplayMode(.inline)   // as with rows; an empty list would otherwise show a large title
         .magpieScreen()
+        .cleanUpMenu("requests-more")   // Round 30 E (D420)
         .refreshable { model.pollRequests() }
         .task { if outsideArt == nil { outsideArt = model.makeOutsideArt() } }
         .onDisappear { outsideArt?.reset() }
