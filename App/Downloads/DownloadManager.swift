@@ -188,6 +188,13 @@ final class DownloadManager {
     @ObservationIgnored var onLibraryBusy: (@MainActor (Int) -> Void)?
     /// Whether playback holds a song now (the current one, or the engine's window): its cached file isn't swapped.
     @ObservationIgnored var isSongInUse: @MainActor (String) -> Bool = { _ in false }
+    // Round 30 B
+    /// Round 30 B (owner, 2026-11-30): the clock a run's quiet start is measured with (tests move it on) (D403).
+    @ObservationIgnored var quietClock: @MainActor () -> ContinuousClock.Instant = { .now }
+    /// Round 30 B (D403): when each running job's run started (+Concurrency); bumped `quietTick` re-reads Downloading now.
+    @ObservationIgnored var runStarts: [UUID: ContinuousClock.Instant] = [:]
+    var quietTick = 0
+    // Round 30 B end
 
     /// A removal the store refused with `notReady`: `reason` off `songIds` (nil: every song).
     struct Removal: Equatable {
@@ -637,24 +644,37 @@ final class DownloadManager {
         guard isStarted else { return }
         let prefs = preferences().normalised()
         let allowed = manualAllowed(prefs)
+        // Round 30 B (D402): kept tasks hold slots until claimed; anything above the cap with no byte goes back.
+        let cap = runCap(prefs)
+        var unclaimed = unclaimedKeptKeys(prefs)
+        drainExcess(cap: cap, unclaimed: unclaimed.count)
+        // Round 30 B end
         var cacheRunning = jobs.filter { $0.kind == .cache && $0.isRunning }.count   // R27 P (D280)
-        for i in jobs.indices {
+        // Round 30 B (D402): a job whose task the system kept goes first: claiming it adds no request.
+        let order = unclaimed.isEmpty ? Array(jobs.indices)
+            : jobs.indices.filter { unclaimed.contains(fetchJob(jobs[$0]).key) }
+                + jobs.indices.filter { !unclaimed.contains(fetchJob(jobs[$0]).key) }
+        for i in order {
             guard jobs[i].state == .queued else { continue }
             if jobs[i].kind == .cache, let cap = cacheRunCap, cacheRunning >= cap { continue }
             let needsNetwork = jobs[i].kind == .replace || kinds[jobs[i].songId] == nil
             if jobs[i].isManual, needsNetwork, !allowed { jobs[i].state = .waiting; continue }
             if needsNetwork, isHeld || isLibraryBusy() { continue }   // P1: paused, or in the background; R29 E1: busy
-            guard activeRuns.count < runCap(prefs) else { continue }
+            let claims = needsNetwork && unclaimed.contains(fetchJob(jobs[i]).key)   // Round 30 B (D402)
+            guard claims || activeRuns.count + unclaimed.count < cap else { continue }
             let songId = jobs[i].songId
             guard !activeRuns.values.contains(songId) else { continue }
+            if claims { unclaimed.remove(fetchJob(jobs[i]).key) }
             let run = UUID(), id = jobs[i].id
             jobs[i].state = .running(run)
             if jobs[i].kind == .cache { cacheRunning += 1 }
             jobs[i].needsNetwork = needsNetwork
             activeRuns[run] = songId
+            if needsNetwork { noteRunStarted(id) }   // Round 30 B (D403)
             tasks[run] = Task { [weak self] in
                 await self?.perform(id: id, run: run)
                 self?.progress[id] = nil
+                self?.runStarts[id] = nil   // Round 30 B (D403): a later run can't start before this one unwound
                 self?.notePartial(id)
                 self?.taskEnded(run)
             }

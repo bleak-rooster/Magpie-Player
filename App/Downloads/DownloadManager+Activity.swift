@@ -98,10 +98,11 @@ extension DownloadManager {
     /// Running downloads first, then waiting ones, then failed ones. Pre-downloads and re-downloads aren't listed.
     var activity: [DownloadActivityItem] {
         var running: [DownloadActivityItem] = [], waiting: [DownloadActivityItem] = []
+        _ = quietTick   // Round 30 B (D403): re-read once a run has had time to start
         for job in jobs {
             guard case let .download(reason) = job.kind else { continue }
             let phase: DownloadActivityItem.Phase = switch job.state {
-            case .running: .running
+            case .running: isQuiet(job) ? .queued : .running   // Round 30 B (D403): no byte 10 s in: Waiting to start
             case .waiting: .waiting(waitingStatus)
             case .queued, .blocked: isHeld ? .paused : .queued
             }
@@ -176,9 +177,10 @@ extension DownloadManager {
         pump()
     }
 
-    /// The scene phase. With "Download in the background" on (R1) nothing stops, and every queued download is handed
-    /// to the background session. Off (P1, foreground only): in the background, downloads and pre-downloads fetching go
-    /// back to the queue without counting an attempt; they start again on return. Playback is untouched.
+    /// The scene phase. With "Download in the background" on (R1) nothing stops, and the set number at a time is handed
+    /// to the background session (Round 30 B, D402: never more; on return any excess with no byte goes back). Off (P1,
+    /// foreground only): in the background, downloads and pre-downloads fetching go back to the queue without counting
+    /// an attempt; they start again on return. Playback is untouched.
     func setPresence(active: Bool, background: Bool) {
         isAppActive = active
         guard background != isInBackground else { return }

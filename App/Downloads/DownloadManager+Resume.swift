@@ -14,12 +14,11 @@ extension DownloadManager {
                  isOriginal: job.quality == .original)
     }
 
-    /// How many runs at once: P1's 1–6 while Magpie is open. In the background with "Download in the background" on,
-    /// every queued download is handed to the session at once, since Magpie may not run again until they're done; the
-    /// session runs `BackgroundAudioFetcher.maxConnections` at a time.
-    func runCap(_ prefs: DownloadPreferences) -> Int {
-        isInBackground && prefs.downloadInBackground ? .max : prefs.concurrent
-    }
+    /// How many runs at once: P1's 1–6, open or in the background. Round 30 B (owner, 2026-11-30): in the background
+    /// too, strictly the setting (supersedes R1/D48's "every queued download is handed to the session at once", which
+    /// left them all running on return to the front); iOS wakes Magpie as each finishes to hand over the next. The
+    /// session's `BackgroundAudioFetcher.maxConnections` stays an upper bound only (D402).
+    func runCap(_ prefs: DownloadPreferences) -> Int { prefs.concurrent }
 
     /// The keys of every job Magpie still means to finish.
     private var liveKeys: Set<String> {
