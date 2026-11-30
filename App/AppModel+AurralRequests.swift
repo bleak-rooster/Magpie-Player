@@ -299,7 +299,7 @@ extension AppModel {
 
     /// The list's rows: only the user's own requests, newest first; with no source, only what is already on the way.
     var aurralRequestRows: [AurralActivity] {
-        let own = (aurralGetting.activity ?? []).filter(isOwnAurralRequest)
+        let hidden = aurralClearedIds, own = (aurralGetting.activity ?? []).filter { isOwnAurralRequest($0) && !hidden.contains($0.id) }   // Round 30 E (D420): cleared rows stay hidden
         return aurralCanGetMusic ? own : own.filter { aurralRequestState($0) == .onTheWay }
     }
 

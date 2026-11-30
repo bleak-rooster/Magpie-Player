@@ -5,6 +5,7 @@ import MagpieCore
 import MagpieTestSupport
 import Requests
 import Search
+import Synchronization
 import Testing
 @testable import Magpie
 
@@ -23,6 +24,9 @@ import Testing
     /// A stop whose clean-up hasn't finished (stays `cleanupPending`).
     var stopLeavesCleanup: Set<String> = []
     private(set) var followed: Set<RequestID>?
+    /// Fix round 1: run after a stop or a forget (the account changes, the phone goes offline, a second confirm).
+    var afterStop: (() async -> Void)?
+    var afterForget: (() async -> Void)?
 
     init(_ list: [MagpieRequest]) { self.list = list }
 
@@ -37,6 +41,7 @@ import Testing
                 guard !self.stopFails.contains(t), let i = self.list.firstIndex(where: { $0.id == id }) else { return }
                 self.list[i].state = .cancelled
                 self.list[i].cleanupPending = self.stopLeavesCleanup.contains(t)
+                if let hook = self.afterStop { self.afterStop = nil; await hook() }
             },
             ask: { find in
                 guard case .request(let id) = find else { return .message("not here") }
@@ -55,6 +60,7 @@ import Testing
             forget: { id in
                 self.calls.append("forget \(self.title(id))")
                 self.list.removeAll { $0.id == id && $0.canBeRemoved }
+                if let hook = self.afterForget { self.afterForget = nil; await hook() }
             },
             follow: { self.followed = $0 })
     }
@@ -97,7 +103,7 @@ import Testing
     }
 
     /// Navidrome with Lidarr (and Aurral unless `aurral` is false), the runner loaded with `requests`.
-    func lidarrModel(_ requests: [MagpieRequest], aurral: Bool = true) async throws -> AppModel {
+    func lidarrModel(_ requests: [MagpieRequest], aurral: Bool = true, changes: Bool = true) async throws -> AppModel {
         try f.lidarrStore.save(Self.lidarr)
         try await RequestStore(fileURL: RequestStore.defaultURL(in: f.tmp, instance: scope)).save(requests)
         let model: AppModel
@@ -108,6 +114,7 @@ import Testing
             try await model.signIn(urls: [AurralOnlyFixture.home], username: "jordan", password: "pw")
         }
         #expect(await eventually { model.requests.count == requests.count }, "the runner loaded the saved requests")
+        await model.setChangesAllowed(changes)   // fix round 1 (LL2): the run reads the switch again
         return model
     }
 
@@ -124,7 +131,7 @@ import Testing
         let world = CleanUpWorld([a, b, f1, f1b, f3, done])
         let plan = CleanUpPlan(kind: .lidarr(changesAllowed: true), stopping: [a.id, b.id],
                                lettingGo: [.request(f1.id), .request(f1b.id), .request(f3.id)], permanent: false)
-        let summary = await model.runCleanUp(plan, steps: world.steps)
+        let summary = await model.runCleanUp(model.boundCleanUp(plan), steps: world.steps)
         #expect(world.calls.prefix(7) == ["stop On Its Way", "stop Downloading", "ask Harbour Lights", "letGo Harbour Lights",
                                           "ask Low Tide", "letGo Low Tide", "forget On Its Way"],
                 "one at a time; the second song of a release let go with it isn't asked again: \(world.calls)")
@@ -153,7 +160,7 @@ import Testing
         let log = LidarrWriteGate.defaultLogURL(in: f.tmp)
         try FileManager.default.createDirectory(at: log.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("[]".utf8).write(to: log)
-        _ = await model.runCleanUp(CleanUpPlan(kind: .lidarr(changesAllowed: true)), steps: CleanUpWorld([]).steps)
+        _ = await model.runCleanUp(model.boundCleanUp(CleanUpPlan(kind: .lidarr(changesAllowed: true))), steps: CleanUpWorld([]).steps)
         #expect(model.letGo.history.isEmpty && model.letGo.jobs.map(\.title) == ["Still Going"], "an unfinished clean-up finishes later")
         #expect(model.playedFinds == ["f-stays"], "a find that stays isn't new again")
         let left = try await Ledger(fileURL: Ledger.defaultURL(in: f.tmp), instance: "other-open").entries
@@ -180,7 +187,7 @@ import Testing
         let waiting = Self.waiting("On Its Way")
         let find = Self.request("Harbour Lights", .ready, find: true, artist: 42, album: 50, song: "f1")
         let done = Self.request("Stopped Before", .cancelled)
-        let model = try await lidarrModel([waiting, find, done])
+        let model = try await lidarrModel([waiting, find, done], changes: false)
         defer { model.signOut() }
         #expect(model.cleanUpOffered == .requestsAndFinds)
         let plan = try #require(await model.cleanUpPlan())
@@ -213,7 +220,7 @@ import Testing
         let find = Self.request("Low Tide", .ready, find: true, artist: 43, album: 60, song: "f3")
         let world = CleanUpWorld([kept, watching, find])
         let plan = CleanUpPlan(kind: .lidarr(changesAllowed: true), lettingGo: [.request(find.id)])
-        #expect(await model.runCleanUp(plan, steps: world.steps) == "All cleaned up.")
+        #expect(await model.runCleanUp(model.boundCleanUp(plan), steps: world.steps) == "All cleaned up.")
         #expect(!world.calls.contains { $0.hasSuffix("Kept Song") && !$0.hasPrefix("forget") }, "\(world.calls)")
         #expect(!world.calls.contains { $0.hasSuffix("Kept Lossless") }, "a kept find still being followed isn't touched")
         #expect(world.list.map(\.recording.title) == ["Kept Lossless"], "it stays listed until its follow-up ends")
@@ -234,7 +241,7 @@ import Testing
         world.askFails = ["Low Tide"]
         let plan = CleanUpPlan(kind: .lidarr(changesAllowed: true), stopping: [a.id, b.id],
                                lettingGo: [.request(f1.id), .request(f2.id)])
-        let summary = await model.runCleanUp(plan, steps: world.steps)
+        let summary = await model.runCleanUp(model.boundCleanUp(plan), steps: world.steps)
         #expect(summary == "Cleaned up. 2 couldn\u{2019}t be done right now; they\u{2019}re still listed.")
         #expect(Set(world.list.map(\.recording.title)) == ["Won’t Stop", "Low Tide"])
         #expect(!world.calls.contains("letGo Low Tide"), "nothing is let go that couldn't be checked")
@@ -248,11 +255,11 @@ import Testing
         let world = CleanUpWorld([f1])
         world.permanent = true
         let quiet = CleanUpPlan(kind: .lidarr(changesAllowed: true), lettingGo: [.request(f1.id)], permanent: false)
-        #expect(await model.runCleanUp(quiet, steps: world.steps)
+        #expect(await model.runCleanUp(model.boundCleanUp(quiet), steps: world.steps)
                 == "Cleaned up. 1 couldn\u{2019}t be done right now; they\u{2019}re still listed.")
         #expect(!world.calls.contains("letGo Harbour Lights"))
         let said = CleanUpPlan(kind: .lidarr(changesAllowed: true), lettingGo: [.request(f1.id)], permanent: true)
-        #expect(await model.runCleanUp(said, steps: world.steps) == "All cleaned up.")
+        #expect(await model.runCleanUp(model.boundCleanUp(said), steps: world.steps) == "All cleaned up.")
         #expect(world.calls.contains("letGo Harbour Lights"))
     }
 
@@ -265,7 +272,7 @@ import Testing
         let world = CleanUpWorld([a])
         world.stopLeavesCleanup = ["On Its Way"]
         let plan = CleanUpPlan(kind: .lidarr(changesAllowed: true), stopping: [a.id])
-        #expect(await model.runCleanUp(plan, steps: world.steps) == "All cleaned up.")
+        #expect(await model.runCleanUp(model.boundCleanUp(plan), steps: world.steps) == "All cleaned up.")
         #expect(world.list.map(\.state) == [.cancelled], "listed until its clean-up finishes")
         #expect(world.followed == [a.id])
     }
@@ -370,11 +377,186 @@ import Testing
         #expect(CleanUpCopy.confirm == "Clean up" && CleanUpCopy.cancel == "Cancel")
         #expect(CleanUpCopy.requests(1) == "1 request" && CleanUpCopy.requests(3) == "3 requests")
         #expect(CleanUpCopy.result(couldNot: 0) == "All cleaned up.")
+        // Controller ruling (fix round 1, c4): a zero count's clause is left out.
+        plan.lettingGo = []
+        #expect(CleanUpCopy.message(plan) == "This stops the 1 song still on their way and clears the list. "
+                + "Music you\u{2019}ve kept stays in your library.", "no permanent line without finds")
+        plan.stopping = []
+        plan.lettingGo = [.request(RequestID())]
+        #expect(CleanUpCopy.message(plan) == "This lets go of the 1 find you haven\u{2019}t kept and clears the list. "
+                + "Music you\u{2019}ve kept stays in your library. Finds you let go can\u{2019}t be brought back.")
+        plan.lettingGo = []
+        #expect(CleanUpCopy.message(plan) == "This clears the list.")
+        #expect(CleanUpCopy.message(CleanUpPlan(kind: .aurralOnly)) == "This clears the list on this iPhone.")
         for words in [CleanUpCopy.menuItem, CleanUpCopy.aurralMenuItem, CleanUpCopy.title, CleanUpCopy.aurralTitle,
                       CleanUpCopy.changesOff, CleanUpCopy.message(plan), CleanUpCopy.result(couldNot: 2)] {
             for service in ["lidarr", "navidrome", "aurral", "soulseek"] {
                 #expect(!words.localizedCaseInsensitiveContains(service), "\(words)")
             }
         }
+    }
+
+    // MARK: - Fix round 1: bound to the runner and account (I1, LL1, AM1), the switch now (LL2), one at a time (M1), offline (M3)
+
+    /// Another runner (a sign-out and sign-in, another Lidarr) while the clean-up runs: it stops at once; the new
+    /// runner's history and marks are untouched and nothing is written.
+    @Test func runnerSwappedMidRunStops() async throws {
+        let model = try await lidarrModel([])
+        defer { model.signOut() }
+        let c1 = Self.request("Old One", .cancelled), c2 = Self.request("Old Two", .cancelled)
+        let world = CleanUpWorld([c1, c2])
+        let before = lidarrWrites.count
+        world.afterForget = {
+            model.rebuildRunner()   // the session's runner is rebuilt: what the plan was read for is gone
+            var job = FindCleanup(requestId: RequestID(), title: "New Account", songIds: ["n1"], createdAt: Date())
+            job.finishedAt = Date()
+            model.letGo.jobs = [job]
+            model.playedFinds = ["n1"]
+        }
+        let plan = model.boundCleanUp(CleanUpPlan(kind: .lidarr(changesAllowed: true)))
+        _ = await model.runCleanUp(plan, steps: world.steps)
+        #expect(world.calls == ["forget Old One"], "nothing more after the swap: \(world.calls)")
+        #expect(model.letGo.history.map(\.title) == ["New Account"] && model.playedFinds == ["n1"])
+        #expect(lidarrWrites.count == before, "nothing written")
+    }
+
+    /// Offline partway: nothing more is asked; what is left counts as not done.
+    @Test func offlinePartwayStops() async throws {
+        let model = try await lidarrModel([])
+        defer { model.signOut() }
+        let a = Self.waiting("On Its Way"), b = Self.waiting("Second")
+        let f1 = Self.request("Harbour Lights", .ready, find: true, artist: 42, album: 50, song: "f1")
+        let world = CleanUpWorld([a, b, f1])
+        world.afterStop = { model.setOfflineMode(on: true) }
+        let plan = model.boundCleanUp(CleanUpPlan(kind: .lidarr(changesAllowed: true), stopping: [a.id, b.id],
+                                                  lettingGo: [.request(f1.id)]))
+        let summary = await model.runCleanUp(plan, steps: world.steps)
+        model.setOfflineMode(on: false)
+        #expect(world.calls == ["stop On Its Way"], "\(world.calls)")
+        #expect(summary == "Cleaned up. 2 couldn\u{2019}t be done right now; they\u{2019}re still listed.")
+    }
+
+    /// Changes turned off after the dialog: the changes-off variant runs (only finished requests).
+    @Test func changesTurnedOffSinceTheDialog() async throws {
+        let model = try await lidarrModel([])
+        defer { model.signOut() }
+        let a = Self.waiting("On Its Way"), done = Self.request("Stopped Before", .cancelled)
+        let f1 = Self.request("Harbour Lights", .ready, find: true, artist: 42, album: 50, song: "f1")
+        let world = CleanUpWorld([a, done, f1])
+        let plan = model.boundCleanUp(CleanUpPlan(kind: .lidarr(changesAllowed: true), stopping: [a.id],
+                                                  lettingGo: [.request(f1.id)]))
+        await model.setChangesAllowed(false)
+        #expect(await model.runCleanUp(plan, steps: world.steps) == "All cleaned up.")
+        #expect(world.calls == ["forget Stopped Before"], "no stop and no let-go: \(world.calls)")
+    }
+
+    /// One clean-up at a time: a second confirm meanwhile shows nothing new and sends nothing.
+    @Test func secondConfirmMeanwhileDoesNothing() async throws {
+        let model = try await lidarrModel([])
+        defer { model.signOut() }
+        let a = Self.waiting("On Its Way"), b = Self.waiting("Second")
+        let world = CleanUpWorld([a, b])
+        let other = CleanUpWorld([Self.waiting("Other")])
+        var second: String?? = .none
+        var runningSeen = false
+        let plan = model.boundCleanUp(CleanUpPlan(kind: .lidarr(changesAllowed: true), stopping: [a.id, b.id]))
+        world.afterStop = {
+            runningSeen = model.cleanUpRunning
+            second = .some(await model.runCleanUp(model.boundCleanUp(CleanUpPlan(kind: .lidarr(changesAllowed: true),
+                                                                                  stopping: [other.list[0].id])),
+                                                  steps: other.steps))
+        }
+        #expect(await model.runCleanUp(plan, steps: world.steps) == "All cleaned up.")
+        #expect(runningSeen, "the menu items are disabled meanwhile")
+        #expect(second == .some(nil), "the second confirm returns nothing")
+        #expect(other.calls.isEmpty, "and sends nothing")
+        #expect(!model.cleanUpRunning)
+    }
+
+    // MARK: - Fix round 1: Aurral only (AM1, AM2, AL1)
+
+    func aurralWithOwnAlbum(_ model: AppModel, status: String = "requested") async {
+        _ = await model.getAurralAlbum(NotYetAlbum(title: "Blue Hour", artist: "Jordan & the Hum", mbid: Self.rg,
+                                                   artistMBID: Self.artist))
+        f.aurral.setActivity([StubAurral.activity(id: "mine-album", kind: "album_requested", status: status, track: nil,
+                                                  albumId: "7")])
+        await model.loadAurralActivity()
+    }
+
+    var aurralWritesNow: [String] { f.aurral.asked.filter { !$0.hasPrefix("GET ") && !$0.hasSuffix("/auth/login") } }
+
+    /// The Aurral account changed (A → B, the same user id and album id) between the dialog and the run: nothing is sent to
+    /// B and B's own list is unchanged.
+    @Test func aurralAccountSwitchSendsNothing() async throws {
+        let model = try await f.aurralOnly()
+        defer { model.signOut() }
+        await aurralWithOwnAlbum(model)
+        let plan = try #require(await model.cleanUpPlan())
+        #expect(plan.aurralStopping.map(\.id) == ["mine-album"])
+        f.aurral.addUser(id: 1, username: "sam", password: "pw-b", role: "admin")
+        f.library.setUsers([.init(username: StubAurral.defaultUsername, password: StubAurral.defaultPassword, admin: true),
+                            .init(username: "sam", password: "pw-b", admin: true)])
+        model.signOut()
+        try await model.signInWithAurral(base: f.aurral.base, username: "sam", password: "pw-b")
+        await model.getAurralSong(OutsideSong(title: "Low Tide", artist: "Jordan & the Hum", album: "Blue Hour", duration: 201))
+        let connection = try #require(model.discover.connection)
+        let key = AppModel.aurralOwnRequestsKeyPrefix + AppModel.aurralAccountKey(connection)
+        let ownBefore = f.defaults.data(forKey: key)
+        let before = aurralWritesNow.count
+        let summary = await model.runCleanUp(plan)
+        #expect(aurralWritesNow.count == before, "nothing sent to B: \(aurralWritesNow.dropFirst(before))")
+        #expect(f.defaults.data(forKey: key) == ownBefore, "B's own list unchanged")
+        #expect(summary == "Cleaned up. 1 couldn\u{2019}t be done right now; they\u{2019}re still listed.")
+    }
+
+    /// The album finished between the dialog and the run: it isn't stopped.
+    @Test func aurralStopsOnlyWhatsStillOnItsWay() async throws {
+        let model = try await f.aurralOnly()
+        defer { model.signOut() }
+        await aurralWithOwnAlbum(model)
+        let plan = try #require(await model.cleanUpPlan())
+        f.aurral.setActivity([StubAurral.activity(id: "mine-album", kind: "album_requested", status: "downloaded", track: nil,
+                                                  albumId: "7")])
+        let before = aurralWritesNow.count
+        #expect(await model.runCleanUp(plan) == "All cleaned up.")
+        #expect(!aurralWritesNow.dropFirst(before).contains("POST /api/library/albums/7/cancel"))
+    }
+
+    /// The activity can't be read: no plan, and nothing is forgotten.
+    @Test func aurralActivityFailsNoPlan() async throws {
+        let failing = FailingActivityTransport(inner: f.transport)
+        let model = AppModel(store: f.store, lidarrStore: f.lidarrStore, tokenStore: MemoryTokenStore(),
+                             aurralStore: f.aurralStore, matchIndexDirectory: f.tmp, dataDirectory: f.tmp, transport: failing,
+                             probeTransport: failing, engine: FakeEngine(), previewTransport: failing, defaults: f.defaults,
+                             systemNowPlaying: false, notifications: false, network: FakeNetwork(.wifi), audioFetcher: f.fetcher)
+        model.aurralFeeds.phoneRegion = { nil }
+        try await model.signInWithAurral(base: f.aurral.base, username: StubAurral.defaultUsername,
+                                         password: StubAurral.defaultPassword)
+        defer { model.signOut() }
+        await aurralWithOwnAlbum(model)
+        let plan = try #require(await model.cleanUpPlan())
+        let connection = try #require(model.discover.connection)
+        let key = AppModel.aurralOwnRequestsKeyPrefix + AppModel.aurralAccountKey(connection)
+        let ownBefore = try #require(f.defaults.data(forKey: key))
+        failing.failActivity.withLock { $0 = true }
+        #expect(await model.cleanUpPlan() == nil, "no plan when the activity can't be read")
+        let before = aurralWritesNow.count
+        _ = await model.runCleanUp(plan)
+        #expect(aurralWritesNow.count == before, "nothing sent")
+        #expect(f.defaults.data(forKey: key) == ownBefore, "nothing forgotten")
+    }
+}
+
+/// Fix round 1 (AL1): the activity read (`GET /api/requests`) answers 500 when asked; everything else as `inner`.
+final class FailingActivityTransport: HTTPTransport, @unchecked Sendable {
+    let inner: any HTTPTransport
+    let failActivity = Mutex(false)
+    init(inner: any HTTPTransport) { self.inner = inner }
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        if failActivity.withLock({ $0 }), request.httpMethod ?? "GET" == "GET", request.url?.path == "/api/requests",
+           let url = request.url, let response = HTTPURLResponse(url: url, statusCode: 500, httpVersion: nil, headerFields: nil) {
+            return (Data(), response)
+        }
+        return try await inner.send(request)
     }
 }

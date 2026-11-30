@@ -27,16 +27,30 @@ enum CleanUpCopy {
         plan.kind == .aurralOnly ? aurralTitle : title
     }
 
+    /// Controller ruling (fix round 1, c4): a clause whose count is zero is left out; with nothing to stop or let go it
+    /// reads "This clears the list." (Aurral only: "This clears the list on this iPhone.").
+    static let clearsTheList = "This clears the list."
+    static let clearsTheListHere = "This clears the list on this iPhone."
+
     static func message(_ plan: CleanUpPlan) -> String {
         switch plan.kind {
         case .aurralOnly:
-            "This stops the \(requests(plan.aurralStopping.count)) still going and clears the list on this iPhone."
+            let n = plan.aurralStopping.count
+            return n == 0 ? clearsTheListHere
+                : "This stops the \(requests(n)) still going and clears the list on this iPhone."
         case .lidarr(changesAllowed: false):
-            changesOff
+            return changesOff
         case .lidarr(changesAllowed: true):
-            "This stops the \(songs(plan.stopping.count)) still on their way, lets go of the \(finds(plan.lettingGo.count)) "
-                + "you haven\u{2019}t kept, and clears the list. Music you\u{2019}ve kept stays in your library."
-                + (plan.permanent ? permanent : "")
+            let n = plan.stopping.count, m = plan.lettingGo.count
+            let kept = " Music you\u{2019}ve kept stays in your library." + (m > 0 && plan.permanent ? permanent : "")
+            switch (n > 0, m > 0) {
+            case (false, false): return clearsTheList
+            case (true, false): return "This stops the \(songs(n)) still on their way and clears the list." + kept
+            case (false, true): return "This lets go of the \(finds(m)) you haven\u{2019}t kept and clears the list." + kept
+            case (true, true):
+                return "This stops the \(songs(n)) still on their way, lets go of the \(finds(m)) you haven\u{2019}t kept, "
+                    + "and clears the list." + kept
+            }
         }
     }
 
