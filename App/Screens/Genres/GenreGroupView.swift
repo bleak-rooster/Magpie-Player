@@ -16,6 +16,10 @@ struct GenreGroupView: View {
     @State private var shuffleError: String?
     @State private var browser = GenreAlbumBrowser(kind: .group)
     @State private var text = ""
+    /// Round 30 D (D415): a made group's Edit group… sheet, and Delete group…'s confirmation.
+    @State private var editingGroup = false
+    @State private var confirmsDelete = false
+    @Environment(\.dismiss) private var dismiss
     private let themed = Themed()
 
     struct Page {
@@ -33,8 +37,49 @@ struct GenreGroupView: View {
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $text, prompt: "Album or artist")
         .magpieScreen()
-        .task(id: model.offlinePageKey) { await load() }
+        .toolbar {
+            // Round 30 D (owner, 2026-11-30; D415): only a group made with New group can be changed or deleted here.
+            if model.isMadeGroup(groupId) {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        // Fix round 1 (I1): Edit once the page is read (the sheet starts from its name).
+                        if page.value != nil {
+                            Button(GenreGroupEditorCopy.editMenu, systemImage: "pencil") { editingGroup = true }
+                        }
+                        Button(GenreGroupEditorCopy.deleteMenu, systemImage: "trash", role: .destructive) {
+                            confirmsDelete = true
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .accessibilityLabel("More")
+                    .accessibilityIdentifier("genre-group-menu")
+                }
+            }
+        }
+        .sheet(isPresented: $editingGroup) {
+            if let group = page.value?.section.group { GenreGroupEditor(editing: group) }
+        }
+        .confirmationDialog(GenreGroupEditorCopy.deleteTitle(page.value?.section.group.name ?? ""),
+                            isPresented: $confirmsDelete, titleVisibility: .visible) {
+            Button(GenreGroupEditorCopy.delete, role: .destructive) {
+                model.deleteGenreGroup(groupId)
+                dismiss()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(GenreGroupEditorCopy.deleteMessage)
+        }
+        // Round 30 D (D415): read again when the group's name or genres change (Edit group's Save).
+        .task(id: PageKey(offline: model.offlinePageKey, name: model.preferences.genres.groupNames[groupId],
+                          members: model.preferences.genres.customMembers[groupId])) { await load() }
         .task(id: text) { await browser.setText(text) }
+    }
+
+    private struct PageKey: Hashable {
+        let offline: String
+        let name: String?
+        let members: [String]?
     }
 
     private func content(_ page: Page) -> some View {
@@ -52,7 +97,7 @@ struct GenreGroupView: View {
             ActionBar {
                 // Review minor 6: the spinner sits in the capsule, so nothing shifts while songs load.
                 ActionButton("Shuffle", symbol: "shuffle", busy: shuffling) { Task { await shuffle() } }
-                    .disabled(shuffling)
+                    .disabled(shuffling || page.group.genres.isEmpty)   // fix round 1 (I1): nothing to shuffle
                     .accessibilityIdentifier("shuffle")
             }
             if let shuffleError {
@@ -60,8 +105,16 @@ struct GenreGroupView: View {
                     .padding(.horizontal, Tokens.Spacing.largeTitleMargin)
             }
 
-            if model.libraryOffersGenreSort { GenreAlbumControls(browser: browser) }   // Round 29 E2 (D386)
-            GenreAlbumList(browser: browser, emptyText: "No albums in this group.")
+            // Round 30 D fix round 1 (I1): a made group with none of its genres here now has no albums to read (an
+            // album read with no genre would ask for every album).
+            if page.group.genres.isEmpty {
+                Text("No albums in this group.").font(.body).foregroundStyle(p.ink2Color)
+                    .padding(.horizontal, Tokens.Spacing.largeTitleMargin)
+                    .accessibilityIdentifier("genre-group-empty")
+            } else {
+                if model.libraryOffersGenreSort { GenreAlbumControls(browser: browser) }   // Round 29 E2 (D386)
+                GenreAlbumList(browser: browser, emptyText: "No albums in this group.")
+            }
         }
         .padding(.vertical, Tokens.Spacing.l)
         .foregroundStyle(p.inkColor)
@@ -75,7 +128,7 @@ struct GenreGroupView: View {
                 return
             }
             page = .loaded(Page(group: group))
-            await browser.start(model: model, genres: group.genres)
+            if !group.genres.isEmpty { await browser.start(model: model, genres: group.genres) }   // fix round 1 (I1)
         } catch {
             if page.value == nil { page = .failed(BrowseErrorCopy.message(for: error)) }
         }
