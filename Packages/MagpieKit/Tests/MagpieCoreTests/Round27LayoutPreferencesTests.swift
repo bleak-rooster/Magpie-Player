@@ -34,7 +34,7 @@ import Testing
 
     @Test func homeFlowsOrder_defaultLastPlayedAndMissingKey() throws {
         #expect(LayoutPreferences.defaultValue.homeFlowsOrder == .lastPlayed)
-        #expect(HomeFlowsOrder.allCases == [.lastPlayed, .alphabetical])
+        #expect(HomeFlowsOrder.allCases == [.lastPlayed, .alphabetical, .random])   // round 30 D (D414)
         let old = Data(#"{"version":1,"becauseYouLikeRows":2}"#.utf8)
         #expect(LayoutPreferences.decode(old).homeFlowsOrder == .lastPlayed)
         #expect(LayoutPreferences.decode(old).becauseYouLikeRows == 2)
