@@ -55,8 +55,9 @@ struct CleanUpPlan: Equatable, Identifiable {
     }
 }
 
-/// The per-item steps of the clean-up. `live` is the per-row paths every time; tests may stand in for the runner's
-/// world (round 30 E: the gate itself is proven by the package's `CleanUpSequenceTests` against `FakeLidarr`).
+/// The per-item steps of the clean-up. `AppModel.liveCleanUpSteps` is the per-row paths every time; tests may stand in
+/// for the runner's world (round 30 E: the gate itself is pinned by the package's `CleanUpSequenceTests` against
+/// `FakeLidarr`).
 @MainActor struct CleanUpSteps {
     /// The requests as the runner holds them now (fresh before every item).
     var requests: () async -> [MagpieRequest]
