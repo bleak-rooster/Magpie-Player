@@ -49,17 +49,35 @@ import Testing
         #expect(exists(artwork("bbb222").appending(path: "cover")))
     }
 
-    /// A sign-out cut short (the app killed before its erase finished) and a sign-in to the same account: the owner asked
-    /// for that music to go, so the sweep finishes the erase before the store opens.
-    @Test func tombstonedScopeSigningInAgainIsFinishedFirst() throws {
+    /// Fix round 1 (security CM1, CM2): the sweep never erases the scope it keeps (its store is open by then); the app
+    /// finishes that scope's tombstone before building its store (`AppModel.startDownloads`).
+    @Test func sweepNeverErasesTheKeptScope() throws {
         try fill("aaa111")
         try AudioScopes.tombstone(root: tmp, scope: "aaa111")
-        AudioScopes.sweep(root: tmp, keeping: "aaa111")
-        #expect(!exists(audio("aaa111").appending(path: "song.flac")))
-        #expect(!exists(tombstone("aaa111")), "consumed: the next start keeps what this account downloads now")
-        try fill("aaa111")
+        #expect(AudioScopes.isTombstoned(root: tmp, scope: "aaa111"))
         AudioScopes.sweep(root: tmp, keeping: "aaa111")
         #expect(exists(audio("aaa111").appending(path: "song.flac")))
+        #expect(AudioScopes.isTombstoned(root: tmp, scope: "aaa111"), "left for startDownloads to finish first")
+        try AudioScopes.erase(root: tmp, scope: "aaa111")
+        #expect(!AudioScopes.isTombstoned(root: tmp, scope: "aaa111"))
+        #expect(!exists(audio("aaa111")))
+    }
+
+    /// Fix round 1: the artwork-only erase takes the scope's artwork and nothing else, and never follows a link.
+    @Test func eraseArtworkTakesOnlyThatScopesArtwork() throws {
+        try fill("aaa111")
+        try fill("bbb222")
+        try AudioScopes.eraseArtwork(root: tmp, scope: "aaa111")
+        #expect(!exists(artwork("aaa111")))
+        #expect(exists(audio("aaa111").appending(path: "song.flac")), "the audio is the downloads teardown's")
+        #expect(exists(artwork("bbb222").appending(path: "cover")))
+        let outside = tmp.appending(path: "outside")
+        try fm.createDirectory(at: outside, withIntermediateDirectories: true)
+        try Data(count: 4).write(to: outside.appending(path: "keep.me"))
+        try fm.createSymbolicLink(at: artwork("ccc333"), withDestinationURL: outside)
+        try AudioScopes.eraseArtwork(root: tmp, scope: "ccc333")
+        #expect(exists(outside.appending(path: "keep.me")))
+        #expect(throws: (any Error).self) { try AudioScopes.eraseArtwork(root: tmp, scope: "../Audio") }
     }
 
     @Test func eraseRemovesBothFoldersThenTheTombstone() throws {
@@ -74,7 +92,7 @@ import Testing
         try AudioScopes.erase(root: tmp, scope: "aaa111")   // already gone counts as done
     }
 
-    @Test(arguments: ["", "..", "../Audio", "a/b", ".", String(repeating: "a", count: 65)])
+    @Test(arguments: ["", "..", "../Audio", "a/b", ".", String(repeating: "a", count: 65), "ABC123", "a_b", "a-b", "g1"])
     func tombstoneRefusesWhatIsNotAScopeName(_ scope: String) throws {
         try fill("aaa111")
         #expect(throws: (any Error).self) { try AudioScopes.tombstone(root: tmp, scope: scope) }

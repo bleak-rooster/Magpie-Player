@@ -126,8 +126,8 @@ private final class PageReadGate: Sendable {
         return model
     }
 
-    func isPhoneCopy(_ outcome: AlbumView.Outcome?) -> Bool {
-        if case .shown(let s)? = outcome { s.source == .phoneCopy } else { false }
+    func isChecking(_ outcome: AlbumView.Outcome?) -> Bool {
+        if case .shown(let s)? = outcome { s.source == .phoneChecking } else { false }
     }
 
     // MARK: - D411
@@ -137,7 +137,7 @@ private final class PageReadGate: Sendable {
         let model = try await relaunchUnanswered()
         let shown = Shown<AlbumView.Outcome>()
         let load = Task { await AlbumView.load(model, albumId: "al1") { shown.all.append($0) } }
-        #expect(await eventually(1) { self.isPhoneCopy(shown.all.first) }, "the phone's copy within a second")
+        #expect(await eventually(1) { self.isChecking(shown.all.first) }, "the phone's copy within a second")
         if case .shown(let page)? = shown.all.first { #expect(page.album.songs?.map(\.id) == ["s1", "s2", "s3"]) }
         gate.open()
         await load.value
@@ -148,7 +148,7 @@ private final class PageReadGate: Sendable {
         let shown = Shown<ArtistView.Outcome>()
         let load = Task { await ArtistView.load(model, artistId: "ar-ann") { shown.all.append($0) } }
         #expect(await eventually(1) {
-            if case .shown(let page)? = shown.all.first { page.source == .phoneCopy } else { false }
+            if case .shown(let page)? = shown.all.first { page.source == .phoneChecking } else { false }
         })
         gate.open()
         await load.value
@@ -159,7 +159,7 @@ private final class PageReadGate: Sendable {
         let shown = Shown<PlaylistView.Outcome>()
         let load = Task { await PlaylistView.load(model, playlistId: "p1", fromPhone: false) { shown.all.append($0) } }
         #expect(await eventually(1) {
-            if case .shown(let page)? = shown.all.first { page.source == .phoneCopy && page.songs.count == 3 } else { false }
+            if case .shown(let page)? = shown.all.first { page.source == .phoneChecking && page.songs.count == 3 } else { false }
         })
         gate.open()
         await load.value
@@ -170,7 +170,7 @@ private final class PageReadGate: Sendable {
         let model = try await relaunchUnanswered()
         let shown = Shown<AlbumView.Outcome>()
         let load = Task { await AlbumView.load(model, albumId: "al1") { shown.all.append($0) } }
-        #expect(await eventually(1) { self.isPhoneCopy(shown.all.first) })
+        #expect(await eventually(1) { self.isChecking(shown.all.first) })
         gate.open()
         await load.value
         guard case .shown(let last)? = shown.all.last else { Issue.record("nothing shown last"); return }
@@ -183,15 +183,35 @@ private final class PageReadGate: Sendable {
         let model = try await relaunchUnanswered()
         let shown = Shown<AlbumView.Outcome>()
         let load = Task { await AlbumView.load(model, albumId: "al1") { shown.all.append($0) } }
-        #expect(await eventually(1) { self.isPhoneCopy(shown.all.first) })
+        #expect(await eventually(1) { self.isChecking(shown.all.first) })
         if case .shown(let copy)? = shown.all.first { model.play(copy.album.songs ?? [], startAt: 0) }
         gate.open()
         await load.value
-        #expect(shown.all.count == 1 && isPhoneCopy(shown.all.last), "the copy stays while its song plays")
+        // Fix round 1 (M2): the library answered, so the copy stays with no note (no false "couldn't reach").
+        #expect(shown.all.count == 2, "the checking copy, then the same copy without its note")
+        if case .shown(let kept)? = shown.all.last {
+            #expect(kept.source == .phone && kept.album.songs?.map(\.id) == ["s1", "s2", "s3"])
+        } else { Issue.record("nothing kept") }
         // The next visit: the server's page.
         var next: AlbumView.Outcome?
         await AlbumView.load(model, albumId: "al1") { next = $0 }
         if case .shown(let page)? = next { #expect(page.source == .server) } else { Issue.record("no next page") }
+    }
+
+    /// Fix round 1 (I1): opened while the launch's login is pending, the copy says "Checking your library…" (no Try
+    /// again), never the couldn't-reach note; that comes only when the read gets no answer (D341).
+    @Test func checkingNoteUntilTheReadFails() async throws {
+        let model = try await relaunchUnanswered()
+        let shown = Shown<AlbumView.Outcome>()
+        let load = Task { await AlbumView.load(model, albumId: "al1") { shown.all.append($0) } }
+        #expect(await eventually(1) { self.isChecking(shown.all.first) })
+        #expect(OfflinePageCopy.checkingLibrary == "Checking your library\u{2026}")
+        transport.setDown(["music.example"])   // the library doesn't answer: the read fails
+        gate.open()
+        await load.value
+        guard case .shown(let last)? = shown.all.last else { Issue.record("nothing shown last"); return }
+        #expect(last.source == .phoneCopy, "now the couldn't-reach note, with Try again")
+        #expect(OfflinePageCopy.phoneCopy == "Couldn\u{2019}t reach your library. Showing what\u{2019}s on this phone.")
     }
 
     /// A page with nothing on the phone waits for the library, as before.
@@ -200,7 +220,7 @@ private final class PageReadGate: Sendable {
         let shown = Shown<AlbumView.Outcome>()
         let load = Task { await AlbumView.load(model, albumId: "al-elsewhere") { shown.all.append($0) } }
         // Nothing is shown while the library hasn't answered (checked once the other pages would have shown).
-        #expect(await eventually(1) { self.isPhoneCopy(shown.all.first) } == false)
+        #expect(await eventually(1) { self.isChecking(shown.all.first) } == false)
         #expect(shown.all.isEmpty)
         gate.open()
         await load.value

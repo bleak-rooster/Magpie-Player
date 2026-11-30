@@ -149,6 +149,7 @@ import UIKit
         let tombstone = tmp.appending(path: "Magpie/Audio/.erase-\(Self.scope)")
         model.signOut()
         #expect(fm.fileExists(atPath: tombstone.path), "written before the erase starts")
+        #expect(fm.fileExists(atPath: artwork.path), "fix round 1 (M1): the artwork is still there when the tombstone lands")
         fetcher.release()
         #expect(await eventually { !self.fm.fileExists(atPath: audio.path) && !self.fm.fileExists(atPath: artwork.path) })
         #expect(await eventually { !self.fm.fileExists(atPath: tombstone.path) })
@@ -165,6 +166,59 @@ import UIKit
         #expect(await downloads.store.entries().isEmpty, "the owner signed out: that music went")
         #expect(!fm.fileExists(atPath: tmp.appending(path: "Magpie/Audio/.erase-\(Self.scope)").path))
         #expect(!fm.fileExists(atPath: tmp.appending(path: "Magpie/Artwork/\(Self.scope)").path))
+    }
+
+    /// Fix round 1 (security CM1): a tombstoned scope is erased before its store is built, so a store asked at once
+    /// never reads the old index.
+    @Test func tombstonedScopeIsErasedBeforeItsStoreOpens() async throws {
+        try fm.createDirectory(at: tmp, withIntermediateDirectories: true)
+        try fm.copyItem(at: Self.fixtures.appending(path: "Magpie"), to: tmp.appending(path: "Magpie"))
+        let index = tmp.appending(path: "Magpie/Audio/\(Self.scope)/index.json")
+        #expect(fm.fileExists(atPath: index.path))
+        try AudioScopes.tombstone(root: tmp, scope: Self.scope)
+        let model = try await signedIn(fetcher: FakeFetcher())
+        let downloads = try #require(model.downloads)
+        #expect(await downloads.store.entries().isEmpty, "asked at once: the old index is gone already")
+        #expect(!fm.fileExists(atPath: index.path))
+        #expect(!AudioScopes.isTombstoned(root: tmp, scope: Self.scope))
+        await model.downloadsTeardown?.value
+        #expect(await downloads.store.entries().isEmpty)
+    }
+
+    /// Fix round 1 (security CM2): a tombstoned scope whose erase fails is never opened: downloads stay off this session
+    /// and the tombstone stays; the next start erases it, and a download made after that survives a further sweep.
+    @Test func failedEraseLeavesDownloadsOff() async throws {
+        try fm.createDirectory(at: tmp, withIntermediateDirectories: true)
+        try fm.copyItem(at: Self.fixtures.appending(path: "Magpie"), to: tmp.appending(path: "Magpie"))
+        try AudioScopes.tombstone(root: tmp, scope: Self.scope)
+        let audio = tmp.appending(path: "Magpie/Audio")
+        try fm.setAttributes([.posixPermissions: 0o500], ofItemAtPath: audio.path)   // the scope folder can't be removed
+        let first = try await signedIn(fetcher: FakeFetcher())
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: audio.path)
+        #expect(first.downloads == nil, "no store or manager under a tombstone")
+        #expect(AudioScopes.isTombstoned(root: tmp, scope: Self.scope), "kept for the next start")
+        first.stopDownloads(erase: false)
+
+        let next = try await signedIn(fetcher: FakeFetcher())
+        let downloads = try #require(next.downloads, "the erase succeeds: downloads on")
+        #expect(!AudioScopes.isTombstoned(root: tmp, scope: Self.scope))
+        #expect(await eventually { downloads.isStarted })
+        #expect(await downloads.store.entries().isEmpty, "the signed-out music went")
+        next.download([Self.song("s-new", track: 7)], reason: .song)
+        await downloads.settled()
+        #expect(await downloads.store.entry(songId: "s-new") != nil)
+        AudioScopes.sweep(root: tmp, keeping: Self.otherScope)
+        let reread = AudioStore(root: tmp, scope: Self.scope)
+        await reread.load()
+        #expect(await reread.entries().map(\.songId) == ["s-new"],
+                "no tombstone outlived the erase: a further sweep keeps the new download")
+    }
+
+    @Test func scopesAreLowercaseHex() {
+        for scope in [Self.scope, AppModel.libraryScope(base: Self.base, username: "Jordan", source: .aurralOnly),
+                      FindsSetupStore.navidromeScope(base: URL(string: "https://nas.local:4533")!, username: "sam")] {
+            #expect(scope.wholeMatch(of: /[0-9a-f]{24}/) != nil, "\(scope) is the shape AudioScopes accepts (CL4)")
+        }
     }
 
     // MARK: - Helpers

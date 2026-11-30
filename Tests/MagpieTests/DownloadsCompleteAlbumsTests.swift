@@ -117,6 +117,29 @@ private let loginJSON = Data(#"""
         #expect(await car.downloadedAlbums().map(\.id).sorted() == ["al-part", "al-whole"])
     }
 
+    /// Fix round 1 (task M5): the switch is what hides an incomplete album: with it off every album shows; with it on the
+    /// complete one shows, the incomplete one doesn't, and a song of it on the phone only as cache doesn't make it whole.
+    @Test func switchHidesIncompleteAndCacheDoesNotCount() async throws {
+        let model = try await signedIn()
+        model.download([Self.song("w1", album: "al-whole", track: 1)], reason: .album("al-whole"))
+        model.download([Self.song("c1", album: "al-cached", track: 1)], reason: .album("al-cached"))
+        await model.downloads!.settled()
+        try await record(model, "al-cached", count: 2,
+                         songs: [Self.song("c1", album: "al-cached", track: 1), Self.song("c2", album: "al-cached", track: 2)])
+        let file = tmp.appending(path: "incoming-c2")
+        try Data(count: 64).write(to: file)
+        _ = try await model.downloads!.store.add(file, metadata: AudioMetadata(Self.song("c2", album: "al-cached", track: 2)),
+                                                quality: .original, kind: .cache, reason: nil, fileExtension: "flac",
+                                                downloadsLimit: nil)
+        await model.downloads!.refresh()
+        #expect(await model.downloads!.store.entry(songId: "c2")?.kind == .cache, "the second song is only cached")
+        #expect(await shown(model, completeOnly: false).sorted() == ["al-cached", "al-whole"])
+        #expect(await shown(model, completeOnly: true) == ["al-whole"], "1 of 2 downloaded: the cached song doesn't count")
+        let car = CarPlayLibraryAdapter(model: model)
+        model.downloadsCompleteAlbumsOnly = true
+        #expect(await car.downloadedAlbums().map(\.id) == ["al-whole"])
+    }
+
     @Test func copy() {
         #expect(DownloadsFilterCopy.completeOnly == "Only complete albums")
         #expect(DownloadsFilterCopy.completeOnlyHint == "Shows albums with every song on this iPhone")

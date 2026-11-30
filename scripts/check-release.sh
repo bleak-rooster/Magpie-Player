@@ -12,6 +12,14 @@ rm -rf "$out"
 fails=0
 fail() { echo "FAIL: $*" >&2; fails=$((fails + 1)); }
 pb() { /usr/libexec/PlistBuddy -c "Print :$1" "$2" 2>/dev/null; }
+# Round 30 C (D410): $1, an entitlements file, gains no App Group or keychain access group.
+d410_groups() {
+  local key
+  for key in com.apple.security.application-groups keychain-access-groups; do
+    pb "$key" "$1" >/dev/null && fail "$1 gains $key (D410: the data and sign-in would not carry over)"
+  done
+  return 0
+}
 
 # The one place the version literal lives is project.yml; the archive must carry exactly that.
 want_version="$(awk -F'"' '/^ *MARKETING_VERSION:/ {print $2; exit}' project.yml)"
@@ -69,6 +77,7 @@ check_variant() {
   ent="$(cat "$out/$variant/entitlements-path")"
   [ -f "$ent" ] || { fail "$variant: entitlements file $ent missing"; return; }
   plutil -lint "$ent" >/dev/null || fail "$variant: $ent does not lint"
+  d410_groups "$ent"   # Round 30 C fix round 1 (CL2): the entitlements the archive is signed with
   local has=no
   pb com.apple.developer.carplay-audio "$ent" >/dev/null && has=yes
   if [ "$carplay" = yes ]; then
@@ -98,18 +107,27 @@ done
 # only while the app stays the same app: bundle id com.bleak-rooster.magpie (checked above), no App Group and no
 # keychain access group (either would move where the data or the Keychain items live), and the same Keychain service
 # and background download session names. A change to any of these must be a conscious one with a migration.
-for ent in App/Magpie.entitlements App/MagpieNoCarPlay.entitlements; do
-  for key in com.apple.security.application-groups keychain-access-groups; do
-    pb "$key" "$ent" >/dev/null && fail "$ent gains $key (D410: the data and sign-in would not carry over)"
-  done
-done
+for ent in App/Magpie.entitlements App/MagpieNoCarPlay.entitlements; do d410_groups "$ent"; done
 if grep -nE 'application-groups|keychain-access-groups' project.yml >/dev/null; then
   fail "project.yml names an App Group or keychain access group (D410)"
 fi
-grep -q 'KeychainStore(service: "com.bleak-rooster.magpie.session")' App/SessionStore.swift \
-  || fail "the Keychain service com.bleak-rooster.magpie.session changed (D410: the sign-in would not carry over)"
-[ "$(grep -rhoE 'KeychainStore\(service: "[^"]+"\)' App | sort -u | wc -l | tr -d ' ')" = "1" ] \
-  || fail "a new Keychain service name in App/ (D410: pin it here, with its migration)"
+# Fix round 1 (security CL2): the entitlements are only ever the two pinned files.
+ent_values="$(grep -E '^[[:space:]]*"?(CODE_SIGN_ENTITLEMENTS|MAGPIE_ENTITLEMENTS_[A-Z]+)[^:]*"?:' project.yml \
+  | sed -E 's/^[^:]*:[[:space:]]*//; s/[[:space:]]+$//' | sort -u)"
+want_values="$(printf '%s\n' 'App/Magpie.entitlements' 'App/MagpieNoCarPlay.entitlements' \
+  '$(MAGPIE_ENTITLEMENTS_$(MAGPIE_CARPLAY))' | sort -u)"
+[ "$ent_values" = "$want_values" ] \
+  || fail "project.yml's CODE_SIGN_ENTITLEMENTS are not exactly the two pinned files (D410): $(echo $ent_values)"
+grep -qE '^[[:space:]]*MAGPIE_ENTITLEMENTS_YES:[[:space:]]*App/Magpie\.entitlements[[:space:]]*$' project.yml \
+  && grep -qE '^[[:space:]]*MAGPIE_ENTITLEMENTS_NO:[[:space:]]*App/MagpieNoCarPlay\.entitlements[[:space:]]*$' project.yml \
+  || fail "MAGPIE_ENTITLEMENTS_YES/NO are not the pinned files (D410)"
+# Fix round 1 (security CL3): every Keychain store is the pinned one, and no Keychain query names an access group.
+keychain_calls="$(grep -rhoE 'KeychainStore\([^)]*\)' App Packages/*/Sources | sort | uniq -c | sed -E 's/^ +//')"
+[ "$keychain_calls" = '1 KeychainStore(service: "com.bleak-rooster.magpie.session")' ] \
+  || fail "KeychainStore( calls are not exactly the one pinned service (D410): $keychain_calls"
+if grep -rn 'kSecAttrAccessGroup' App Packages/*/Sources >/dev/null; then
+  fail "a Keychain query names kSecAttrAccessGroup (D410: the sign-in would move)"
+fi
 grep -q 'static let identifier = "com.bleak-rooster.magpie.downloads"' App/Downloads/BackgroundAudioFetcher.swift \
   || fail "the background download session's name changed (D410)"
 

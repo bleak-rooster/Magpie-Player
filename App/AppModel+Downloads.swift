@@ -19,6 +19,10 @@ extension AppModel {
     func startDownloads() {
         stopDownloads(erase: false)
         guard let scope = navidromeScope else { return }
+        // Fix round 1 (security CM1, CM2): a tombstone naming this scope (a sign-out cut short) is finished now, before
+        // any store is built on it, so nothing can load its old index; if it can't be, downloads stay off this session
+        // and the tombstone stays for the next start. No store is ever opened under a tombstone.
+        guard finishScopeTombstone(scope) else { return }
         let store = AudioStore(root: dataDirectory, scope: scope,
                                isProtectedDataAvailable: ProtectedDataSnapshot.shared.isAvailable)
         let manager = DownloadManager(
@@ -114,6 +118,20 @@ extension AppModel {
             try AudioScopes.tombstone(root: dataDirectory, scope: scope)
         } catch {
             Log.logger("downloads").error("scope tombstone not written: \(Log.category(of: error), privacy: .public)")
+        }
+    }
+
+    /// Fix round 1 (CM1, CM2): true when no tombstone names `scope` (any there is erased first, with the scope's folders,
+    /// synchronously: one folder). False when the erase failed: the tombstone stays and nothing may open the scope.
+    func finishScopeTombstone(_ scope: String) -> Bool {
+        let root = dataDirectory
+        guard AudioScopes.isTombstoned(root: root, scope: scope) else { return true }
+        do {
+            try AudioScopes.erase(root: root, scope: scope)
+            return true
+        } catch {
+            Log.logger("downloads").error("scope erase not finished; downloads off: \(Log.category(of: error), privacy: .public)")
+            return false
         }
     }
 

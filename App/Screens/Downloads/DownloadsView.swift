@@ -22,7 +22,9 @@ struct DownloadsView: View {
     }
 
     var body: some View {
-        let index = index   // once per update (the catalog lists are rebuilt and folded)
+        // Fix round 1 (M3): the albums shown, filtered once per update (the index and the grid share them).
+        let albums = kind == .albums ? catalog.map { model.downloadedAlbums(in: $0, completeOnly: completeOnly) } : nil
+        let index = index(albums: albums)   // once per update (the catalog lists are rebuilt and folded)
         ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: Tokens.Spacing.l) {
@@ -35,7 +37,7 @@ struct DownloadsView: View {
                 .padding(.horizontal, Tokens.Spacing.largeTitleMargin)
                 .accessibilityIdentifier("downloads-kind")
                 if let catalog {
-                    content(catalog, sections: index.sections)
+                    content(catalog, albums: albums ?? [], sections: index.sections)
                 } else {
                     ProgressView().frame(maxWidth: .infinity, minHeight: 200)
                 }
@@ -75,14 +77,14 @@ struct DownloadsView: View {
     }
 
     /// `sections`: the shown kind's letter runs (the index's), for the letter headers past 25 (round 24, D225).
-    @ViewBuilder private func content(_ catalog: OfflineCatalog, sections: [LetterIndex.Section]) -> some View {
+    @ViewBuilder private func content(_ catalog: OfflineCatalog, albums: [Album],
+                                      sections: [LetterIndex.Section]) -> some View {
         switch kind {
         case .albums:
             if catalog.albums().isEmpty {
                 empty
             } else {
                 completeOnlyToggle
-                let albums = model.downloadedAlbums(in: catalog, completeOnly: completeOnly)
                 if albums.isEmpty { noneComplete } else { AlbumLetterGrid(albums: albums, sections: sections) }
             }
         case .artists:
@@ -107,10 +109,10 @@ struct DownloadsView: View {
     }
 
     /// The shown kind's names in list order, and their rows' ids, for the letter index.
-    private var index: (sections: [LetterIndex.Section], ids: [String]) {
+    private func index(albums: [Album]?) -> (sections: [LetterIndex.Section], ids: [String]) {
         guard let catalog else { return ([], []) }
         let rows: [(name: String, id: String)] = switch kind {
-        case .albums: model.downloadedAlbums(in: catalog, completeOnly: completeOnly).map { ($0.name, $0.id) }
+        case .albums: (albums ?? []).map { ($0.name, $0.id) }
         case .artists: catalog.artists().map { ($0.name, $0.id) }
         case .playlists: catalog.playlists().map { ($0.name, $0.id) }
         case .songs: catalog.songs().map { ($0.title, $0.id) }
