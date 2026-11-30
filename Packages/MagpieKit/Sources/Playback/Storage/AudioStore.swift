@@ -278,6 +278,40 @@ public actor AudioStore {
         return CacheReplacement(entry: entry, oldFileName: entry.fileName == old.fileName ? nil : old.fileName)
     }
 
+    /// Round 30 B (owner, 2026-11-30; D405): a download of a song cached at another quality. The new file is stored
+    /// first as a download with `reason` (it must fit `downloadsLimit`; refused, the cached copy stays as it was), and
+    /// the old audio is left for the caller to remove once playback can't be holding it (as `replaceCache`). Anything
+    /// else (no entry, a cache entry at `quality`, a download) is the ordinary `add`: a cached copy at the same quality
+    /// becomes the download, a download only gains the reason; nil then.
+    @discardableResult
+    public func replaceCacheWithDownload(_ temporaryFile: URL, metadata: AudioMetadata, quality: StreamQuality,
+                                         reason: DownloadReason, fileExtension: String,
+                                         downloadsLimit: Int64?) throws -> CacheReplacement? {
+        try ensureReady()
+        guard let old = index.entries[metadata.songId], old.kind == .cache, old.quality != quality else {
+            try add(temporaryFile, metadata: metadata, quality: quality, kind: .download, reason: reason,
+                    fileExtension: fileExtension, downloadsLimit: downloadsLimit)
+            return nil
+        }
+        guard Self.allowedExtensions.contains(fileExtension) else {
+            try? FileManager.default.removeItem(at: temporaryFile)
+            throw AudioStoreError.invalidFile
+        }
+        do {
+            try checkLimit(adding: try fileSize(temporaryFile), limit: downloadsLimit)
+        } catch {
+            try? FileManager.default.removeItem(at: temporaryFile)
+            throw error
+        }
+        var entry = try replace(songId: old.songId, with: temporaryFile, quality: quality, fileExtension: fileExtension,
+                                keepOldAudio: true)
+        entry.kind = .download
+        entry.reasons.insert(reason)
+        entry.metadata = metadata
+        try store(entry)
+        return CacheReplacement(entry: entry, oldFileName: entry.fileName == old.fileName ? nil : old.fileName)
+    }
+
     /// Removes a stored audio file no entry names any more (a swapped-out cache copy). Anything else is left alone.
     public func removeUnreferencedAudio(fileName: String) {
         guard Self.isHashedName(fileName), !index.entries.values.contains(where: { $0.fileName == fileName }) else { return }

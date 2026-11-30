@@ -658,6 +658,7 @@ final class DownloadManager {
             guard jobs[i].state == .queued else { continue }
             if jobs[i].kind == .cache, let cap = cacheRunCap, cacheRunning >= cap { continue }
             let needsNetwork = jobs[i].kind == .replace || kinds[jobs[i].songId] == nil
+                || isNewVersion(jobs[i])   // Round 30 B (D405)
             if jobs[i].isManual, needsNetwork, !allowed { jobs[i].state = .waiting; continue }
             if needsNetwork, isHeld || isLibraryBusy() { continue }   // P1: paused, or in the background; R29 E1: busy
             let claims = needsNetwork && unclaimed.contains(fetchJob(jobs[i]).key)   // Round 30 B (D402)
@@ -715,7 +716,9 @@ final class DownloadManager {
         }
 
         // Already stored: a download only gains its reason (a cached song becomes a download, within the limit).
-        if job.kind != .replace, await store.entry(songId: job.songId) != nil {
+        // Round 30 B (D405): unless it's a cached copy at another quality: the download quality is fetched instead.
+        if job.kind != .replace, let entry = await store.entry(songId: job.songId),
+           !Self.isNewVersion(job.kind, of: entry, quality: job.quality) {
             guard isLive(gen), isCurrent(id, run) else { return }
             if case let .download(reason) = job.kind {
                 do {
@@ -782,8 +785,12 @@ final class DownloadManager {
         do {
             switch job.kind {
             case let .download(reason):
-                try await store.add(fetched.file, metadata: job.metadata, quality: job.quality, kind: .download,
-                                    reason: reason, fileExtension: ext, downloadsLimit: limitBytes(prefs))
+                // Round 30 B (D405): over a cached copy at another quality, stored first; the old audio goes once
+                // playback lets go of it.
+                let swap = try await store.replaceCacheWithDownload(
+                    fetched.file, metadata: job.metadata, quality: job.quality, reason: reason, fileExtension: ext,
+                    downloadsLimit: limitBytes(prefs))
+                if isLive(gen), let old = swap?.oldFileName { releaseOldFile(old, of: job.songId) }
             case .cache:
                 try await store.add(fetched.file, metadata: job.metadata, quality: job.quality, kind: .cache,
                                     reason: nil, fileExtension: ext, downloadsLimit: nil)

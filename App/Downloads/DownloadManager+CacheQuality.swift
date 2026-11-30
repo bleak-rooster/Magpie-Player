@@ -177,6 +177,29 @@ extension DownloadManager {
         try? FileManager.default.removeItem(at: held.file)
     }
 
+    // MARK: - Round 30 B: a download over a cached copy (D405)
+
+    /// Round 30 B (owner, 2026-11-30): a download of a song whose phone copy is a cached one at another quality
+    /// fetches the download quality as its own version (D405). A download already on the phone only gains the reason.
+    nonisolated static func isNewVersion(_ kind: Kind, of entry: AudioEntry, quality: StreamQuality) -> Bool {
+        guard case .download = kind else { return false }
+        return entry.kind == .cache && entry.quality != quality
+    }
+
+    /// The same, from the mirrors (the scheduler's view).
+    func isNewVersion(_ job: Job) -> Bool {
+        guard case .download = job.kind, kind(of: job.songId) == .cache, let have = localQualities[job.songId] else {
+            return false
+        }
+        return have != job.quality
+    }
+
+    /// Round 30 B (D405): the cached copy a download replaced: removed once playback can't be holding it.
+    func releaseOldFile(_ fileName: String, of songId: String) {
+        cacheRefresh.oldFiles[songId] = fileName
+        removeReleasedOldFiles()
+    }
+
     private func removeReleasedOldFiles() {
         let released = cacheRefresh.oldFiles.filter { !isSongInUse($0.key) }
         guard !released.isEmpty else { return }
