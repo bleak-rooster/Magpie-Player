@@ -184,6 +184,40 @@ lyrics: it’s an instrumental." Offline, lyrics fetched this session or kept on
 (round 28, D336, D344) show, else "You’re offline". The
 Lyrics button shows when the server supports lyrics or Find lyrics online is on.
 
+Round 30, seeks (D396–D398): dragging the scrubber, the car's or lock screen's position, or VoiceOver's adjust moves
+the song there whether it streams, plays from a download or from the cache. The time shown stays where you put it while
+the song gets there (a stream can take a few seconds); if it hasn't got there after 4 s of playing the seek is sent once
+more, and after that the time follows the song. A seek made while paused keeps its place however long the pause. The
+engine holds a seek until the song is ready to play, then applies it (a file exactly). A seek while nothing is playing
+(the song stopped, the queue ended) is where the song starts when you press Play. Previous still starts the song again
+from the top.
+
+Round 30, the queue's Edit (D400): Edit shows the delete and reorder controls on Up Next and the rest of the queue, and
+the tick takes them all away. The edit state reaches every row and section, so a song moving from Up Next mid-edit, or
+Up Next emptying, leaves the rest of the queue in Edit; Up Next's placeholder row holds still while editing.
+
+Round 30, Quick access (D401): an album or playlist you start from its page joins Home's quick grid once one of its
+songs has played long enough to count as a play (half the song or 4 minutes, the same rule as scrobbling), even with
+Count plays off, and only once. Skipping through adds nothing, finds never join, and if you start something else first
+it doesn't join. The server's recently played albums fill the rest.
+
+Round 30, downloads at the set number (D402, D403): only the number set in Settings › Downloads runs at the same time,
+whether Magpie is open or in the background (iOS then wakes Magpie between batches, so a long batch with Magpie closed
+goes slower). Coming back to Magpie (or on a network change or a changed setting), anything above that number that
+hasn't started receiving goes back to the queue, latest first, with nothing lost and no attempt counted; songs already
+coming in, ones holding bytes from earlier and ones whose download iOS kept across a relaunch finish, so the count is
+back at the setting within that many songs. Downloads iOS kept from an earlier launch hold their places and are picked
+up first. A download that hasn't received anything 10 seconds after it started shows "Waiting to start".
+
+Round 30, the cache and the download quality (D404, D405): on Wi-Fi (not Low Data Mode), a song kept in the cache at a
+lower quality than the Wi-Fi quality streams at the Wi-Fi quality, and the cached copy is replaced in the background
+straight away. If that stream fails, the cached copy plays from where it was. Downloads always play from the phone. On
+mobile data, in Low Data Mode, while the library is being checked and offline, the cached copy plays as before.
+Downloading a song that's only in the cache at a different quality keeps that copy as the download at once (so it's
+safe offline), then fetches the download quality in Settings when downloads may use the network and swaps it in; the
+old file goes once it isn't playing. That waiting swap survives a relaunch and goes if you Remove the download. A song
+already downloaded keeps its quality (Re-download in this format changes it).
+
 ### d. Scrobbling ("Count plays")
 - **When.** Whenever a song is loaded to play (including a retry after an error, a repeat-one replay or playing again after the queue ended), the app sends `scrobble?submission=false` ("now playing"). At 50 % of the song or 240 s, whichever comes first, it sends `submission=true` with the start time.
 - **Who forwards it.** Navidrome passes the play on to ListenBrainz or Last.fm if *you* have linked them in Navidrome. The app itself never posts listens to ListenBrainz.
@@ -491,6 +525,9 @@ everyone's flows shown, another person's flow ends " · sam" in the car's Discov
 never your own or one with no known owner. The car opens a flow from Discover's saved copy when it is still current
 (same change date and song count as the playlist's row), else it reads it (D285).
 
+Round 30 (D399): the car's Now Playing buttons, left to right: shuffle, Favourite (Keep, for a find), repeat. Seeks
+from the car's scrubber hold until they land, as on the phone (§3c).
+
 ### j. Safety layers
 - **Allow-changes switch.** Off by default and stored per Lidarr instance in UserDefaults (`magpie.lidarr.writesEnabled.<scope>`, where scope is a hash of the address and API key). It is reset on connect, disconnect and sign-out, so a new Lidarr always starts off.
 - **WriteGate (G1).** `LidarrClient` can only send GETs. Only `WriteGate.swift` can send a Lidarr POST, PUT or DELETE, and `scripts/check-writes.sh` enforces that (the Navidrome login POST is the one allowlisted exception).
@@ -774,4 +811,10 @@ hears only the favourite copy: its lookups (`getMusicFolders`, `search3`, `/api/
 - Round 30: another account's downloads stay on the phone until that account signs in and out again; there is no Settings row to remove them yet (§3m).
 - Round 30: the first sign-in after a sign-out cut short erases that account's old folder on the main thread; a very large folder can make that one sign-in pause briefly (§3m).
 - Round 30: a clean-up's follow-up of requests still finishing is in memory; a relaunch within its 30 minutes leaves them listed until a later clean-up or their Remove (§3g).
+- Round 30: a converted stream over a lower cached copy that fails falls back to the original stream (the player's own fallback runs first), not the cached copy; nothing is skipped (§3c).
+- Round 30: when a stream over the cache falls back to the cached copy, the error can show for a moment before the copy plays.
+- Round 30: if a cache swap and a download's swap both leave an old file for the same song before playback lets go, one old file stays until the next launch removes unreferenced audio; nothing is lost.
+- Round 30: if the download that asked for a better-quality swap is removed while another reason keeps the song, the swap goes with it and the song stays at the cached quality (Re-download in this format changes it).
+- Round 30: the queue's Edit flicker wasn't reproduced in the simulator; Edit→Done keeping minus buttons was reproduced and fixed. The flicker fix is unconfirmed until tried on the phone (§3c).
+- Round 30, deferred (plan §7): X1 seeking converted streams on a server without `transcodeOffset` beyond the one re-send; X2 the background session's per-host limit following the download setting; X3 a Settings row to remove music from an earlier sign-in; X4 fixtures for the Lidarr ledgers, change log, Discover snapshot and Aurral stores; X5 car album and playlist plays feeding Quick access; X6 making genre groups in the car.
 - More: [RUNBOOK §5](RUNBOOK.md#5-known-limits-risks-and-troubleshooting) and the residual risks in [security-v1-finds.md](reviews/security-v1-finds.md#residual-risks-accepted-or-out-of-client-reach).
