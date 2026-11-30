@@ -163,8 +163,8 @@ final class CountingResumableFetcher: ResumableAudioFetching, @unchecked Sendabl
         #expect(f.inFlightKeys == [key("s3"), key("s4")], "the kept tasks are claimed first; nothing new is started")
         #expect(f.maxInFlight <= 3, "z9 holds its slot until claimed: never more than the set number plus it")
         f.finish(key("s3"))
-        #expect(await eventually { f.inFlight == 1 })
-        #expect(running(m) == 1, "s4 and the kept z9 fill the two slots: s1 waits")
+        #expect(await eventually { m.status(for: ["s3"]) == .downloaded && !m.jobs.contains { $0.songId == "s3" } })
+        #expect(running(m) == 1 && f.started.count == 2, "s4 and the kept z9 fill the two slots: s1 waits")
         f.adopt([])   // z9 ended in the system
         m.pump()
         #expect(await eventually { f.inFlight == 2 })
