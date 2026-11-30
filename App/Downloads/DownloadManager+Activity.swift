@@ -129,7 +129,8 @@ extension DownloadManager {
     }
 
     /// Manual downloads still to finish (running or waiting to run): the "Keep Magpie open" banner shows while true.
-    var hasActiveDownloads: Bool { jobs.contains { $0.isManual } }
+    /// Round 30 B fix round 2 (m1): only the downloads Downloading now lists (a hidden upgrade waiting doesn't count).
+    var hasActiveDownloads: Bool { jobs.contains { if case .download = $0.kind { true } else { false } } }
 
     /// Whether a manual download is fetching right now.
     var isDownloading: Bool { jobs.contains { $0.isManual && $0.isRunning } }

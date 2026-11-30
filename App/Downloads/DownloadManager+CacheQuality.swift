@@ -190,8 +190,10 @@ extension DownloadManager {
     /// Round 30 B fix round 1 (I3): the cached copy was kept as the download; the download quality follows as a
     /// replacement, fetched when the network allows (offline or Wi-Fi only on mobile data, it waits).
     func queueUpgrade(_ job: Job) {
-        guard !jobs.contains(where: { $0.songId == job.songId && $0.kind == .replace }) else { return }
-        jobs.append(Job(kind: .replace, metadata: job.metadata, quality: job.quality))
+        guard case let .download(reason) = job.kind,
+              !jobs.contains(where: { $0.songId == job.songId && $0.kind == .replace }) else { return }
+        jobs.append(Job(kind: .replace, metadata: job.metadata, quality: job.quality, upgrade: reason))
+        savePending()   // fix round 2 (R1): it survives a relaunch
     }
 
     /// Round 30 B (D405): the cached copy a download replaced: removed once playback can't be holding it.

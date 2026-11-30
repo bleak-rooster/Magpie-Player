@@ -38,6 +38,9 @@ final class DownloadManager {
         var playlistId: String?
         /// Stopped by "Downloads are full" (nil in files from before T12): kept stopped after a relaunch.
         var full: Bool?
+        /// Round 30 B fix round 2 (R1): the download quality still to fetch for a song kept from the cache (`reason`
+        /// is the download's); nil in older files.
+        var upgrade: Bool? = nil
     }
 
     enum Kind: Equatable { case download(DownloadReason), cache, replace }
@@ -59,6 +62,9 @@ final class DownloadManager {
         /// It failed to connect and waits for the next probe to say whether the server dropped (`serverAnswered`,
         /// `serverDropConfirmed`).
         var awaitingVerdict = false
+        /// Round 30 B fix round 2 (R1, R2): a `.replace` queued by a download that kept a cached copy (D405): the
+        /// download's reason. Kept in pending.json, and dropped when that download is removed.
+        var upgrade: DownloadReason? = nil
 
         var songId: String { metadata.songId }
         /// Pre-downloads are the only jobs that never wait for Wi-Fi.
@@ -749,11 +755,19 @@ final class DownloadManager {
             complete(id)
             return
         }
+        // Round 30 B fix round 2 (R2): a replacement whose song has left the phone meanwhile ends here: no fetch, and
+        // it doesn't fail.
+        if job.kind == .replace, await store.entry(songId: job.songId) == nil {
+            guard isLive(gen), isCurrent(id, run) else { return }
+            complete(id)
+            return
+        }
         // Round 30 B fix round 1 (M5): the scheduler thought the song was on the phone, but it went meanwhile: this
         // run needs the network after all, so it goes only where a fetch may (otherwise it waits its turn again).
         if !job.needsNetwork, let i = jobs.firstIndex(where: { $0.id == id }) {
             if (job.isManual && !manualAllowed(prefs)) || isHeld || isLibraryBusy() {
                 jobs[i].state = job.isManual && !manualAllowed(prefs) ? .waiting : .queued
+                await refresh()   // fix round 2 (m2): the mirrors catch up before the scheduler looks again
                 return
             }
             jobs[i].needsNetwork = true

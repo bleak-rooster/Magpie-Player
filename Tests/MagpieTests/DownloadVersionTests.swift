@@ -130,4 +130,64 @@ import Testing
         #expect(fetches(f, "c1", format: "raw") == 1)
         #expect(await eventually { !self.exists(m, kept.fileName) })
     }
+
+    /// Fix round 2 (R1): the upgrade survives a relaunch: it is kept in pending.json and fetched once back online.
+    @Test func upgradeSurvivesARelaunch() async throws {
+        let (m, f) = await makeManager(quality: .original)
+        m.preDownload(songs("c1"), quality: .mp3Low); await m.settled()
+        offline.on = true
+        m.networkChanged()
+        m.download(songs("c1"), reason: .song); await m.settled()
+        #expect(await m.store.entry(songId: "c1")?.quality == .mp3Low)
+        #expect(fetches(f, "c1", format: "raw") == 0)
+        // Magpie quits here; the second manager reads the same store and pending.json.
+        let (again, f2) = await makeManager(quality: .original)   // same store
+        offline.on = false
+        again.networkChanged(); await again.settled()
+        #expect(fetches(f2, "c1", format: "raw") == 1, "fetched once after the relaunch")
+        let entry = try #require(await again.store.entry(songId: "c1"))
+        #expect(entry.kind == .download && entry.quality == .original && entry.reasons == [.song])
+        #expect(again.jobs.isEmpty)
+    }
+
+    /// Fix round 2 (R2): Remove download drops the waiting upgrade: nothing is fetched and nothing fails.
+    @Test func removeDropsTheUpgrade() async throws {
+        let (m, f) = await makeManager(quality: .original)
+        m.preDownload(songs("c1"), quality: .mp3Low); await m.settled()
+        offline.on = true
+        m.networkChanged()
+        m.download(songs("c1"), reason: .song); await m.settled()
+        #expect(m.jobs.contains { $0.songId == "c1" && $0.kind == .replace })
+        await m.remove(songIds: ["c1"])
+        #expect(m.status(for: ["c1"]) == .none)
+        #expect(!m.jobs.contains { $0.songId == "c1" }, "its upgrade went with it")
+        offline.on = false
+        m.networkChanged(); await m.settled()
+        #expect(fetches(f, "c1", format: "raw") == 0 && m.failed.isEmpty)
+        #expect(await m.store.entry(songId: "c1") == nil)
+    }
+
+    /// Fix round 2 (R2): an upgrade whose song went another way (the store no longer has it) ends with no fetch.
+    @Test func upgradeOfAGoneSongEndsQuietly() async throws {
+        let (m, f) = await makeManager(quality: .original)
+        m.preDownload(songs("c1"), quality: .mp3Low); await m.settled()
+        offline.on = true
+        m.networkChanged()
+        m.download(songs("c1"), reason: .song); await m.settled()
+        try await m.store.removeReason(.song, songIds: ["c1"])   // gone behind the manager's back
+        offline.on = false
+        m.networkChanged(); await m.settled()
+        #expect(fetches(f, "c1", format: "raw") == 0 && m.failed.isEmpty && m.jobs.isEmpty)
+    }
+
+    /// Fix round 2 (m1): a waiting upgrade isn't listed in Downloading now, so it never shows Keep Magpie open.
+    @Test func waitingUpgradeShowsNoKeepOpen() async throws {
+        let (m, _) = await makeManager(quality: .original)
+        m.preDownload(songs("c1"), quality: .mp3Low); await m.settled()
+        offline.on = true
+        m.networkChanged()
+        m.download(songs("c1"), reason: .song); await m.settled()
+        #expect(m.jobs.contains { $0.kind == .replace } && m.activity.isEmpty)
+        #expect(!m.hasActiveDownloads && !m.showsKeepOpen)
+    }
 }
