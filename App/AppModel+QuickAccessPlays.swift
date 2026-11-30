@@ -38,6 +38,7 @@ extension AppModel {
         guard arm.songIds.contains(song.id) else { return }
         var play = arm.play
         play.playedAt = nil   // now
+        quickAccessArm = nil   // fix round 1 (review M4): noted once, on the first counted play
         homeFeed.notePlayed(play)
     }
 }

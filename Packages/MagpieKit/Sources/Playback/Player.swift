@@ -142,7 +142,7 @@ public final class Player {
     private struct PendingSeek {
         var entryId: UUID
         var target: TimeInterval
-        /// When the seek was (last) sent.
+        /// When the seek was (last) sent, or playing started again with it pending (fix round 1, M1).
         var sentAt: Date
         var resent = false
     }
@@ -805,6 +805,9 @@ public final class Player {
     private func resume() {
         guard let current = queue.current else { return }
         hasEnded = false
+        // Round 30 A fix round 1 (review M1, D396): a seek made while paused waits from when playing starts: the landing
+        // window grows only by time spent playing, so a stale tick after a long pause isn't taken for the song playing on.
+        if pendingSeek?.entryId == current.id { pendingSeek?.sentAt = now() }
         // Round 27 P (D278): play during the wait picks the dropped stream up now, from where it was.
         if let pending = pendingRetry, pending.entryId == current.id {
             return pickUpDroppedStream(generation: pending.generation, play: true)

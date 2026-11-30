@@ -149,6 +149,22 @@ import Testing
         #expect(r.engine.seeks == [200])
     }
 
+    /// Fix round 1 (review M1): the landing window grows only by time spent playing. Paused at 100, a seek to 90 that
+    /// hasn't landed, a minute's pause, then Play: the engine's stale 100.5 is not "the song played on past the target".
+    @Test func pausedSeekWindowGrowsOnlyWhilePlaying() {
+        let r = rig()
+        play(r, from: 0, to: 100)
+        r.player.toggle()   // pause
+        r.player.seek(90)
+        r.clock.advance(60)
+        r.player.toggle()   // play
+        r.clock.advance(0.5)
+        r.player.handle(.time(r.id, 100.5, duration: nil))
+        #expect(r.player.position == 90, "the target is kept")
+        play(r, from: 100.5, to: 104.5)   // still the old place after 4 s of playing: sent once more
+        #expect(r.engine.seeks == [90, 90])
+    }
+
     /// A new song: nothing of the last song's seek applies.
     @Test func aNewSongForgetsThePendingSeek() {
         let r = rig()

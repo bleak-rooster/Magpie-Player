@@ -179,7 +179,7 @@ public final class AVQueueEngine: PlaybackEngine {
         lastTime = t
         pendingSeek = nil
         // Round 30 A (D397): an item that isn't ready yet keeps the seek until it is (status observation).
-        if let current = player.currentItem, current.status != .readyToPlay {
+        if let current = player.currentItem, !isReadyForSeek(current) {
             pendingSeek = (ObjectIdentifier(current), t)
             return
         }
@@ -198,8 +198,14 @@ public final class AVQueueEngine: PlaybackEngine {
         }
     }
 
+    /// Round 30 A fix round 1 (review M3): whether an item takes a seek now; tests stand in for AVFoundation's readiness
+    /// (a local file is ready too soon on the simulator to show the rule).
+    var isReadyForSeek: (AVPlayerItem) -> Bool = { $0.status == .readyToPlay }
+    /// Tests: the time of the seek held for the current item, if any.
+    var pendingSeekTime: TimeInterval? { pendingSeek?.t }
+
     /// Round 30 A (D397): item `oid` became ready to play: a seek kept for it applies now, if it is still current.
-    private func itemReady(_ oid: ObjectIdentifier) {
+    func itemReady(_ oid: ObjectIdentifier) {
         guard let pending = pendingSeek, pending.item == oid else { return }
         pendingSeek = nil
         guard let current = player.currentItem, ObjectIdentifier(current) == oid else { return }
@@ -370,6 +376,7 @@ public final class AVQueueEngine: PlaybackEngine {
     }
 
     private func clearPlayer() {
+        pendingSeek = nil   // Round 30 A fix round 1 (review M2): a held seek belongs to the item being dropped
         player.removeAllItems()
         for e in enqueued.values { e.statusObservation.invalidate() }
         enqueued = [:]

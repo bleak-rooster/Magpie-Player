@@ -79,6 +79,7 @@ import Testing
         await listen(model, 61)   // past half of 2 minutes: counted
         #expect(history(model) == ["album-al-night"])
         #expect(model.quickAccessTiles(recentAlbums: []).first?.id == "album-al-night")
+        #expect(model.quickAccessArm == nil, "fix round 1 (M4): noted once, then disarmed")
     }
 
     @Test func countedPlayWithCountPlaysOff() async throws {

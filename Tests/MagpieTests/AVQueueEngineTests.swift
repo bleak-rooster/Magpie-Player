@@ -1,12 +1,12 @@
 import AVFoundation
 import Foundation
 import Testing
-import Playback
+@testable import Playback
 
 /// Runs the real AVQueuePlayer on the simulator. The bad URL points at a closed local port, so it
 /// fails fast and deterministically.
 @MainActor
-@Suite struct AVQueueEngineTests {
+@Suite(.serialized) struct AVQueueEngineTests {
     /// Writes a short silent 16-bit mono WAV and returns its file URL.
     static func silentWAV(seconds: Int = 2) throws -> URL {
         let rate = 8000, bytes = rate * 2 * seconds
@@ -113,6 +113,37 @@ import Playback
         engine.play()
         try await Self.waitUntil { times.contains { $0 >= 19 } }
         #expect(times.contains { $0 >= 19 }, "\(times)")
+    }
+
+    /// Fix round 1 (review M3, D397): a seek while the item isn't ready (readiness as the engine's hook says) is held, not
+    /// sent, and applied when the item becomes ready. AVFoundation itself takes a local file's early seek on the
+    /// simulator, so readiness is injected to pin the engine's own rule.
+    @Test func seekWhileNotReadyIsHeldThenAppliedOnReady() async throws {
+        let w = try Self.silentWAV(seconds: 30)
+        defer { try? FileManager.default.removeItem(at: w) }
+        let engine = AVQueueEngine(activateSession: {})
+        var ready = false
+        engine.isReadyForSeek = { _ in ready }
+        let id = UUID()
+        var times: [TimeInterval] = []
+        let collector = Task { @MainActor in
+            for await e in engine.events { if case .time(id, let t, _) = e { times.append(t) } }
+        }
+        defer { collector.cancel() }
+        engine.setItems([(id, w)], startAt: 0)
+        try await Self.waitUntil { engine.currentItemStatus == .readyToPlay }
+        engine.seek(to: 20)
+        #expect(engine.pendingSeekTime == 20, "held while not ready")
+        let oid = try #require(engine.currentItemIdentity)
+        ready = true
+        engine.itemReady(oid)   // as the status observation does
+        #expect(engine.pendingSeekTime == nil)
+        try await Self.waitUntil { times.contains { $0 >= 19 } }
+        // Fix round 1 (review M2): a new list drops a seek held for the item it replaced.
+        ready = false
+        engine.seek(to: 25)
+        engine.setItems([(UUID(), w)], startAt: 0)
+        #expect(engine.pendingSeekTime == nil, "a new current item drops it")
     }
 
     /// A file seeks to the exact time asked for.
