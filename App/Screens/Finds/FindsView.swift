@@ -91,6 +91,7 @@ struct FindsView: View {
         }
         .navigationTitle("Finds")
         .magpieScreen()
+        .cleanUpMenu("finds-more", variants: [.requestsAndFinds])   // Round 30 E (D420)
         .refreshable { await model.refreshFinds() }
         .task { await model.refreshFinds() }
         .addFlow($addingMore) { keepMessage = $0.message }

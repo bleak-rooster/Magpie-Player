@@ -187,7 +187,12 @@ extension CarPlayLibraryAdapter {
 
     // MARK: - Downloads (what's on the phone)
 
-    func downloadedAlbums() async -> [Album] { await model.offlineCatalog.albums() }
+    // Round 30 C
+    /// Round 30 C (owner, 2026-11-30, item 6): the phone's "Only complete albums" applies here too (D412).
+    func downloadedAlbums() async -> [Album] {
+        await model.downloadedAlbums(in: model.offlineCatalog, completeOnly: model.downloadsCompleteAlbumsOnly)
+    }
+    // Round 30 C end
 
     func downloadedArtists() async -> [Artist] { await model.offlineCatalog.artists() }
 

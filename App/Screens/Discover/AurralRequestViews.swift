@@ -141,6 +141,7 @@ struct AurralRequestsView: View {
         .navigationTitle("Requests")
         .navigationBarTitleDisplayMode(.inline)
         .magpieScreen()
+        .cleanUpMenu("requests-more")   // Round 30 E (D420): Clean up Requests…
         .refreshable { await model.loadAurralActivity() }
         .task { await follow() }
         .confirmationDialog(stopping.map { $0.isAlbum ? AurralRequestCopy.stopAlbumTitle : AurralRequestCopy.stopSongTitle } ?? "",

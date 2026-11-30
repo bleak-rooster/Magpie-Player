@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import MagpieCore
+import Playback
 import Synchronization
 
 /// Artwork kept on disk until the owner clears it (P4): `Application Support/Magpie/Artwork/<scope>/<name>`, where
@@ -105,10 +106,12 @@ actor ArtworkDiskCache {
         try? FileManager.default.removeItem(at: folder)
     }
 
-    /// Sign-out: the scope's artwork goes, and writes started before now are refused.
+    /// Sign-out: the scope's artwork goes, and writes started before now are refused. Round 30 C fix round 1 (security):
+    /// through `AudioScopes.eraseArtwork`, so a linked `Magpie` or `Artwork` folder, or a link in the scope's place, is
+    /// never followed (D408).
     func eraseScope(_ scope: String, generation: Int) {
         minimumGeneration = max(minimumGeneration, generation)
         guard Self.isScope(scope) else { return }
-        try? FileManager.default.removeItem(at: folder.appending(path: scope, directoryHint: .isDirectory))
+        try? AudioScopes.eraseArtwork(root: root, scope: scope)
     }
 }
