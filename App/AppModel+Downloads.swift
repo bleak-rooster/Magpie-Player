@@ -13,11 +13,18 @@ extension AppModel {
     /// manager stopped just before (a sign-out, a sign-in over a session) finishes its teardown first.
     ///
     /// `stopDownloads(erase: false)` keeps the old scope's files: signing in over a session to the same account
-    /// keeps its downloads. Another scope left on disk (a sign-out cut short by the app being killed, an earlier
-    /// account) is removed by the sweep here, before the new manager starts.
+    /// keeps its downloads. Round 30 C (owner, 2026-11-30, item 3): the sweep here, before the new manager starts,
+    /// removes only the scopes a sign-out or a library switch tombstoned (one cut short by the app being killed);
+    /// another account's folders, or this account's under another scope, are never removed blindly (D408).
     func startDownloads() {
         stopDownloads(erase: false)
         guard let scope = navidromeScope else { return }
+        // Fix round 1 (security CM1, CM2): a tombstone naming this scope (a sign-out cut short) is finished now, before
+        // any store is built on it, so nothing can load its old index; if it can't be, downloads stay off this session
+        // and the tombstone stays for the next start. No store is ever opened under a tombstone.
+        // Fix round 2 (R1): said in Downloads and Settings, the Download capsule hidden, retried on each return.
+        guard finishScopeTombstone(scope) else { downloadsUnavailable = true; return }
+        downloadsUnavailable = false
         let store = AudioStore(root: dataDirectory, scope: scope,
                                isProtectedDataAvailable: ProtectedDataSnapshot.shared.isAvailable)
         let manager = DownloadManager(
@@ -71,7 +78,14 @@ extension AppModel {
     /// Stops the manager: nothing new starts, and the work in flight is cancelled and waited for before anything
     /// else touches the scope. `erase` (sign-out) then removes all of the scope's audio. The next manager starts
     /// after this teardown, so a late completion never lands in the next account's scope (or in this one, re-made).
+    ///
+    /// Round 30 C (owner, 2026-11-30): a sign-out first writes the scope's tombstone, flushed, before anything is
+    /// erased (sign-out calls this right after `eraseArtwork`, whose erase runs on a later turn of the main actor), so a
+    /// kill midway is finished by the next start's sweep; the teardown's erase then takes the artwork folder and the
+    /// tombstone too (D408).
     func stopDownloads(erase: Bool) {
+        let erasing = erase ? (downloads?.store.directory.lastPathComponent ?? navidromeScope) : nil
+        if let erasing { tombstoneScope(erasing); downloadsUnavailable = false }   // fix round 2: nothing to say signed out
         favouritesSync?.cancel()
         favouritesSync = nil
         preDownloadWatch?.cancel()
@@ -84,7 +98,10 @@ extension AppModel {
         cacheUpkeep = nil
         // R1, sign-out: the background session is invalidated (its tasks cancelled), and made again when next needed.
         if erase { backgroundAudioFetcher?.invalidate() }
-        guard let old = downloads else { return }
+        guard let old = downloads else {
+            if let erasing { eraseScopeAfterTeardown(erasing) }
+            return
+        }
         downloads = nil
         localFiles.set([:])
         old.cancelAll()
@@ -94,6 +111,40 @@ extension AppModel {
             await upkeep?.value
             await old.cancelAllAndSettle()
             if erase { await old.store.eraseScope() }
+        }
+        if let erasing { eraseScopeAfterTeardown(erasing) }
+    }
+
+    /// D408: the tombstone that lets a sign-out or a library switch's erase be finished by the next start. A tombstone
+    /// that can't be written doesn't stop the erase the owner asked for; it only loses the kill-safety.
+    func tombstoneScope(_ scope: String) {
+        do {
+            try AudioScopes.tombstone(root: dataDirectory, scope: scope)
+        } catch {
+            Log.logger("downloads").error("scope tombstone not written: \(Log.category(of: error), privacy: .public)")
+        }
+    }
+
+    /// Fix round 1 (CM1, CM2): true when no tombstone names `scope` (any there is erased first, with the scope's folders,
+    /// synchronously: one folder). False when the erase failed: the tombstone stays and nothing may open the scope.
+    func finishScopeTombstone(_ scope: String) -> Bool {
+        let root = dataDirectory
+        guard AudioScopes.isTombstoned(root: root, scope: scope) else { return true }
+        do {
+            try AudioScopes.erase(root: root, scope: scope)
+            return true
+        } catch {
+            Log.logger("downloads").error("scope erase not finished; downloads off: \(Log.category(of: error), privacy: .public)")
+            return false
+        }
+    }
+
+    /// After the teardown: the scope's audio and artwork folders, then its tombstone (D408).
+    private func eraseScopeAfterTeardown(_ scope: String) {
+        let previous = downloadsTeardown, root = dataDirectory
+        downloadsTeardown = Task {
+            await previous?.value
+            await Task.detached { try? AudioScopes.erase(root: root, scope: scope) }.value
         }
     }
 
@@ -105,23 +156,9 @@ extension AppModel {
         await downloads?.remove(reason)
     }
 
-    /// Removes every audio scope folder under `<root>/Magpie/Audio` but `scope`. Only names a scope can have are
-    /// touched, and symbolic links (to or below the folder) are never followed or removed.
+    /// The launch sweep of other scopes' folders (`AudioScopes.sweep`).
     nonisolated static func sweepAudioScopes(root: URL, keeping scope: String) {
-        let fm = FileManager.default
-        let magpie = root.appending(path: "Magpie", directoryHint: .isDirectory)
-        let audio = magpie.appending(path: "Audio", directoryHint: .isDirectory)
-        func isRealDirectory(_ url: URL) -> Bool {
-            guard let values = try? url.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey]) else { return false }
-            return values.isSymbolicLink != true && values.isDirectory == true
-        }
-        guard isRealDirectory(magpie), isRealDirectory(audio),
-              let names = try? fm.contentsOfDirectory(atPath: audio.path) else { return }
-        for name in names where name != scope && name.wholeMatch(of: /[A-Za-z0-9_-]{1,64}/) != nil {
-            let folder = audio.appending(path: name, directoryHint: .isDirectory)
-            guard isRealDirectory(folder) else { continue }
-            try? fm.removeItem(at: folder)   // removes links inside it, never what they point to
-        }
+        AudioScopes.sweep(root: root, keeping: scope)
     }
 
     /// A song's "Remove download": it leaves the phone, whatever it was downloaded with.

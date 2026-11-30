@@ -55,7 +55,9 @@ struct DiscoverPlaylistView: View {
 
     /// Round 28 O3 (owner, 2026-11-15; D343): Download (the whole flow to the phone) shows online with a session; another
     /// user's flow may be downloaded too (it's playback, not an Aurral change).
-    static func showsDownloadToPhone(_ model: AppModel) -> Bool { model.session != nil && !model.isOffline }
+    static func showsDownloadToPhone(_ model: AppModel) -> Bool {
+        model.session != nil && !model.isOffline && !model.downloadsUnavailable   // Round 30 C fix round 3 (R1)
+    }
 
     /// Round 28 O3 (D343): every song the page shows (the library's copy where found, else the Discover copy), with the
     /// flow's reason, its snapshot (kind `flow`, the original→copy map) and its cover, through O2's `downloadFlowToPhone`.

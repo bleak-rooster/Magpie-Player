@@ -97,6 +97,17 @@ struct DownloadIndex: Equatable {
         }
         return artist.albumCount > 0 && whole.count >= artist.albumCount ? .downloaded : .some
     }
+
+    /// Round 30 C (owner, 2026-11-30, item 6): Downloads › Albums' "Only complete albums" (D412). Complete: the album's
+    /// downloaded songs number at least its count (`knownCount`, from its page's record, else the count saved with its
+    /// songs when downloaded as an album); count unknown: downloaded as an album with no song of it only cached
+    /// (`listMark`'s rule). Cached songs never count.
+    func isComplete(albumId: String, knownCount: Int?) -> Bool {
+        let onPhone = byAlbum[albumId]?.count ?? 0
+        guard onPhone > 0 else { return false }
+        if let count = knownCount ?? albumSongCounts[albumId], count > 0 { return onPhone >= count }
+        return albumsWithoutCount.contains(albumId) && !albumsWithCachedSongs.contains(albumId)
+    }
 }
 
 extension DownloadManager {
