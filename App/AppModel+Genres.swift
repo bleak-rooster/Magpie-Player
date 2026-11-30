@@ -24,11 +24,15 @@ extension AppModel {
         GenreGroups.grouped(try await rawGenres(), preferences: preferences.genres)
     }
 
-    /// Every group with genres, the hidden ones too (Edit lists them so they can be shown again).
+    /// Every group with genres, the hidden ones too (Edit lists them so they can be shown again). Round 30 D fix round
+    /// 1 (I1, D415): a group made with New group is listed even when none of its genres is on the server (or the phone)
+    /// now, so it can still be renamed, edited or deleted, and its slot isn't held for good.
     func genreSectionsIncludingHidden() async throws -> [GenreGroupSection] {
         var prefs = preferences.genres
         prefs.hidden = []
-        return GenreGroups.grouped(try await rawGenres(), preferences: prefs)
+        let sections = GenreGroups.grouped(try await rawGenres(), preferences: prefs)
+        let listed = Set(sections.map(\.group.id))
+        return sections + prefs.customGroups.filter { isMadeGroup($0) && !listed.contains($0) }.map(emptyMadeSection)
     }
 
     /// The flat "All genres" list, A–Z. Hiding a group doesn't hide its genres here.
@@ -56,12 +60,14 @@ extension AppModel {
     }
 
     /// One group, hidden or not, with its genres in server order; nil when it has no genres. Asks for the genres once.
+    /// Round 30 D fix round 1 (I1): a made group with none of its genres here now is a page with no genres (its ⋯
+    /// still offers Edit and Delete), never nil.
     func genreGroup(_ groupId: String) async throws -> GenreGroupPage? {
         let raw = try await rawGenres()
         var prefs = preferences.genres
         prefs.hidden = []
         guard let section = GenreGroups.grouped(raw, preferences: prefs).first(where: { $0.group.id == groupId }) else {
-            return nil
+            return isMadeGroup(groupId) ? GenreGroupPage(section: emptyMadeSection(groupId), genres: []) : nil
         }
         let names = Set(section.genres.map(\.name))
         return GenreGroupPage(section: section, genres: raw.filter { names.contains($0.name) })
@@ -256,6 +262,12 @@ extension AppModel {
 
     /// Whether `id` is a group made with New group (it holds picked genres): only those offer Edit and Delete.
     func isMadeGroup(_ id: String) -> Bool { preferences.genres.customMembers[id]?.isEmpty == false }
+
+    /// Fix round 1 (I1): a made group's section with no genres (none of its picks is here now).
+    private func emptyMadeSection(_ id: String) -> GenreGroupSection {
+        GenreGroupSection(group: GenreGroup(id: id, name: preferences.genres.groupNames[id] ?? "Custom"), genres: [],
+                          albumCount: 0, songCount: 0)
+    }
 
     /// The genres picked for a made group, by folded name.
     func madeGroupGenres(_ id: String) -> Set<String> { Set(preferences.genres.customMembers[id] ?? []) }

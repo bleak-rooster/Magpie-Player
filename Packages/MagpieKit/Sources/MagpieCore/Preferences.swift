@@ -640,6 +640,28 @@ public struct GenrePreferences: PreferenceArea {
         self.customMembers = customMembers
     }
 
+    /// As synthesised, except `customMembers` (round 30 D fix round 1, M2): an entry that isn't a list of names is
+    /// dropped on its own, and the other groups keep their genres; a members value that isn't an object reads as none.
+    /// The other keys still throw, so `decode`'s merge gives a broken one its default.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        mode = try c.decode(GenreViewMode.self, forKey: .mode)
+        assignments = try c.decode([String: String].self, forKey: .assignments)
+        groupNames = try c.decode([String: String].self, forKey: .groupNames)
+        hidden = try c.decode(Set<String>.self, forKey: .hidden)
+        customGroups = try c.decode([String].self, forKey: .customGroups)
+        groupSort = try c.decode(GenreAlbumSort.self, forKey: .groupSort)
+        genreSort = try c.decode(GenreAlbumSort.self, forKey: .genreSort)
+        let entries = try? c.decodeIfPresent([String: MemberList].self, forKey: .customMembers)
+        customMembers = (entries ?? [:]).compactMapValues(\.names)
+    }
+
+    /// One members entry: its names, or nil when it isn't a list of names.
+    private struct MemberList: Decodable {
+        let names: [String]?
+        init(from decoder: Decoder) throws { names = try? decoder.singleValueContainer().decode([String].self) }
+    }
+
     /// Hostile or runaway stored data is capped: over-long text is dropped, then the first entries in key order stay.
     /// Round 30 D (D415): members only for the owner's groups that stay, in those groups' order; over-long names and
     /// repeats dropped; at most `maxMembersPerGroup` a group and `maxMembers` in all (the first groups keep theirs);

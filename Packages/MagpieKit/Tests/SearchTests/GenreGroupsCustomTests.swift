@@ -92,4 +92,14 @@ struct GenreGroupsCustomTests {
         let back = GenrePreferences.decode(saved.encoded())
         #expect(back.customMembers == ["custom.late": ["ambient", "chanson"]] && back.groupNames["custom.late"] == "Late nights")
     }
+    /// Fix round 1 (M2): one malformed members entry is dropped on its own; the other groups keep their genres.
+    @Test func malformedMemberEntryDropsOnlyItself() {
+        let stored = Data(#"""
+        {"version":1,"mode":"all","customGroups":["custom.a","custom.b","custom.c"],
+         "customMembers":{"custom.a":["ambient"],"custom.b":5,"custom.c":["chanson",7]}}
+        """#.utf8)
+        let read = GenrePreferences.decode(stored)
+        #expect(read.customMembers == ["custom.a": ["ambient"]], "\(read.customMembers)")
+        #expect(read.mode == .all && read.customGroups == ["custom.a", "custom.b", "custom.c"])
+    }
 }

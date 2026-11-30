@@ -71,9 +71,11 @@ struct GenreGroupEditor: View {
         }
     }
 
-    /// Create (or Save) waits for a name and one genre.
+    /// Create (or Save) waits for a name and one genre. Fix round 1 (M4): Create stays off while no more groups fit
+    /// (the limit line says why).
     private var canConfirm: Bool {
         !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !picked.isEmpty
+            && (editing != nil || model.canCreateGroup)
     }
 
     /// The refusal to show: the last one, or at once when no more groups fit (a new group only).

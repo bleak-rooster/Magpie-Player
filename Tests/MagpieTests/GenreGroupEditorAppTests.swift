@@ -2,6 +2,7 @@ import Foundation
 import MagpieCore
 import MagpieTestSupport
 import NavidromeKit
+import os
 import Search
 import Testing
 @testable import CarPlayUI
@@ -26,15 +27,22 @@ private func subsonic(_ body: String) -> Data {
     let suite = "GenreGroupEditorAppTests.\(UUID().uuidString)"
     lazy var defaults = UserDefaults(suiteName: suite)!
     let transport = HostSwitchTransport()
+    let retagged = OSAllocatedUnfairLock(initialState: false)
 
     init() {
         transport.inner.stub(pathSuffix: "/rest/ping", body: ok)
         transport.inner.stub(method: "POST", pathSuffix: "/auth/login", body: loginJSON)
         transport.inner.stub(pathSuffix: "/api/song", body: Data("[]".utf8), headers: ["X-Total-Count": "0"])
-        transport.inner.stub(pathSuffix: "/rest/getGenres", body: subsonic(#"""
-        "genres":{"genre":[{"value":"Indie Rock","songCount":10,"albumCount":1},{"value":"Alt Rock","songCount":20,"albumCount":2},
-        {"value":"Ambient","songCount":12,"albumCount":2},{"value":"Chanson","songCount":6,"albumCount":1}]}
-        """#))
+        // Fix round 1 (I1): with `retagged` on, Ambient and Indie Rock are gone from the server.
+        transport.inner.stub(pathSuffix: "/rest/getGenres") { [retagged] _ in
+            let body = retagged.withLock { $0 } ? subsonic(#"""
+            "genres":{"genre":[{"value":"Alt Rock","songCount":20,"albumCount":2},{"value":"Chanson","songCount":6,"albumCount":1}]}
+            """#) : subsonic(#"""
+            "genres":{"genre":[{"value":"Indie Rock","songCount":10,"albumCount":1},{"value":"Alt Rock","songCount":20,"albumCount":2},
+            {"value":"Ambient","songCount":12,"albumCount":2},{"value":"Chanson","songCount":6,"albumCount":1}]}
+            """#)
+            return MockTransport.Response(status: 200, body: body)
+        }
     }
 
     deinit {
@@ -137,5 +145,27 @@ private func subsonic(_ body: String) -> Data {
         #expect(groups.last?.id == id, "after the built-in groups")
         #expect(try await adapter.genreSubgenres(id).map(\.name).sorted() == ["Ambient", "Indie Rock"])
         #expect(groups.contains { $0.id == "rock" } && groups.contains { $0.id == "electronic" })
+    }
+    /// Fix round 1 (I1): a made group whose genres are all gone (a retag; offline, none on the phone) is still listed
+    /// in Genres' Edit, still opens as a page with no genres (its ⋯ offers Edit and Delete), and can be deleted, which
+    /// frees its slot. It isn't on the plain lists (Home, the car) while empty.
+    @Test func emptyMadeGroupCanBeDeleted() async throws {
+        let model = try await signedIn()
+        defer { model.signOut() }
+        let id = try model.createGenreGroup(named: "Late nights", genres: ["Ambient", "Indie Rock"]).get()
+        retagged.withLock { $0 = true }
+        #expect(try await section(id, model) == nil, "nothing to list on the plain lists")
+        let edit = try await model.genreSectionsIncludingHidden()
+        let listed = try #require(edit.first { $0.group.id == id }, "Edit lists it")
+        #expect(listed.group.name == "Late nights" && listed.genres.isEmpty && listed.albumCount == 0)
+        let page = try #require(try await model.genreGroup(id), "its page opens")
+        #expect(page.genres.isEmpty && page.section.group.name == "Late nights")
+        #expect(try await model.groupAlbums(in: page.genres).isEmpty && model.isMadeGroup(id))
+        #expect(try await CarPlayLibraryAdapter(model: model).genreSubgenres(id).isEmpty)
+        #expect(try await model.genreGroup("custom.never") == nil, "a group that isn't there still isn't")
+        model.deleteGenreGroup(id)
+        #expect(!(try await model.genreSectionsIncludingHidden()).contains { $0.group.id == id })
+        #expect(try await model.genreGroup(id) == nil)
+        #expect(model.preferences.genres.customGroups.isEmpty, "its slot is free again")
     }
 }

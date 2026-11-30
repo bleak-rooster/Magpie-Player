@@ -18,6 +18,8 @@ struct GenresView: View {
     @State private var newName = ""
     /// Round 30 D (D415): New group's sheet is up.
     @State private var creatingGroup = false
+    /// Round 30 D fix round 1 (I1): the made group Edit's Delete asks about.
+    @State private var deleting: GenreGroup?
     @Environment(\.dynamicTypeSize) private var typeSize
     private let themed = Themed()
 
@@ -89,6 +91,13 @@ struct GenresView: View {
             }
         }
         .sheet(isPresented: $creatingGroup) { GenreGroupEditor(editing: nil) }
+        .confirmationDialog(GenreGroupEditorCopy.deleteTitle(deleting?.name ?? ""), isPresented: isDeleting,
+                            titleVisibility: .visible, presenting: deleting) { group in
+            Button(GenreGroupEditorCopy.delete, role: .destructive) { model.deleteGenreGroup(group.id) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text(GenreGroupEditorCopy.deleteMessage)
+        }
         .alert("Rename group", isPresented: isRenaming, presenting: renaming) { group in
             TextField("Name", text: $newName)
             Button("Rename") { model.renameGroup(group.id, to: newName) }
@@ -122,6 +131,10 @@ struct GenresView: View {
                     editing = false
                     model.updatePreferences { $0.genres.mode = new }
                 })
+    }
+
+    private var isDeleting: Binding<Bool> {
+        Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })
     }
 
     private var isRenaming: Binding<Bool> {
@@ -177,6 +190,14 @@ struct GenresView: View {
                             .frame(minWidth: Tokens.minHitSize, minHeight: Tokens.minHitSize)
                             .accessibilityLabel("\(isHidden ? "Show" : "Hide") \(section.group.name)")
                             .accessibilityIdentifier("genre-hide-\(section.group.id)")
+                        // Round 30 D fix round 1 (I1, D415): a group made with New group can be deleted here too, even
+                        // with none of its genres here now (its page then has nothing to open).
+                        if model.isMadeGroup(section.group.id) {
+                            Button(GenreGroupEditorCopy.delete, role: .destructive) { deleting = section.group }
+                                .frame(minWidth: Tokens.minHitSize, minHeight: Tokens.minHitSize)
+                                .accessibilityLabel("\(GenreGroupEditorCopy.delete) \(section.group.name)")
+                                .accessibilityIdentifier("genre-delete-\(section.group.id)")
+                        }
                     }
                 }
                 .buttonStyle(.borderless)
