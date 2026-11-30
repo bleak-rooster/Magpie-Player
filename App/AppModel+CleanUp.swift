@@ -491,7 +491,9 @@ extension AppModel {
         }
         guard cleanUpStillBound(plan, write: false) else { return failed.count }
         let failedIds = Set(failed.map(\.id))
-        let cleared = aurralRequestRows.map(\.id).filter { !failedIds.contains($0) }
+        // Re-review m1: a row still on its way that this run didn't stop (it came after the dialog, or had no id to stop
+        // by) is never hidden: it stays listed with its Stop.
+        let cleared = aurralRequestRows.filter { !failedIds.contains($0.id) && aurralRequestState($0) != .onTheWay }.map(\.id)
         let stopped = aurralGetting.stopped
         let own = aurralGetting.own
         forgetAurralRequests()

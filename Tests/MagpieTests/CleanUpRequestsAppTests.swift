@@ -510,6 +510,24 @@ import Testing
     }
 
     /// The album finished between the dialog and the run: it isn't stopped.
+    /// Re-review m1: a request that came after the dialog and is still going stays listed, with its Stop.
+    @Test func aurralRequestAfterTheDialogStaysListed() async throws {
+        let model = try await f.aurralOnly()
+        defer { model.signOut() }
+        await aurralWithOwnAlbum(model)
+        let plan = try #require(await model.cleanUpPlan())
+        f.aurral.setActivity([
+            StubAurral.activity(id: "mine-album", kind: "album_requested", status: "requested", track: nil, albumId: "7"),
+            StubAurral.activity(id: "late", kind: "track_download", status: "processing", track: "Morning", jobId: "job-late",
+                                requestedBy: 1),
+        ])
+        #expect(await model.runCleanUp(plan) == "All cleaned up.")
+        let late = try #require(model.aurralRequestRows.first { $0.id == "late" }, "still listed")
+        #expect(model.canStopAurralRequest(late), "with its Stop")
+        #expect(!model.aurralRequestRows.contains { $0.id == "mine-album" }, "the one stopped is cleared")
+        #expect(!f.aurral.asked.contains("POST /api/playlists/jobs/job-late/cancel"), "not stopped: it wasn't in the dialog")
+    }
+
     @Test func aurralStopsOnlyWhatsStillOnItsWay() async throws {
         let model = try await f.aurralOnly()
         defer { model.signOut() }
