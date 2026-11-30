@@ -135,8 +135,11 @@ struct SongDownloadMenuItem: View {
     var body: some View {
         // The UX appraisal's menu order (§4): Add to playlist… · Favourite, then Download.
         Section { SongLibraryMenuItems(song: song) }   // R7, R8
-        Section { downloadItem }
+        if Self.isOffered(model) { Section { downloadItem } }   // Round 30 C fix round 3: none while downloads can't start
     }
+
+    /// Round 30 C fix round 3 (R1, no dead buttons): the song's download item, not while `downloadsUnavailable`.
+    static func isOffered(_ model: AppModel) -> Bool { !model.downloadsUnavailable }
 
     @ViewBuilder private var downloadItem: some View {
         switch model.downloadStatus([song.id]) {

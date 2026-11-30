@@ -12,18 +12,39 @@ import UIKit
 /// `startDownloads` again; the line goes once it succeeds.
 ///
 /// `AppModel` can't gain stored properties outside `AppModel.swift`, so the flag lives in an observable store keyed by
-/// the model's identity (each test's model has its own).
+/// the model's identity (each test's model has its own), checked against a weak reference to its owner (fix round 3,
+/// m1: a model made later at a reused address starts clear).
 @MainActor @Observable final class DownloadsAvailability {
     static let shared = DownloadsAvailability()
     private(set) var unavailable: Set<ObjectIdentifier> = []
     @ObservationIgnored private var foregroundWatches: [ObjectIdentifier: NSObjectProtocol] = [:]
+    /// Fix round 3 (m1): which model each entry belongs to, held weakly: a later model at a reused address never reads
+    /// another's flag (the dead model's reference is nil).
+    @ObservationIgnored private var owners: [ObjectIdentifier: WeakModel] = [:]
+
+    private final class WeakModel {
+        weak var model: AppModel?
+        init(_ model: AppModel) { self.model = model }
+    }
+
+    func isUnavailable(_ model: AppModel) -> Bool {
+        let id = ObjectIdentifier(model)
+        return unavailable.contains(id) && owners[id]?.model === model
+    }
 
     func set(_ on: Bool, for model: AppModel) {
         let id = ObjectIdentifier(model)
         if on {
+            let sameOwner = owners[id]?.model === model
+            owners[id] = WeakModel(model)
             if !unavailable.contains(id) { unavailable.insert(id) }
+            // A watch left by a dead model at this address goes; this model's own is kept.
+            if !sameOwner, let stale = foregroundWatches.removeValue(forKey: id) {
+                NotificationCenter.default.removeObserver(stale)
+            }
             watchForeground(model, id: id)
         } else {
+            owners[id] = nil
             if unavailable.contains(id) { unavailable.remove(id) }
             if let watch = foregroundWatches.removeValue(forKey: id) { NotificationCenter.default.removeObserver(watch) }
         }
@@ -44,7 +65,7 @@ import UIKit
 extension AppModel {
     /// Downloads couldn't start this session (the erase a sign-out asked for didn't finish).
     var downloadsUnavailable: Bool {
-        get { DownloadsAvailability.shared.unavailable.contains(ObjectIdentifier(self)) }
+        get { DownloadsAvailability.shared.isUnavailable(self) }
         set { DownloadsAvailability.shared.set(newValue, for: self) }
     }
 

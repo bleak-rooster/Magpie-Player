@@ -199,12 +199,15 @@ import UIKit
         #expect(AudioScopes.isTombstoned(root: tmp, scope: Self.scope), "kept for the next start")
         // Fix round 2 (R1, no dead buttons): Download isn't offered, and the line says why.
         #expect(first.downloadsUnavailable && !DownloadButton.isOffered(first))
+        // Fix round 3: nor the flow's Download capsule, nor a song menu's Download item.
+        #expect(!DiscoverPlaylistView.showsDownloadToPhone(first) && !SongDownloadMenuItem.isOffered(first))
         #expect(DownloadsUnavailableLine.text == "Downloads can\u{2019}t start right now. Close and reopen Magpie to try again.")
         #expect(DownloadsUnavailableLine.symbol == "exclamationmark.triangle")
         // Back in the foreground with the erase now possible: downloads start, the line goes, Download is offered.
         NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
         #expect(await eventually { first.downloads != nil }, "the foreground retry starts downloads")
         #expect(!first.downloadsUnavailable && DownloadButton.isOffered(first))
+        #expect(DiscoverPlaylistView.showsDownloadToPhone(first) && SongDownloadMenuItem.isOffered(first))
         #expect(!AudioScopes.isTombstoned(root: tmp, scope: Self.scope))
         let retried = try #require(first.downloads)
         #expect(await eventually { retried.isStarted })

@@ -197,6 +197,7 @@ extension AppModel {
         librarySource.finishingSwitch = true
         // (c) Playback stops, the queue clears; downloads, pre-downloads, page reads, lyrics and the match index stop.
         endLibrarySessionForSwitch()
+        downloadsUnavailable = false   // Round 30 C fix round 3 (m2): the old library's downloads are ending
         try librarySwitchStep(.stopped)
         await downloadsTeardown?.value   // cancelled work has settled: nothing lands in the old scope afterwards
         // (d) The old scope's files, by its name alone, off the main actor and waited for (fix round 1, M2, M4).

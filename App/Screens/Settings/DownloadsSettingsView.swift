@@ -73,6 +73,7 @@ struct DownloadsSettingsView: View {
             }
             Section {
                 Toggle("Keep favourites downloaded", isOn: binding(\.keepFavourites))
+                    .disabled(model.downloadsUnavailable)   // Round 30 C fix round 3 (R1): the line above says why
             }
             Section("Storage") {
                 LabeledContent("Used", value: usage.map(Self.usageText) ?? "…")
