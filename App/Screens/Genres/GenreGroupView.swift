@@ -16,6 +16,10 @@ struct GenreGroupView: View {
     @State private var shuffleError: String?
     @State private var browser = GenreAlbumBrowser(kind: .group)
     @State private var text = ""
+    /// Round 30 D (D415): a made group's Edit group… sheet, and Delete group…'s confirmation.
+    @State private var editingGroup = false
+    @State private var confirmsDelete = false
+    @Environment(\.dismiss) private var dismiss
     private let themed = Themed()
 
     struct Page {
@@ -33,8 +37,46 @@ struct GenreGroupView: View {
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $text, prompt: "Album or artist")
         .magpieScreen()
-        .task(id: model.offlinePageKey) { await load() }
+        .toolbar {
+            // Round 30 D (owner, 2026-11-30; D415): only a group made with New group can be changed or deleted here.
+            if model.isMadeGroup(groupId) {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button(GenreGroupEditorCopy.editMenu, systemImage: "pencil") { editingGroup = true }
+                        Button(GenreGroupEditorCopy.deleteMenu, systemImage: "trash", role: .destructive) {
+                            confirmsDelete = true
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .accessibilityLabel("More")
+                    .accessibilityIdentifier("genre-group-menu")
+                }
+            }
+        }
+        .sheet(isPresented: $editingGroup) {
+            if let group = page.value?.section.group { GenreGroupEditor(editing: group) }
+        }
+        .confirmationDialog(GenreGroupEditorCopy.deleteTitle(page.value?.section.group.name ?? ""),
+                            isPresented: $confirmsDelete, titleVisibility: .visible) {
+            Button(GenreGroupEditorCopy.delete, role: .destructive) {
+                model.deleteGenreGroup(groupId)
+                dismiss()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(GenreGroupEditorCopy.deleteMessage)
+        }
+        // Round 30 D (D415): read again when the group's name or genres change (Edit group's Save).
+        .task(id: PageKey(offline: model.offlinePageKey, name: model.preferences.genres.groupNames[groupId],
+                          members: model.preferences.genres.customMembers[groupId])) { await load() }
         .task(id: text) { await browser.setText(text) }
+    }
+
+    private struct PageKey: Hashable {
+        let offline: String
+        let name: String?
+        let members: [String]?
     }
 
     private func content(_ page: Page) -> some View {

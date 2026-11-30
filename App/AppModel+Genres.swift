@@ -201,7 +201,8 @@ extension AppModel {
         updatePreferences { prefs in
             var g = prefs.genres
             g.assignments[key] = back ? nil : groupId
-            let used = Set(g.assignments.values).union([groupId])
+            // Round 30 D (D415): a group made with New group holds its picked genres, moved ones or not: never let go.
+            let used = Set(g.assignments.values).union([groupId]).union(g.customMembers.keys)
             let unused = g.customGroups.filter { !used.contains($0) }
             g.customGroups.removeAll { unused.contains($0) }
             for id in unused { g.groupNames[id] = nil; g.hidden.remove(id) }
@@ -233,6 +234,95 @@ extension AppModel {
         updatePreferences {
             if hidden { $0.genres.hidden.insert(id) } else { $0.genres.hidden.remove(id) }
         }
+    }
+
+    // MARK: - Round 30 D: genre groups you make (owner, 2026-11-30; D415)
+
+    /// Why a group from New group (or Edit group's Save) can't be kept; the editor says so instead of dropping it.
+    enum GenreGroupRefusal: Error, Equatable {
+        case noName, noGenres, tooManyGroups, tooManyInGroup, tooManyInAll
+
+        /// What the editor shows; nil where its disabled Create or Save already says it (no name, no genre).
+        var message: String? {
+            switch self {
+            case .noName, .noGenres: nil
+            case .tooManyGroups: "You have as many groups as Magpie keeps. Rename one instead."
+            case .tooManyInGroup: "A group can hold up to \(GenrePreferences.maxMembersPerGroup) genres."
+            // Not in plan §5.5 (its caps name only the 64): proposed words, flagged in the R30D report.
+            case .tooManyInAll: "Your groups hold as many genres as Magpie keeps. Take some out of another group first."
+            }
+        }
+    }
+
+    /// Whether `id` is a group made with New group (it holds picked genres): only those offer Edit and Delete.
+    func isMadeGroup(_ id: String) -> Bool { preferences.genres.customMembers[id]?.isEmpty == false }
+
+    /// The genres picked for a made group, by folded name.
+    func madeGroupGenres(_ id: String) -> Set<String> { Set(preferences.genres.customMembers[id] ?? []) }
+
+    /// Whether a group named `name` holding `genres` can be kept: a name, one genre, room for another group (not when
+    /// `editing` one), at most `maxMembersPerGroup` genres, and `maxMembers` across every made group.
+    func genreGroupRefusal(name: String, genres: [String], editing id: String? = nil) -> GenreGroupRefusal? {
+        guard Self.groupTitle(name) != nil else { return .noName }
+        let keys = Self.memberKeys(genres)
+        guard !keys.isEmpty else { return .noGenres }
+        let prefs = preferences.genres
+        if id == nil, !canCreateGroup { return .tooManyGroups }
+        if keys.count > GenrePreferences.maxMembersPerGroup { return .tooManyInGroup }
+        let others = prefs.customMembers.filter { $0.key != id && prefs.customGroups.contains($0.key) }.values
+            .reduce(0) { $0 + $1.count }
+        return others + keys.count > GenrePreferences.maxMembers ? .tooManyInAll : nil
+    }
+
+    /// A new group named `name` (trimmed) holding `genres` (names or folded names), after the owner's other groups;
+    /// its genres stay in their usual groups too (Q2). Nothing changes when it can't be kept.
+    func createGenreGroup(named name: String, genres: [String]) -> Result<String, GenreGroupRefusal> {
+        if let refusal = genreGroupRefusal(name: name, genres: genres) { return .failure(refusal) }
+        let id = "custom.\(UUID().uuidString)"
+        let title = Self.groupTitle(name) ?? "Custom"
+        let keys = Self.memberKeys(genres)
+        updatePreferences {
+            $0.genres.customGroups.append(id)
+            $0.genres.groupNames[id] = title
+            $0.genres.customMembers[id] = keys
+        }
+        return .success(id)
+    }
+
+    /// Edit group's Save: the made group's new name and genres. Nothing changes when they can't be kept, or when the
+    /// group isn't one made with New group.
+    @discardableResult func saveGenreGroup(_ id: String, named name: String, genres: [String]) -> GenreGroupRefusal? {
+        guard isMadeGroup(id) else { return nil }
+        if let refusal = genreGroupRefusal(name: name, genres: genres, editing: id) { return refusal }
+        let title = Self.groupTitle(name) ?? "Custom"
+        let keys = Self.memberKeys(genres)
+        updatePreferences {
+            $0.genres.groupNames[id] = title
+            $0.genres.customMembers[id] = keys
+        }
+        return nil
+    }
+
+    /// Delete group: a made group goes with its name, its picks and its hidden mark; a genre moved into it goes back to
+    /// its usual group. Every genre stays where it was otherwise. Only groups made with New group.
+    func deleteGenreGroup(_ id: String) {
+        guard isMadeGroup(id) else { return }
+        updatePreferences { prefs in
+            prefs.genres.customGroups.removeAll { $0 == id }
+            prefs.genres.groupNames[id] = nil
+            prefs.genres.hidden.remove(id)
+            prefs.genres.customMembers[id] = nil
+            prefs.genres.assignments = prefs.genres.assignments.filter { $0.value != id }
+        }
+    }
+
+    /// Folded (`GenreGroups.key`, which a folded name passes through unchanged), without blanks, repeats or names
+    /// longer than Preferences keeps, A–Z.
+    private static func memberKeys(_ genres: [String]) -> [String] {
+        var seen = Set<String>()
+        return genres.map(GenreGroups.key)
+            .filter { !$0.isEmpty && $0.count <= GenrePreferences.maxTextLength && seen.insert($0).inserted }
+            .sorted()
     }
 
     // MARK: - Private

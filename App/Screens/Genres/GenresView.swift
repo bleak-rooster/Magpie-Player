@@ -5,6 +5,7 @@ import SwiftUI
 
 /// Library › Genres (spec §4, Task 19): Grouped (each group opens to its subgenres) or All genres (A–Z), the choice
 /// kept in Preferences. A group's title opens the group page, a subgenre its genre page. Edit renames and hides groups.
+/// Round 30 D (D415): New group makes a group of the owner's own (`GenreGroupEditor`).
 /// Offline it lists the genres of the songs on the phone.
 struct GenresView: View {
     @Environment(AppModel.self) private var model
@@ -15,6 +16,8 @@ struct GenresView: View {
     @State private var editing = false
     @State private var renaming: GenreGroup?
     @State private var newName = ""
+    /// Round 30 D (D415): New group's sheet is up.
+    @State private var creatingGroup = false
     @Environment(\.dynamicTypeSize) private var typeSize
     private let themed = Themed()
 
@@ -71,12 +74,21 @@ struct GenresView: View {
         .magpieScreen()
         .toolbar {
             if model.preferences.genres.mode == .grouped {
+                // Round 30 D (owner, 2026-11-30; D415): a group of the owner's own, named, with the genres they pick.
+                if !editing {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button(GenreGroupEditorCopy.newGroup, systemImage: "plus") { creatingGroup = true }
+                            .accessibilityLabel(GenreGroupEditorCopy.newGroupLabel)
+                            .accessibilityIdentifier("genres-new-group")
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(editing ? "Done" : "Edit") { editing.toggle() }
                         .accessibilityIdentifier("genres-edit")
                 }
             }
         }
+        .sheet(isPresented: $creatingGroup) { GenreGroupEditor(editing: nil) }
         .alert("Rename group", isPresented: isRenaming, presenting: renaming) { group in
             TextField("Name", text: $newName)
             Button("Rename") { model.renameGroup(group.id, to: newName) }
