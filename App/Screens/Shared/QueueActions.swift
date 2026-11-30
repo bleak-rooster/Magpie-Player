@@ -103,6 +103,8 @@ struct SwipeLayout: Equatable {
         let songs: [Song]
         let startAt: Int
         let queueCount: Int
+        /// Round 30 A (D401): the page's tap these songs came from, armed when the answer queues them.
+        var quickAccess: RecentPlay? = nil
     }
 
     /// A collection swiped: asks In order or Shuffled.
@@ -123,12 +125,15 @@ extension AppModel {
     /// Tap to play (R12): replaces the queue, unless "Ask before replacing the queue" is on and the queue holds more
     /// than one song; then it asks first (Replace / Play next / Cancel).
     func play(_ songs: [Song], startAt: Int) {
+        let quickAccess = takeQuickAccessPlay()   // Round 30 A (D401): consumed whatever happens next
         guard !songs.isEmpty else { return }
         if preferences.playback.askBeforeReplacingQueue, queuedSongCount > 1 {
-            queueActions.pendingReplace = .init(songs: songs, startAt: startAt, queueCount: queuedSongCount)
+            queueActions.pendingReplace = .init(songs: songs, startAt: startAt, queueCount: queuedSongCount,
+                                                quickAccess: quickAccess)
             return
         }
         player.play(songs, startAt: startAt)
+        armQuickAccess(quickAccess, songs: songs)
     }
 
     func shuffle(_ songs: [Song]) {
@@ -141,10 +146,13 @@ extension AppModel {
     func answer(_ pending: QueueActions.PendingReplace, _ choice: ReplaceChoice) {
         queueActions.pendingReplace = nil
         switch choice {
-        case .replace: player.play(pending.songs, startAt: pending.startAt)
+        case .replace:
+            player.play(pending.songs, startAt: pending.startAt)
+            armQuickAccess(pending.quickAccess, songs: pending.songs)   // Round 30 A (D401)
         case .playNext:
             let from = min(max(pending.startAt, 0), pending.songs.count - 1)
             place(Array(pending.songs[from...]), .next)
+            armQuickAccess(pending.quickAccess, songs: Array(pending.songs[from...]))   // Round 30 A (D401)
         }
     }
 

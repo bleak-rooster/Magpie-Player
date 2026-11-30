@@ -113,6 +113,9 @@ public final class Player {
     /// unplayable song passed over), newest last, at most 50; cleared by `play`. A builder tells a song ending from a skip
     /// by it.
     @ObservationIgnored public private(set) var leftNaturally: [UUID] = []
+    /// Round 30 A (owner item 10, 2026-11-30; D401): bumped each time `play` replaces the queue, so the app can tell
+    /// the queue a page started from any later one (Quick access follows plays of the songs a page queued).
+    @ObservationIgnored public private(set) var queueGeneration = 0
     /// `main` order before shuffle was switched on, so switching it off can put it back.
     @ObservationIgnored private var unshuffledOrder: [UUID]?
     @ObservationIgnored private var pendingScrobbles: [UUID: Task<Void, Never>] = [:]
@@ -218,6 +221,7 @@ public final class Player {
     // MARK: - Transport
 
     public func play(_ songs: [Song], startAt: Int) {
+        queueGeneration &+= 1   // Round 30 A (D401)
         leftNaturally = []
         queue.replace(with: songs, startAt: startAt)
         isShuffled = false

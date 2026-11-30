@@ -78,11 +78,13 @@ struct QuickAccessStore {
 }
 
 extension AppModel {
-    /// Played from an album's, playlist's or flow's page: it heads Home's quick grid. Round 27 H (owner, 2026-11-14): a
-    /// Discover playlist's play is also kept for Your flows' and the car's last played order (D297).
+    /// Played from an album's, playlist's or flow's page. Round 27 H (owner, 2026-11-14): a Discover playlist's play is
+    /// also kept for Your flows' and the car's last played order (D297), at once. Round 30 A (owner item 10, 2026-11-30;
+    /// D401): it heads Home's quick grid only once a song this tap queues counts as played (`AppModel+QuickAccessPlays`):
+    /// called just before `play`/`shuffle`, which arms it for the songs it queues.
     func noteRecentlyPlayed(_ play: RecentPlay?) {
         guard let play else { return }
-        homeFeed.notePlayed(play)
+        pendingQuickAccessPlay = play
         if play.kind == .playlist { noteFlowPlayed(playlistId: play.itemId) }
     }
 
