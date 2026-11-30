@@ -32,7 +32,14 @@ extension DownloadManager {
     private func remove(_ removal: Removal) async {
         if pendingUnread { removalsWhileUnread.append(removal) }   // also for the downloads pending.json holds
         let only = removal.songIds.map(Set.init)
-        func matches(_ job: Job) -> Bool { job.kind == .download(removal.reason) && only?.contains(job.songId) != false }
+        // Round 30 B fix rounds 2–3 (R2, R3): a waiting upgrade goes with its own download's removal, matched like
+        // the download (a removal for another reason, such as an unfavourite, never drops it).
+        func matches(_ job: Job) -> Bool {
+            if job.kind == .replace, let upgrade = job.upgrade {
+                return upgrade == removal.reason && only?.contains(job.songId) != false
+            }
+            return job.kind == .download(removal.reason) && only?.contains(job.songId) != false
+        }
         cancelRunning(where: matches)
         jobs.removeAll(where: matches)
         failed.removeAll(where: matches)
@@ -129,6 +136,11 @@ extension DownloadManager {
         if pendingUnread { loadPending() }
         guard !pendingUnread else { return }   // never written over before it has been read
         func pendingJob(_ job: Job, full: Bool) -> PendingJob? {
+            // Round 30 B fix round 2 (R1): an upgrade is kept too, under its download's reason.
+            if job.kind == .replace, let upgrade = job.upgrade {
+                return PendingJob(metadata: job.metadata, reason: upgrade, quality: job.quality, playlistId: nil,
+                                  full: full ? true : nil, upgrade: true)
+            }
             guard case let .download(reason) = job.kind else { return nil }
             return PendingJob(metadata: job.metadata, reason: reason, quality: job.quality, playlistId: job.playlistId,
                               full: full ? true : nil)
@@ -175,6 +187,13 @@ extension DownloadManager {
         savedPending = saved
         for item in saved {
             let id = item.metadata.songId
+            if item.upgrade == true {   // Round 30 B fix round 2 (R1)
+                guard !removals.contains(where: { $0.reason == item.reason && $0.songIds?.contains(id) != false }),
+                      !(jobs + stoppedByFull).contains(where: { $0.songId == id && $0.kind == .replace }) else { continue }
+                let job = Job(kind: .replace, metadata: item.metadata, quality: item.quality, upgrade: item.reason)
+                if item.full == true { stoppedByFull.append(job) } else { jobs.append(job) }
+                continue
+            }
             guard !removals.contains(where: { $0.reason == item.reason && $0.songIds?.contains(id) != false }),
                   !(jobs + stoppedByFull).contains(where: { $0.songId == id && $0.kind == .download(item.reason) })
             else { continue }

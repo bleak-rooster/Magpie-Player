@@ -36,6 +36,9 @@ protocol ResumableAudioFetching: AudioFetching {
     func retain(_ keys: Set<String>, scope: String, partials: URL)
     /// Sign-out: every task is cancelled and the session invalidated; the next fetch makes a new one.
     func invalidate()
+    /// Round 30 B (owner item 4, D402): the keys of `scope`'s tasks the system kept across a relaunch that no fetch has
+    /// claimed yet. They are requests on the wire, so they hold download slots until a fetch takes them up.
+    func unclaimedKeys(scope: String) -> Set<String>
 }
 
 /// The URLSession download task, as far as the fetcher uses it (tests drive a stub).
@@ -88,7 +91,8 @@ extension URLSession: DownloadSessioning {
 /// - A file is checked against the size the server announced; a short Original is continued with a Range request.
 final class BackgroundAudioFetcher: NSObject, ResumableAudioFetching, URLSessionDownloadDelegate, @unchecked Sendable {
     static let identifier = "com.bleak-rooster.magpie.downloads"
-    /// How many downloads the session runs at once in the background (P1's 1–6 cap applies while Magpie is open).
+    /// The session's own limit per host: an upper bound only. Round 30 B (D402): the manager hands it the setting's
+    /// 1–6 at a time, open or in the background.
     static let maxConnections = 4
     /// Range continuations of one short file before it counts as a dropped connection.
     static let maxContinuations = 3
@@ -365,6 +369,13 @@ final class BackgroundAudioFetcher: NSObject, ResumableAudioFetching, URLSession
             return cancelled
         }
         for task in cancelled { task.cancel() }
+    }
+
+    /// Round 30 B (D402): a running task is claimed while a fetch waits on it with its token.
+    func unclaimedKeys(scope: String) -> Set<String> {
+        lock.withLock {
+            Set(running.values.filter { $0.job.scope == scope && waiters[$0.job.id]?.token != $0.token }.map(\.job.key))
+        }
     }
 
     func invalidate() {

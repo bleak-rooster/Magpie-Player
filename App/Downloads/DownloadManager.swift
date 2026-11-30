@@ -38,6 +38,9 @@ final class DownloadManager {
         var playlistId: String?
         /// Stopped by "Downloads are full" (nil in files from before T12): kept stopped after a relaunch.
         var full: Bool?
+        /// Round 30 B fix round 2 (R1): the download quality still to fetch for a song kept from the cache (`reason`
+        /// is the download's); nil in older files.
+        var upgrade: Bool? = nil
     }
 
     enum Kind: Equatable { case download(DownloadReason), cache, replace }
@@ -59,6 +62,9 @@ final class DownloadManager {
         /// It failed to connect and waits for the next probe to say whether the server dropped (`serverAnswered`,
         /// `serverDropConfirmed`).
         var awaitingVerdict = false
+        /// Round 30 B fix round 2 (R1, R2): a `.replace` queued by a download that kept a cached copy (D405): the
+        /// download's reason. Kept in pending.json, and dropped when that download is removed.
+        var upgrade: DownloadReason? = nil
 
         var songId: String { metadata.songId }
         /// Pre-downloads are the only jobs that never wait for Wi-Fi.
@@ -188,6 +194,15 @@ final class DownloadManager {
     @ObservationIgnored var onLibraryBusy: (@MainActor (Int) -> Void)?
     /// Whether playback holds a song now (the current one, or the engine's window): its cached file isn't swapped.
     @ObservationIgnored var isSongInUse: @MainActor (String) -> Bool = { _ in false }
+    // Round 30 B
+    /// Round 30 B (owner, 2026-11-30): the clock a run's quiet start is measured with (tests move it on) (D403).
+    @ObservationIgnored var quietClock: @MainActor () -> ContinuousClock.Instant = { .now }
+    /// Round 30 B (D403): when each running job's run started (+Concurrency); bumped `quietTick` re-reads Downloading now.
+    @ObservationIgnored var runStarts: [UUID: ContinuousClock.Instant] = [:]
+    var quietTick = 0
+    /// Round 30 B fix round 1 (I1): running jobs that claimed a task the system kept: never drained.
+    @ObservationIgnored var claimedRuns: Set<UUID> = []
+    // Round 30 B end
 
     /// A removal the store refused with `notReady`: `reason` off `songIds` (nil: every song).
     struct Removal: Equatable {
@@ -637,24 +652,41 @@ final class DownloadManager {
         guard isStarted else { return }
         let prefs = preferences().normalised()
         let allowed = manualAllowed(prefs)
+        // Round 30 B (D402): kept tasks hold slots until claimed; anything above the cap with no byte goes back.
+        let cap = runCap(prefs)
+        var unclaimed = unclaimedKeptKeys(prefs)
+        drainExcess(cap: cap, unclaimed: unclaimed.count)
+        // Round 30 B end
         var cacheRunning = jobs.filter { $0.kind == .cache && $0.isRunning }.count   // R27 P (D280)
-        for i in jobs.indices {
+        // Round 30 B (D402): a job whose task the system kept goes first: claiming it adds no request.
+        let order = unclaimed.isEmpty ? Array(jobs.indices)
+            : jobs.indices.filter { unclaimed.contains(fetchJob(jobs[$0]).key) }
+                + jobs.indices.filter { !unclaimed.contains(fetchJob(jobs[$0]).key) }
+        for i in order {
             guard jobs[i].state == .queued else { continue }
             if jobs[i].kind == .cache, let cap = cacheRunCap, cacheRunning >= cap { continue }
             let needsNetwork = jobs[i].kind == .replace || kinds[jobs[i].songId] == nil
             if jobs[i].isManual, needsNetwork, !allowed { jobs[i].state = .waiting; continue }
             if needsNetwork, isHeld || isLibraryBusy() { continue }   // P1: paused, or in the background; R29 E1: busy
-            guard activeRuns.count < runCap(prefs) else { continue }
+            let claims = needsNetwork && unclaimed.contains(fetchJob(jobs[i]).key)   // Round 30 B (D402)
+            guard claims || activeRuns.count + unclaimed.count < cap else { continue }
             let songId = jobs[i].songId
             guard !activeRuns.values.contains(songId) else { continue }
             let run = UUID(), id = jobs[i].id
+            if claims {
+                unclaimed.remove(fetchJob(jobs[i]).key)
+                claimedRuns.insert(id)   // fix round 1 (I1)
+            }
             jobs[i].state = .running(run)
             if jobs[i].kind == .cache { cacheRunning += 1 }
             jobs[i].needsNetwork = needsNetwork
             activeRuns[run] = songId
+            if needsNetwork { noteRunStarted(id) }   // Round 30 B (D403)
             tasks[run] = Task { [weak self] in
                 await self?.perform(id: id, run: run)
                 self?.progress[id] = nil
+                self?.runStarts[id] = nil   // Round 30 B (D403): a later run can't start before this one unwound
+                self?.claimedRuns.remove(id)
                 self?.notePartial(id)
                 self?.taskEnded(run)
             }
@@ -695,7 +727,10 @@ final class DownloadManager {
         }
 
         // Already stored: a download only gains its reason (a cached song becomes a download, within the limit).
-        if job.kind != .replace, await store.entry(songId: job.songId) != nil {
+        // Round 30 B fix round 1 (I3, D405): a cached copy at another quality is kept as the download at once (cache
+        // upkeep can't take it), and the download quality is fetched afterwards as a replacement.
+        if job.kind != .replace, let entry = await store.entry(songId: job.songId) {
+            let upgrade = Self.isNewVersion(job.kind, of: entry, quality: job.quality)
             guard isLive(gen), isCurrent(id, run) else { return }
             if case let .download(reason) = job.kind {
                 do {
@@ -715,9 +750,27 @@ final class DownloadManager {
                 guard isLive(gen) else { return }
                 await undoIfRemoved(id, reason, job.songId, gen)
                 await refresh()
+                if upgrade { queueUpgrade(job) }   // Round 30 B fix round 1 (I3)
             }
             complete(id)
             return
+        }
+        // Round 30 B fix round 2 (R2): a replacement whose song has left the phone meanwhile ends here: no fetch, and
+        // it doesn't fail.
+        if job.kind == .replace, await store.entry(songId: job.songId) == nil {
+            guard isLive(gen), isCurrent(id, run) else { return }
+            complete(id)
+            return
+        }
+        // Round 30 B fix round 1 (M5): the scheduler thought the song was on the phone, but it went meanwhile: this
+        // run needs the network after all, so it goes only where a fetch may (otherwise it waits its turn again).
+        if !job.needsNetwork, let i = jobs.firstIndex(where: { $0.id == id }) {
+            if (job.isManual && !manualAllowed(prefs)) || isHeld || isLibraryBusy() {
+                jobs[i].state = job.isManual && !manualAllowed(prefs) ? .waiting : .queued
+                await refresh()   // fix round 2 (m2): the mirrors catch up before the scheduler looks again
+                return
+            }
+            jobs[i].needsNetwork = true
         }
 
         // Don't spend the bandwidth on a song the store can't take yet.
@@ -762,14 +815,21 @@ final class DownloadManager {
         do {
             switch job.kind {
             case let .download(reason):
-                try await store.add(fetched.file, metadata: job.metadata, quality: job.quality, kind: .download,
-                                    reason: reason, fileExtension: ext, downloadsLimit: limitBytes(prefs))
+                // Round 30 B (D405): over a cached copy at another quality, stored first; the old audio goes once
+                // playback lets go of it.
+                let swap = try await store.replaceCacheWithDownload(
+                    fetched.file, metadata: job.metadata, quality: job.quality, reason: reason, fileExtension: ext,
+                    downloadsLimit: limitBytes(prefs))
+                if isLive(gen), let old = swap?.oldFileName { releaseOldFile(old, of: job.songId) }
             case .cache:
                 try await store.add(fetched.file, metadata: job.metadata, quality: job.quality, kind: .cache,
                                     reason: nil, fileExtension: ext, downloadsLimit: nil)
             case .replace:
-                try await store.replace(songId: job.songId, with: fetched.file, quality: job.quality, fileExtension: ext,
-                                        downloadsLimit: limitBytes(prefs))
+                // Round 30 B fix round 1 (I3): the old file goes once playback lets go of it, never under the player.
+                let swap = try await store.replaceKeepingOldAudio(songId: job.songId, with: fetched.file,
+                                                                  quality: job.quality, fileExtension: ext,
+                                                                  downloadsLimit: limitBytes(prefs))
+                if isLive(gen), let old = swap.oldFileName { releaseOldFile(old, of: job.songId) }
             }
         } catch AudioStoreError.downloadsFull {
             if isLive(gen) { stopForFull(id) }

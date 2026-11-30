@@ -122,15 +122,36 @@ final class LocalFilesBox: Sendable {
         var files: [String: URL] = [:]
         var bad: Set<String> = []
         var onDamaged: (@MainActor @Sendable (String) -> Void)?
+        /// Round 30 B (D404): whether a song's phone copy should be streamed over right now (the app's rule).
+        var streamsOver: (@MainActor @Sendable (String) -> Bool)?
+        /// Round 30 B (D404): songs whose stream over their cached copy failed this session: the copy plays.
+        var streamFailed: Set<String> = []
     }
 
     private let lock = OSAllocatedUnfairLock(initialState: State())
 
     /// The file to play `songId` from. One that failed this session is left out (it streams instead), except
     /// `includingFailed` (offline: there is nothing to stream, so every file on the phone is tried).
-    func url(for songId: String, includingFailed: Bool = false) -> URL? {
-        lock.withLock { !includingFailed && $0.bad.contains(songId) ? nil : $0.files[songId] }
+    /// Round 30 B (owner, 2026-11-30): online, a cached copy below the Wi-Fi quality is left out too (it streams at the
+    /// quality instead), unless its stream failed this session (D404).
+    @MainActor func url(for songId: String, includingFailed: Bool = false) -> URL? {
+        let (file, over) = lock.withLock { s -> (URL?, (@MainActor @Sendable (String) -> Bool)?) in
+            let file = !includingFailed && s.bad.contains(songId) ? nil : s.files[songId]
+            return (file, includingFailed || s.streamFailed.contains(songId) ? nil : s.streamsOver)
+        }
+        guard let file else { return nil }
+        if let over, over(songId) { return nil }
+        return file
     }
+
+    /// Round 30 B (D404): the app's rule for streaming over a phone copy (nil: never).
+    func setStreamsOver(_ rule: (@MainActor @Sendable (String) -> Bool)?) { lock.withLock { $0.streamsOver = rule } }
+
+    /// Round 30 B (D404): `songId`'s stream over its cached copy failed: the copy plays for the rest of the session.
+    func markStreamFailed(_ songId: String) { lock.withLock { _ = $0.streamFailed.insert(songId) } }
+
+    /// Round 30 B (D404): whether `songId`'s stream over its copy already failed this session.
+    func streamFailed(_ songId: String) -> Bool { lock.withLock { $0.streamFailed.contains(songId) } }
 
     /// Whether `songId` is on the phone (a download or in the cache), whether or not its file failed this session.
     func hasFile(_ songId: String) -> Bool { lock.withLock { $0.files[songId] != nil } }

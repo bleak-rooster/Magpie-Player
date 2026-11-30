@@ -65,6 +65,15 @@ extension DownloadManager {
         return (from.maxBitRate ?? 0) < (target.maxBitRate ?? 0)
     }
 
+    /// Round 30 B (owner, 2026-11-30): whether a copy at `from` is below `target` (D404): a conversion when the target
+    /// is Original, or a lower bit rate. The same rate in another format is not below, and nothing is below the original.
+    nonisolated static func isBelow(_ from: StreamQuality, target: StreamQuality) -> Bool {
+        guard from != target, from != .original else { return false }
+        if target == .original { return true }
+        guard let have = from.maxBitRate, let want = target.maxBitRate else { return false }
+        return have < want
+    }
+
     /// Whether a response's type fits what was asked for (review M3): a server with transcoding off answers with the
     /// original, which mustn't be kept under the transcode's label. An unnamed type (octet-stream) is let through to
     /// the playable check.
@@ -166,6 +175,31 @@ extension DownloadManager {
         guard let held = cacheRefresh.held else { return }
         cacheRefresh.held = nil
         try? FileManager.default.removeItem(at: held.file)
+    }
+
+    // MARK: - Round 30 B: a download over a cached copy (D405)
+
+    /// Round 30 B (owner, 2026-11-30): a download of a song whose phone copy is a cached one at another quality
+    /// fetches the download quality as its own version (D405; fix round 1 I3: after the copy is kept as the download).
+    /// A download already on the phone only gains the reason.
+    nonisolated static func isNewVersion(_ kind: Kind, of entry: AudioEntry, quality: StreamQuality) -> Bool {
+        guard case .download = kind else { return false }
+        return entry.kind == .cache && entry.quality != quality
+    }
+
+    /// Round 30 B fix round 1 (I3): the cached copy was kept as the download; the download quality follows as a
+    /// replacement, fetched when the network allows (offline or Wi-Fi only on mobile data, it waits).
+    func queueUpgrade(_ job: Job) {
+        guard case let .download(reason) = job.kind,
+              !jobs.contains(where: { $0.songId == job.songId && $0.kind == .replace }) else { return }
+        jobs.append(Job(kind: .replace, metadata: job.metadata, quality: job.quality, upgrade: reason))
+        savePending()   // fix round 2 (R1): it survives a relaunch
+    }
+
+    /// Round 30 B (D405): the cached copy a download replaced: removed once playback can't be holding it.
+    func releaseOldFile(_ fileName: String, of songId: String) {
+        cacheRefresh.oldFiles[songId] = fileName
+        removeReleasedOldFiles()
     }
 
     private func removeReleasedOldFiles() {

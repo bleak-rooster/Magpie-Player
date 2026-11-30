@@ -211,6 +211,17 @@ public actor AudioStore {
                     downloadsLimit: downloadsLimit, keepOldAudio: false)
     }
 
+    /// Round 30 B fix round 1 (I3, D405): `replace`, with the old audio left for the caller to remove once playback
+    /// can't be holding it (as `replaceCache`). Kind, reasons and lastPlayed carry over.
+    @discardableResult
+    public func replaceKeepingOldAudio(songId: String, with temporaryFile: URL, quality: StreamQuality,
+                                       fileExtension: String, downloadsLimit: Int64? = nil) throws -> CacheReplacement {
+        let old = index.entries[songId]?.fileName
+        let entry = try replace(songId: songId, with: temporaryFile, quality: quality, fileExtension: fileExtension,
+                                downloadsLimit: downloadsLimit, keepOldAudio: true)
+        return CacheReplacement(entry: entry, oldFileName: entry.fileName == old ? nil : old)
+    }
+
     /// `keepOldAudio`: the old copy's sidecar goes but its audio stays (`replaceCache`).
     private func replace(songId: String, with temporaryFile: URL, quality: StreamQuality, fileExtension: String,
                          downloadsLimit: Int64? = nil, keepOldAudio: Bool) throws -> AudioEntry {
@@ -275,6 +286,40 @@ public actor AudioStore {
         }
         let entry = try replace(songId: songId, with: temporaryFile, quality: quality, fileExtension: fileExtension,
                                 keepOldAudio: true)
+        return CacheReplacement(entry: entry, oldFileName: entry.fileName == old.fileName ? nil : old.fileName)
+    }
+
+    /// Round 30 B (owner, 2026-11-30; D405): a download of a song cached at another quality. The new file is stored
+    /// first as a download with `reason` (it must fit `downloadsLimit`; refused, the cached copy stays as it was), and
+    /// the old audio is left for the caller to remove once playback can't be holding it (as `replaceCache`). Anything
+    /// else (no entry, a cache entry at `quality`, a download) is the ordinary `add`: a cached copy at the same quality
+    /// becomes the download, a download only gains the reason; nil then.
+    @discardableResult
+    public func replaceCacheWithDownload(_ temporaryFile: URL, metadata: AudioMetadata, quality: StreamQuality,
+                                         reason: DownloadReason, fileExtension: String,
+                                         downloadsLimit: Int64?) throws -> CacheReplacement? {
+        try ensureReady()
+        guard let old = index.entries[metadata.songId], old.kind == .cache, old.quality != quality else {
+            try add(temporaryFile, metadata: metadata, quality: quality, kind: .download, reason: reason,
+                    fileExtension: fileExtension, downloadsLimit: downloadsLimit)
+            return nil
+        }
+        guard Self.allowedExtensions.contains(fileExtension) else {
+            try? FileManager.default.removeItem(at: temporaryFile)
+            throw AudioStoreError.invalidFile
+        }
+        do {
+            try checkLimit(adding: try fileSize(temporaryFile), limit: downloadsLimit)
+        } catch {
+            try? FileManager.default.removeItem(at: temporaryFile)
+            throw error
+        }
+        var entry = try replace(songId: old.songId, with: temporaryFile, quality: quality, fileExtension: fileExtension,
+                                keepOldAudio: true)
+        entry.kind = .download
+        entry.reasons.insert(reason)
+        entry.metadata = metadata
+        try store(entry)
         return CacheReplacement(entry: entry, oldFileName: entry.fileName == old.fileName ? nil : old.fileName)
     }
 
@@ -397,20 +442,35 @@ public actor AudioStore {
     /// the file system's error when the folder is there and can't be removed (the switch then stays unfinished).
     public nonisolated static func eraseScope(root: URL, scope: String) throws {
         guard scope.wholeMatch(of: /[A-Za-z0-9_-]{1,64}/) != nil else { throw AudioStoreError.invalidFile }
-        let folder = root.appending(path: "Magpie/Audio").appending(path: scope, directoryHint: .isDirectory)
-        do {
-            try FileManager.default.removeItem(at: folder)
-        } catch let error as CocoaError where error.code == .fileNoSuchFile {
-            return   // already gone
-        }
+        try removeScopeFolder(root.appending(path: "Magpie/Audio").appending(path: scope, directoryHint: .isDirectory))
     }
 
     /// Sign-out: the whole scope goes.
     public func eraseScope() {
-        try? FileManager.default.removeItem(at: directory)
+        try? Self.removeScopeFolder(directory)
         index = Index()
         recordsCache = nil   // Round 28 O2: the records and lyrics went with the folder
         reconcilePending = false
+    }
+
+    /// Round 30 B fix round 1 (security I2): removes `Magpie/Audio/<scope>` without following a link. `Audio` and
+    /// `Magpie` must be real folders (checked with `lstat`, not followed), or nothing is removed; the scope itself is
+    /// removed by its own name without a trailing slash, so a link there is unlinked and its target left alone.
+    nonisolated static func removeScopeFolder(_ folder: URL) throws {
+        let audio = folder.deletingLastPathComponent(), magpie = audio.deletingLastPathComponent()
+        for parent in [magpie, audio] {
+            var info = stat()
+            var path = parent.path(percentEncoded: false)
+            while path.count > 1, path.hasSuffix("/") { path.removeLast() }   // "link/" would be followed
+            guard lstat(path, &info) == 0 else { return }   // no parent: nothing to remove
+            guard info.st_mode & S_IFMT == S_IFDIR else { throw AudioStoreError.invalidFile }   // a link or a file
+        }
+        let target = audio.appending(path: folder.lastPathComponent, directoryHint: .notDirectory)
+        do {
+            try FileManager.default.removeItem(at: target)
+        } catch let error as CocoaError where error.code == .fileNoSuchFile {
+            return   // already gone
+        }
     }
 
     /// `removeCache`, sparing the songs `sparing` answers at removal time: what playback holds can change while the

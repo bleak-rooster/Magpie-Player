@@ -51,27 +51,35 @@ private let cell = NetworkStatus(isConnected: true, isCellular: true, isConstrai
             && $0.query?.contains("format=raw") == true }
     }
 
-    /// Cached at Opus 160 (pre-downloaded), then played with Wi-Fi set to Original: fetched again as the original,
-    /// held while it plays, swapped in after.
+    /// Cached at Opus 160 (pre-downloaded), then played with Wi-Fi set to AAC 160: fetched again as AAC 160, held while
+    /// it plays, swapped in after. Round 30 B (D404): was Original, which now streams over the lower copy instead (and
+    /// swaps at once, `StreamOverCacheTests`); the same rate in another format still plays the copy and holds the swap.
     @Test func playingACachedSongAtTheWrongQualityReplacesItAfterThePlay() async throws {
         let f = FakeFetcher()
+        f.mimeType { $0.query?.contains("format=aac") == true ? "audio/mp4" : "audio/mpeg" }   // AAC answers as AAC
         let model = try await signedInModel(fetcher: f, network: FakeNetwork(.wifi))
         model.updatePreferences { $0.playback.wifi = .opusMedium; $0.downloads.preDownload = 2 }
         model.play([song("s0"), song("s1"), song("s2")], startAt: 0)
         let manager = try #require(model.downloads)
         #expect(await eventually { manager.localQualities["s1"] == .opusMedium && manager.localQualities["s2"] == .opusMedium })
         await manager.settled()
-        model.updatePreferences { $0.playback.wifi = .original }
-        #expect(rawFetches(f, "s1") == 0, "a cached song not playing is left alone")
+        model.updatePreferences { $0.playback.wifi = .aacMedium }
+        #expect(aacFetches(f, "s1") == 0, "a cached song not playing is left alone")
 
         model.player.next()   // s1 plays from the cache, at Opus 160
+        #expect(model.player.currentURL?.isFileURL == true)
         #expect(await eventually { manager.pendingCacheSwapSongId == "s1" })
-        #expect(rawFetches(f, "s1") == 1)
+        #expect(aacFetches(f, "s1") == 1)
         #expect(await manager.store.entry(songId: "s1")?.quality == .opusMedium, "never mid-song")
 
         model.player.next()   // s1 has finished: its new copy goes in
-        #expect(await eventually { manager.localQualities["s1"] == .original })
+        #expect(await eventually { manager.localQualities["s1"] == .aacMedium })
         #expect(await manager.store.entry(songId: "s1")?.kind == .cache)
+    }
+
+    func aacFetches(_ f: FakeFetcher, _ id: String) -> Int {
+        f.urls.count { $0.path.hasSuffix("/rest/stream") && $0.query?.contains("id=\(id)") == true
+            && $0.query?.contains("format=aac") == true }
     }
 
     /// Cached at the mobile quality and playing on mobile data: nothing. Wi-Fi comes back: the playing song is fetched

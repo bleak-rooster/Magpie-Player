@@ -55,9 +55,10 @@ import Testing
         m.download(songs("s1", "s2", "s3"), reason: .song)
         #expect(await eventually { f.inFlight == 1 }, "P1's cap while Magpie is open")
         m.setPresence(active: false, background: true)
-        #expect(await eventually { f.inFlight == 3 }, "in the background every queued download is handed to the session")
+        // Round 30 B (D402, supersedes R1/D48's hand-off of every queued download): the set number, in the background too.
+        #expect(m.jobs.count(where: \.isRunning) == 1, "in the background the set number is handed to the session")
         #expect(!m.isHeld && !m.showsKeepOpen, "nothing paused, and no Keep Magpie open")
-        #expect(m.activity.allSatisfy { $0.phase == .running })
+        #expect(m.activity.map(\.phase) == [.running, .queued, .queued], "the rest wait their turn, not paused")
         f.release()
         await m.settled()
         #expect(m.status(for: ["s1", "s2", "s3"]) == .downloaded)

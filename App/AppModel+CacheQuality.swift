@@ -23,4 +23,14 @@ extension AppModel {
         guard !isOffline, let current = player.queue.current?.song.id else { return }
         manager.refreshCacheQuality(songId: current, target: target)
     }
+
+    /// Round 30 B (owner, 2026-11-30): whether playback may be holding `songId`'s file (D404). The engine's window
+    /// holds it, except the current song while it streams (it streams over a lower cached copy): its cached copy is
+    /// then swapped at once, not after the song. A song also waiting later in the window still holds it.
+    func playbackHoldsFile(_ songId: String) -> Bool {
+        guard player.windowSongIds.contains(songId) else { return false }
+        guard let current = player.queue.current, current.song.id == songId, let url = player.currentURL,
+              !url.isFileURL else { return true }
+        return player.queue.upcoming.prefix(EngineWindow.maxSize).contains { $0.song.id == songId }
+    }
 }
