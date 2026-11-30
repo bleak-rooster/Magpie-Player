@@ -94,6 +94,25 @@ for config in Debug Release; do
   pb com.apple.developer.carplay-audio "$sim_ent" >/dev/null || fail "simulator $config entitlements ($sim_ent) lack carplay-audio"
 done
 
+# Round 30 C (D410): an update (TestFlight to App Store too) keeps downloads, cached songs, artwork and the sign-in
+# only while the app stays the same app: bundle id com.bleak-rooster.magpie (checked above), no App Group and no
+# keychain access group (either would move where the data or the Keychain items live), and the same Keychain service
+# and background download session names. A change to any of these must be a conscious one with a migration.
+for ent in App/Magpie.entitlements App/MagpieNoCarPlay.entitlements; do
+  for key in com.apple.security.application-groups keychain-access-groups; do
+    pb "$key" "$ent" >/dev/null && fail "$ent gains $key (D410: the data and sign-in would not carry over)"
+  done
+done
+if grep -nE 'application-groups|keychain-access-groups' project.yml >/dev/null; then
+  fail "project.yml names an App Group or keychain access group (D410)"
+fi
+grep -q 'KeychainStore(service: "com.bleak-rooster.magpie.session")' App/SessionStore.swift \
+  || fail "the Keychain service com.bleak-rooster.magpie.session changed (D410: the sign-in would not carry over)"
+[ "$(grep -rhoE 'KeychainStore\(service: "[^"]+"\)' App | sort -u | wc -l | tr -d ' ')" = "1" ] \
+  || fail "a new Keychain service name in App/ (D410: pin it here, with its migration)"
+grep -q 'static let identifier = "com.bleak-rooster.magpie.downloads"' App/Downloads/BackgroundAudioFetcher.swift \
+  || fail "the background download session's name changed (D410)"
+
 # B1 (D120): the optimised build loses a value paired with an awaited Result inside do/catch, as in
 # `do { return (index, .success(try await f())) } catch { … }` (every Home shelf showed another section's tiles in
 # build 14). Await into a constant first, then build the pair.
