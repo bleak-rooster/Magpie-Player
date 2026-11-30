@@ -17,10 +17,13 @@ extension EnvironmentValues {
 
 /// Round 30 A fix round 1 (review I1, D400): a hosted test's ear on each queue row's edit state: the entry, its section
 /// ("upNext" or "rest") and the `editMode` the row itself sees. Nil (nothing reported) in the app.
+#if DEBUG
 extension Notification.Name {
-    /// Round 30 A fix round 1 (I1): hosted tests press the queue's Edit / Done with this (the app never posts it).
+    /// Round 30 A fix round 1 (I1): hosted tests press the queue's Edit / Done with this (the app never posts it; Debug
+    /// builds only, re-review m2).
     static let queueToggleEditForTests = Notification.Name("magpie.queue.toggleEditForTests")
 }
+#endif
 
 struct QueueEditProbe {
     let report: (UUID, String, EditMode) -> Void
@@ -141,9 +144,11 @@ struct QueueView: View {
             } message: {
                 Text("The song that's playing keeps playing.")
             }
+            #if DEBUG
             .onReceive(NotificationCenter.default.publisher(for: .queueToggleEditForTests)) { _ in
                 toggleEdit(upNextEmpty: queue.upNext.isEmpty)   // fix round 1 (I1): hosted tests' Edit / Done
             }
+            #endif
             .magpieScreen()
         }
         .presentationDetents([.medium, .large])

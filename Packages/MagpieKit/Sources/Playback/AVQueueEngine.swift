@@ -191,7 +191,9 @@ public final class AVQueueEngine: PlaybackEngine {
     private func applySeek(_ t: TimeInterval) {
         let time = CMTime(seconds: t, preferredTimescale: 600)
         let isFile = player.currentItem.flatMap { enqueued[ObjectIdentifier($0)]?.url.isFileURL } ?? false
-        if isFile {
+        if let seekSent {   // tests: the seek as it would be sent (time, exact)
+            seekSent(t, isFile)
+        } else if isFile {
             player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
         } else {
             player.seek(to: time)
@@ -201,6 +203,9 @@ public final class AVQueueEngine: PlaybackEngine {
     /// Round 30 A fix round 1 (review M3): whether an item takes a seek now; tests stand in for AVFoundation's readiness
     /// (a local file is ready too soon on the simulator to show the rule).
     var isReadyForSeek: (AVPlayerItem) -> Bool = { $0.status == .readyToPlay }
+    /// Round 30 A fix round 1 (re-review): tests see each seek the engine sends (its time, and whether it is exact: zero
+    /// tolerance) instead of the real player reaching it, which the simulator does only sometimes. Nil in the app.
+    var seekSent: ((TimeInterval, Bool) -> Void)?
     /// Tests: the time of the seek held for the current item, if any.
     var pendingSeekTime: TimeInterval? { pendingSeek?.t }
 
