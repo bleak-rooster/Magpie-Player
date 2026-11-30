@@ -252,14 +252,24 @@ struct PlaylistView: View {
             return
         }
         let target = model.downloads
+        // Round 30 C (D411): the library hasn't answered yet: the phone's copy now, the server's page when it answers.
+        var phoneFirst: (mark: [UUID], songIds: Set<String>)?
+        if model.showsPhoneFirst, onScreen?.isPhone ?? true,
+           let copy = await phonePage(model, playlistId: playlistId, source: .phoneCopy) {
+            show(.shown(copy))
+            phoneFirst = (model.phoneFirstQueueMark(), Set(copy.songs.map(\.id)))
+        }
         do {
             // Loaded with a connection: a downloaded playlist follows the server's version. Round 28 O2 fix round 2 (SN5):
             // into the downloads as they were before the read (`readPlaylistPage`).
             let (playlist, songs) = try await model.readPlaylistPage(id: playlistId)
-            show(.shown(Page(playlist: playlist, songs: songs)))
+            if phoneFirst.map({ model.phoneFirstMayReplace(since: $0.mark, pageSongIds: $0.songIds) }) ?? true {
+                show(.shown(Page(playlist: playlist, songs: songs)))
+            }
             guard !model.isDiscoverPlaylist(id: playlistId) else { return }
             await model.recordPlaylistPage(playlist, songs: songs, kind: .playlist, into: target)   // O2's D333, Q3
         } catch {
+            if phoneFirst != nil, PageSource.fallsBack(after: error) { return }   // the copy is on screen already
             if PageSource.fallsBack(after: error, onScreen: onScreen),
                let copy = await phonePage(model, playlistId: playlistId, source: .phoneCopy) {
                 show(.shown(copy))

@@ -208,16 +208,26 @@ struct AlbumView: View {
             return
         }
         let target = model.downloads
+        // Round 30 C (D411): the library hasn't answered yet: the phone's copy now, the server's page when it answers.
+        var phoneFirst: (mark: [UUID], songIds: Set<String>)?
+        if model.showsPhoneFirst, onScreen?.isPhone ?? true, let page = await model.offlineCatalog.albumPage(id: albumId) {
+            show(.shown(Shown(page, source: .phoneCopy)))
+            phoneFirst = (model.phoneFirstQueueMark(), Set((page.album.songs ?? []).map(\.id)))
+        }
         do {
             var loaded = try await model.request { [albumId] in try await $0.album(id: albumId) }
             loaded.songs = loaded.songs.map(model.swappingFlowCopies)   // Y6: an Aurral copy plays as the library's
             var server = Shown(album: loaded, source: .server)
             server.target = target   // fix round 1 (review M1)
-            show(.shown(server))
+            // Played from the copy: the server's page at the next visit (the page is still recorded below).
+            if phoneFirst.map({ model.phoneFirstMayReplace(since: $0.mark, pageSongIds: $0.songIds) }) ?? true {
+                show(.shown(server))
+            }
             model.noteAlbumSongCounts([loaded])   // P1: backfills downloads saved without the album's count
             model.noteFavourite(.album(loaded.id), loaded.starred)   // R7
             await model.recordAlbumPage(loaded, songs: loaded.songs ?? [], into: target)   // round 28 O3 (O2's D333)
         } catch {
+            if phoneFirst != nil, PageSource.fallsBack(after: error) { return }   // the copy is on screen already
             if PageSource.fallsBack(after: error, onScreen: onScreen),
                let page = await model.offlineCatalog.albumPage(id: albumId) {
                 show(.shown(Shown(page, source: .phoneCopy)))

@@ -376,14 +376,25 @@ struct ArtistView: View {
             return
         }
         let target = model.downloads
+        // Round 30 C (D411): the library hasn't answered yet: the phone's copy now, the server's page when it answers.
+        var phoneFirst: (mark: [UUID], songIds: Set<String>)?
+        if model.showsPhoneFirst, onScreen?.isPhone ?? true,
+           let copy = await phonePage(model, artistId: artistId, source: .phoneCopy) {
+            show(.shown(copy))
+            let songIds = copy.songs.map(\.id) + copy.albums.flatMap { ($0.songs ?? []).map(\.id) }
+            phoneFirst = (model.phoneFirstQueueMark(), Set(songIds))
+        }
         do {
             let (artist, read) = try await model.request { [artistId] in try await $0.artist(id: artistId) }
             let albums = model.hidingFlowDuplicates(read)   // Y6: not Aurral's copy of what the library has
-            show(.shown(Page(artist: artist, albums: albums)))
+            if phoneFirst.map({ model.phoneFirstMayReplace(since: $0.mark, pageSongIds: $0.songIds) }) ?? true {
+                show(.shown(Page(artist: artist, albums: albums)))
+            }
             model.noteAlbumSongCounts(albums)   // P1: backfills downloads saved without the album's count
             model.noteFavourite(.artist(artist.id), artist.starred)   // R7
             await model.recordArtistPage(artist, albums: albums, into: target)   // round 28 O3 (O2's D333)
         } catch {
+            if phoneFirst != nil, PageSource.fallsBack(after: error) { return }   // the copy is on screen already
             if PageSource.fallsBack(after: error, onScreen: onScreen),
                let copy = await phonePage(model, artistId: artistId, source: .phoneCopy) {
                 show(.shown(copy))
