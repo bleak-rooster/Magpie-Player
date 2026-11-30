@@ -289,13 +289,18 @@ private struct SongSwipeModifier: ViewModifier {
     let destructive: RowDestructiveAction?
     var serverActions = true
 
-    func body(content: Content) -> some View {
+    /// Round 30 C fix round 3 (R1, D413): no Download swipe while downloads can't start (no dead buttons).
+    private var swipePreferences: PlaybackPreferences {
         var prefs = model.preferences.playback
-        // Round 30 C fix round 3 (R1, D413): no Download swipe while downloads can't start (no dead buttons).
         if model.downloadsUnavailable {
             if prefs.swipeRight == .download { prefs.swipeRight = .none }
             if prefs.swipeLeft == .download { prefs.swipeLeft = .none }
         }
+        return prefs
+    }
+
+    func body(content: Content) -> some View {
+        let prefs = swipePreferences
         let layout = SwipeLayout.song(right: SongSwipe.action(prefs.swipeRight, serverActions: serverActions),
                                       left: SongSwipe.action(prefs.swipeLeft, serverActions: serverActions),
                                       destructive: destructive?.title)
