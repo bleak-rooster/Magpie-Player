@@ -11,6 +11,10 @@ import Testing
 
     deinit { try? FileManager.default.removeItem(at: tmp) }
 
+    /// Offline, as the app's `isOffline` answers it (a box: the manager may outlive the test).
+    @MainActor final class Flag { var on = false }
+    let offline = Flag()
+
     func makeManager(quality: StreamQuality = .original) async -> (DownloadManager, FakeFetcher) {
         var prefs = DownloadPreferences.defaultValue
         prefs.quality = quality
@@ -19,7 +23,7 @@ import Testing
             store: AudioStore(root: tmp, scope: "abc"), fetcher: fetcher, network: FakeNetwork(.wifi),
             preferences: { prefs },
             url: { song, q in URL(string: "https://music.example/rest/stream?id=\(song.id)&format=\(q.format)")! },
-            coverURL: { _ in nil })
+            coverURL: { _ in nil }, isOffline: { [offline] in offline.on })
         await manager.start()
         return (manager, fetcher)
     }
@@ -96,11 +100,34 @@ import Testing
         m.beforeStoreForTesting = { await gate.pass($0) }
         m.download(songs("c1"), reason: .song)
         #expect(await eventually { gate.isWaiting("c1") })
-        #expect(await m.store.entry(songId: "c1") == old, "while the new copy arrives the cached one still plays")
+        // Fix round 1 (I3): the cached copy is already the download while the new copy arrives, and still plays.
+        let kept = try #require(await m.store.entry(songId: "c1"))
+        #expect(kept.kind == .download && kept.quality == .mp3Low && kept.fileName == old.fileName)
         #expect(exists(m, old.fileName))
         gate.release("c1")
         await m.settled()
         let new = try #require(await m.store.entry(songId: "c1"))
         #expect(new.kind == .download && new.quality == .original && exists(m, new.fileName))
+    }
+
+    /// Fix round 1 (I3, controller ruling): offline, Download keeps the cached copy as the download at once, so cache
+    /// upkeep can't take it; back online it is replaced at the download quality.
+    @Test func offlineDownloadKeepsTheCopyThenReplacesIt() async throws {
+        let (m, f) = await makeManager(quality: .original)
+        m.preDownload(songs("c1"), quality: .mp3Low); await m.settled()
+        offline.on = true
+        m.networkChanged()
+        m.download(songs("c1"), reason: .song); await m.settled()
+        let kept = try #require(await m.store.entry(songId: "c1"))
+        #expect(kept.kind == .download && kept.quality == .mp3Low && kept.reasons == [.song], "kept as the download at once")
+        try await m.store.evictCache(limit: 0, protecting: [])   // cache upkeep over the limit
+        #expect(await m.store.entry(songId: "c1")?.kind == .download, "still on the phone")
+        #expect(fetches(f, "c1", format: "raw") == 0, "nothing fetched offline")
+        offline.on = false
+        m.networkChanged(); await m.settled()
+        let replaced = try #require(await m.store.entry(songId: "c1"))
+        #expect(replaced.kind == .download && replaced.quality == .original && replaced.reasons == [.song])
+        #expect(fetches(f, "c1", format: "raw") == 1)
+        #expect(await eventually { !self.exists(m, kept.fileName) })
     }
 }

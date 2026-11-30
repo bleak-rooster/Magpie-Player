@@ -15,6 +15,7 @@ final class CountingResumableFetcher: ResumableAudioFetching, @unchecked Sendabl
     private var _started: [String] = []
     private var _cancelled: [String] = []
     private var _finished: Set<String> = []
+    private var _waiting: [String: CheckedContinuation<Void, Error>] = [:]
     private var _adopted: Set<String> = []
     private var _retained: [Set<String>] = []
 
@@ -34,8 +35,14 @@ final class CountingResumableFetcher: ResumableAudioFetching, @unchecked Sendabl
         report?(received, 10_000)
     }
 
-    /// Lets the fetch of `key` deliver its file.
-    func finish(_ key: String) { lock.withLock { _ = _finished.insert(key) } }
+    /// Lets the fetch of `key` deliver its file (fix round 1, M3: a continuation, no polling).
+    func finish(_ key: String) {
+        let waiter: CheckedContinuation<Void, Error>? = lock.withLock {
+            _finished.insert(key)
+            return _waiting.removeValue(forKey: key)
+        }
+        waiter?.resume()
+    }
 
     func fetch(_ url: URL, allowsCellular: Bool) async throws -> (file: URL, mimeType: String?) {
         throw URLError(.unsupportedURL)
@@ -50,13 +57,23 @@ final class CountingResumableFetcher: ResumableAudioFetching, @unchecked Sendabl
             _maxInFlight = max(_maxInFlight, _inFlight.count + _adopted.count)
         }
         defer { lock.withLock { _ = _inFlight.removeValue(forKey: job.key) } }
-        while !lock.withLock({ _finished.contains(job.key) }) {
-            if Task.isCancelled {
-                lock.withLock { _cancelled.append(job.key) }
-                throw CancellationError()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                let now: Result<Void, Error>? = lock.withLock {
+                    if _finished.contains(job.key) { return .success(()) }
+                    if Task.isCancelled { _cancelled.append(job.key); return .failure(CancellationError()) }
+                    _waiting[job.key] = continuation
+                    return nil
+                }
+                if let now { continuation.resume(with: now) }
             }
-            await Task.yield()
-            try? await Task.sleep(for: .milliseconds(2))
+        } onCancel: {
+            let waiter: CheckedContinuation<Void, Error>? = lock.withLock {
+                guard let waiter = _waiting.removeValue(forKey: job.key) else { return nil }
+                _cancelled.append(job.key)
+                return waiter
+            }
+            waiter?.resume(throwing: CancellationError())
         }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let file = directory.appending(path: "bg-\(UUID().uuidString).tmp")
@@ -184,7 +201,40 @@ final class CountingResumableFetcher: ResumableAudioFetching, @unchecked Sendabl
         #expect(queued.allSatisfy { $0.connectionAttempts == 0 && !$0.awaitingVerdict }, "no attempt counted")
         #expect(m.failed.isEmpty && m.activity.allSatisfy { !$0.isFailed })
         let kept = Set(queued.map { key($0.songId) })
-        #expect(f.retained.allSatisfy { kept.isSubset(of: $0) }, "their partials and resume data are kept")
+        m.prunePartials()   // fix round 1 (M2): what a prune would keep, asked for directly
+        #expect(f.retained.last.map { kept.isSubset(of: $0) } == true, "their partials and resume data are kept")
+    }
+
+    /// Fix round 1 (I1): tasks the system kept are never drained: they may be receiving. The count returns to the cap
+    /// as they finish.
+    @Test func claimedKeptTasksAreNeverDrained() async {
+        let (m, f) = await makeManager()
+        f.adopt([key("s1"), key("s2"), key("s3")])
+        m.download(songs(4), reason: .song)
+        #expect(await eventually { f.inFlight == 3 }, "all three kept tasks are claimed")
+        m.pump()   // above the cap, no progress reported yet
+        #expect(f.cancelled.isEmpty, "none is cancelled")
+        #expect(running(m) == 3)
+        f.finish(key("s1"))
+        #expect(await eventually { m.status(for: ["s1"]) == .downloaded && !m.jobs.contains { $0.songId == "s1" } })
+        #expect(running(m) <= 2 && !f.started.contains(key("s4")), "back at the cap: s4 waits")
+        f.finish(key("s2"))
+        #expect(await eventually { f.started.contains(key("s4")) })
+        #expect(running(m) <= 2)
+    }
+
+    /// Fix round 1 (I1): a run holding bytes from before (resume data) is never drained; one without is.
+    @Test func aRunWithAPartialIsNeverDrained() async throws {
+        prefs.concurrent = 3
+        let (m, f) = await makeManager()
+        m.download(songs(3), reason: .song)
+        #expect(await eventually { f.inFlight == 3 })
+        try PartialDownloads(directory: m.store.partialsDirectory).saveResumeData(Data(count: 10), key: key("s3"))
+        prefs.concurrent = 2
+        m.retryWaiting()
+        #expect(await eventually { f.cancelled == [key("s2")] }, "the latest without bytes goes back, not s3")
+        #expect(f.inFlightKeys.contains(key("s3")))
+        #expect(m.jobs.first { $0.songId == "s3" }?.isRunning == true)
     }
 
     @Test func capChangeAppliesAtOnce() async {

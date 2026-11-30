@@ -211,6 +211,17 @@ public actor AudioStore {
                     downloadsLimit: downloadsLimit, keepOldAudio: false)
     }
 
+    /// Round 30 B fix round 1 (I3, D405): `replace`, with the old audio left for the caller to remove once playback
+    /// can't be holding it (as `replaceCache`). Kind, reasons and lastPlayed carry over.
+    @discardableResult
+    public func replaceKeepingOldAudio(songId: String, with temporaryFile: URL, quality: StreamQuality,
+                                       fileExtension: String, downloadsLimit: Int64? = nil) throws -> CacheReplacement {
+        let old = index.entries[songId]?.fileName
+        let entry = try replace(songId: songId, with: temporaryFile, quality: quality, fileExtension: fileExtension,
+                                downloadsLimit: downloadsLimit, keepOldAudio: true)
+        return CacheReplacement(entry: entry, oldFileName: entry.fileName == old ? nil : old)
+    }
+
     /// `keepOldAudio`: the old copy's sidecar goes but its audio stays (`replaceCache`).
     private func replace(songId: String, with temporaryFile: URL, quality: StreamQuality, fileExtension: String,
                          downloadsLimit: Int64? = nil, keepOldAudio: Bool) throws -> AudioEntry {

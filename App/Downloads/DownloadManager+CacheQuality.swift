@@ -180,18 +180,18 @@ extension DownloadManager {
     // MARK: - Round 30 B: a download over a cached copy (D405)
 
     /// Round 30 B (owner, 2026-11-30): a download of a song whose phone copy is a cached one at another quality
-    /// fetches the download quality as its own version (D405). A download already on the phone only gains the reason.
+    /// fetches the download quality as its own version (D405; fix round 1 I3: after the copy is kept as the download).
+    /// A download already on the phone only gains the reason.
     nonisolated static func isNewVersion(_ kind: Kind, of entry: AudioEntry, quality: StreamQuality) -> Bool {
         guard case .download = kind else { return false }
         return entry.kind == .cache && entry.quality != quality
     }
 
-    /// The same, from the mirrors (the scheduler's view).
-    func isNewVersion(_ job: Job) -> Bool {
-        guard case .download = job.kind, kind(of: job.songId) == .cache, let have = localQualities[job.songId] else {
-            return false
-        }
-        return have != job.quality
+    /// Round 30 B fix round 1 (I3): the cached copy was kept as the download; the download quality follows as a
+    /// replacement, fetched when the network allows (offline or Wi-Fi only on mobile data, it waits).
+    func queueUpgrade(_ job: Job) {
+        guard !jobs.contains(where: { $0.songId == job.songId && $0.kind == .replace }) else { return }
+        jobs.append(Job(kind: .replace, metadata: job.metadata, quality: job.quality))
     }
 
     /// Round 30 B (D405): the cached copy a download replaced: removed once playback can't be holding it.

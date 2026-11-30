@@ -27,8 +27,9 @@ private let lowData = NetworkStatus(isConnected: true, isCellular: false, isCons
         try? FileManager.default.removeItem(at: tmp)
     }
 
+    let transport = HostSwitchTransport()
+
     func signedInModel(fetcher: FakeFetcher, network: FakeNetwork) async throws -> AppModel {
-        let transport = HostSwitchTransport()
         transport.inner.stub(pathSuffix: "/rest/ping", body: ok)
         transport.inner.stub(method: "POST", pathSuffix: "/auth/login", body: loginJSON)
         transport.inner.stub(pathSuffix: "/rest/scrobble", body: ok)
@@ -91,6 +92,34 @@ private let lowData = NetworkStatus(isConnected: true, isCellular: false, isCons
         #expect(await eventually { self.engine.setItemsCalls.last?.items.last?.1.isFileURL == true })
         model.player.next()
         #expect(model.player.currentURL?.isFileURL == true, "Low Data Mode counts as mobile (D280)")
+    }
+
+    /// Fix round 1 (M4): offline nothing is streamed: the cached copy plays.
+    @Test func offlineKeepsTheCache() async throws {
+        let model = try await signedInModel(fetcher: FakeFetcher(), network: FakeNetwork(.wifi))
+        _ = try await cache(model, at: .opusMedium)
+        model.updatePreferences { $0.playback.wifi = .original }
+        model.setOfflineMode(on: true)
+        defer { model.setOfflineMode(on: false) }
+        #expect(await eventually { model.isOffline })
+        model.player.next()
+        #expect(model.player.queue.current?.song.id == "c1")
+        #expect(model.player.currentURL?.isFileURL == true, "offline: the phone's copy")
+    }
+
+    /// Fix round 1 (M4): while the server is suspect a stream would likely fail: the cached copy plays.
+    @Test func suspectKeepsTheCache() async throws {
+        let model = try await signedInModel(fetcher: FakeFetcher(), network: FakeNetwork(.wifi))
+        model.useReachabilityClock(ManualReachabilityClock())
+        _ = try await cache(model, at: .opusMedium)
+        transport.setDown(["music.example"])
+        await #expect(throws: URLError.self) { _ = try await model.request { try await $0.albumList(.newest, size: 1, offset: 0) } }
+        #expect(model.reachability.isSuspect && !model.isOffline)
+        model.updatePreferences { $0.playback.wifi = .original }
+        model.player.next()
+        #expect(model.player.queue.current?.song.id == "c1")
+        #expect(model.player.currentURL?.isFileURL == true, "suspect: the phone's copy")
+        transport.setDown([])
     }
 
     @Test func downloadAlwaysPlaysFromThePhone() async throws {
