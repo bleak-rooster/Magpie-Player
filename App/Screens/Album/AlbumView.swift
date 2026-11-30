@@ -109,7 +109,7 @@ struct AlbumView: View {
         let album = shown.album
         let songs = album.songs ?? []
         return VStack(spacing: Tokens.Spacing.l) {
-            if shown.source == .phoneCopy { PhoneCopyNote(retry: load) }
+            PhoneSourceNote(source: shown.source, retry: load)   // Round 30 C fix round 1 (I1): checking or couldn’t reach
             VStack(spacing: Tokens.Spacing.s) {
                 Artwork(album.coverArtId, side: 260) { SleeveArt(image: $0, side: 260) }
                     .reloadArtworkMenu(shown.source == .server ? album.coverArtId : nil)
@@ -208,12 +208,25 @@ struct AlbumView: View {
             return
         }
         let target = model.downloads
+        // Round 30 C (D411): the library hasn't answered yet: the phone's copy now, the server's page when it answers.
+        // Fix round 1 (I1): with "Checking your library…" until the read answers or fails.
+        var phoneFirst: (mark: [UUID], songIds: Set<String>, page: OfflineAlbumPage)?
+        if model.showsPhoneFirst, onScreen?.isPhone ?? true, let page = await model.offlineCatalog.albumPage(id: albumId) {
+            show(.shown(Shown(page, source: .phoneChecking)))
+            phoneFirst = (model.phoneFirstQueueMark(), Set((page.album.songs ?? []).map(\.id)), page)
+        }
         do {
             var loaded = try await model.request { [albumId] in try await $0.album(id: albumId) }
             loaded.songs = loaded.songs.map(model.swappingFlowCopies)   // Y6: an Aurral copy plays as the library's
             var server = Shown(album: loaded, source: .server)
             server.target = target   // fix round 1 (review M1)
-            show(.shown(server))
+            // Played from the copy: the server's page at the next visit (the page is still recorded below); the library has
+            // answered, so the checking note goes (fix round 1, M2).
+            if let phoneFirst, !model.phoneFirstMayReplace(since: phoneFirst.mark, pageSongIds: phoneFirst.songIds) {
+                show(.shown(Shown(phoneFirst.page, source: .phone)))
+            } else {
+                show(.shown(server))
+            }
             model.noteAlbumSongCounts([loaded])   // P1: backfills downloads saved without the album's count
             model.noteFavourite(.album(loaded.id), loaded.starred)   // R7
             await model.recordAlbumPage(loaded, songs: loaded.songs ?? [], into: target)   // round 28 O3 (O2's D333)
