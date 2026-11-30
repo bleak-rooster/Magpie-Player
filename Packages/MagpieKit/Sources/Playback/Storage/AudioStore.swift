@@ -431,20 +431,35 @@ public actor AudioStore {
     /// the file system's error when the folder is there and can't be removed (the switch then stays unfinished).
     public nonisolated static func eraseScope(root: URL, scope: String) throws {
         guard scope.wholeMatch(of: /[A-Za-z0-9_-]{1,64}/) != nil else { throw AudioStoreError.invalidFile }
-        let folder = root.appending(path: "Magpie/Audio").appending(path: scope, directoryHint: .isDirectory)
-        do {
-            try FileManager.default.removeItem(at: folder)
-        } catch let error as CocoaError where error.code == .fileNoSuchFile {
-            return   // already gone
-        }
+        try removeScopeFolder(root.appending(path: "Magpie/Audio").appending(path: scope, directoryHint: .isDirectory))
     }
 
     /// Sign-out: the whole scope goes.
     public func eraseScope() {
-        try? FileManager.default.removeItem(at: directory)
+        try? Self.removeScopeFolder(directory)
         index = Index()
         recordsCache = nil   // Round 28 O2: the records and lyrics went with the folder
         reconcilePending = false
+    }
+
+    /// Round 30 B fix round 1 (security I2): removes `Magpie/Audio/<scope>` without following a link. `Audio` and
+    /// `Magpie` must be real folders (checked with `lstat`, not followed), or nothing is removed; the scope itself is
+    /// removed by its own name without a trailing slash, so a link there is unlinked and its target left alone.
+    nonisolated static func removeScopeFolder(_ folder: URL) throws {
+        let audio = folder.deletingLastPathComponent(), magpie = audio.deletingLastPathComponent()
+        for parent in [magpie, audio] {
+            var info = stat()
+            var path = parent.path(percentEncoded: false)
+            while path.count > 1, path.hasSuffix("/") { path.removeLast() }   // "link/" would be followed
+            guard lstat(path, &info) == 0 else { return }   // no parent: nothing to remove
+            guard info.st_mode & S_IFMT == S_IFDIR else { throw AudioStoreError.invalidFile }   // a link or a file
+        }
+        let target = audio.appending(path: folder.lastPathComponent, directoryHint: .notDirectory)
+        do {
+            try FileManager.default.removeItem(at: target)
+        } catch let error as CocoaError where error.code == .fileNoSuchFile {
+            return   // already gone
+        }
     }
 
     /// `removeCache`, sparing the songs `sparing` answers at removal time: what playback holds can change while the
