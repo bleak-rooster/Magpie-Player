@@ -158,21 +158,32 @@ struct PagedRead<Item> {
         switch LetterIndex.move(toOffset: offset, windowStart: windowStart, windowEnd: windowEnd,
                                 forwardLimit: pageSize * 3) {
         case .scroll(let n):
-            scrollNear(n, letter: letter)
+            await land(letter, near: n)
         case .pageForward(let target):
             for _ in 0..<5 where windowEnd <= target && !exhausted && moreError == nil {
                 if loadingMore { try? await Task.sleep(for: .milliseconds(50)) } else { await loadMore() }
             }
-            scrollNear(target - windowStart, letter: letter)
+            await land(letter, near: target - windowStart)
         case .restart(let target):
             if exhausted, windowStart == 0, target >= windowEnd, let last = current.last { return scroll(to: last) }
-            await restart(at: target)
+            await restart(at: target, letter: letter)
         }
+    }
+
+    /// Round 30 F fix round 1 (owner item 13, 2026-11-30; M1, D425): the letter's run, read on a few pages when it
+    /// isn't loaded yet, so a jump lands on the letter rather than on whatever row the server's offset pointed at.
+    private func land(_ letter: String, near n: Int) async {
+        for _ in 0..<3 where !Task.isCancelled && !exhausted && moreError == nil && !loadingMore
+            && LetterIndex.loadedTarget(letter, sections: sections, windowStart: windowStart, complete: false) == nil {
+            await loadMore()
+        }
+        scrollNear(n, letter: letter)
     }
 
     /// Loads the window from `offset` and shows its first item. Past the end (a letter after the last name: the seek
     /// gives the list's end) it loads the last page instead and shows the last item, so the list never empties (I1).
-    private func restart(at offset: Int) async {
+    /// Fix round 1 (D425): a window that doesn't start on the letter lands on the letter (or the next one) in it.
+    private func restart(at offset: Int, letter: String) async {
         generation += 1
         let mine = generation
         guard var page = try? await read(offset), mine == generation else { return }
@@ -187,16 +198,27 @@ struct PagedRead<Item> {
         }
         guard !page.items.isEmpty else { return }
         apply(page, at: start)
-        if let first = items.value?.first { scroll(to: first) }
+        if sections.first?.key == letter, let first = items.value?.first { return scroll(to: first) }
+        await land(letter, near: 0)
     }
 
-    /// The letter's first loaded run when it has one, else about `n` rows into the window.
+    /// The letter's first loaded run when it has one. Else (fix round 1, D425: never an earlier letter, which showed the
+    /// "#" rows) the first loaded run at or after about `n` rows in that is filed under a later letter; else the last
+    /// row. "#" itself goes about `n` rows in, as before.
     private func scrollNear(_ n: Int, letter: String) {
         guard let current = items.value, !current.isEmpty else { return }
         if let i = LetterIndex.loadedTarget(letter, sections: sections, windowStart: windowStart, complete: false) {
             return scroll(to: current[i])
         }
-        scroll(to: current[min(max(n, 0), current.count - 1)])
+        let near = min(max(n, 0), current.count - 1)
+        guard letter != "#", let wanted = LetterIndex.letters.firstIndex(of: letter) else {
+            return scroll(to: current[near])
+        }
+        let later = sections.first { run in
+            run.range.upperBound > near && run.key != "#" && (LetterIndex.letters.firstIndex(of: run.key) ?? 0) >= wanted
+        }
+        if let later { return scroll(to: current[max(later.range.lowerBound, near)]) }
+        scroll(to: current[current.count - 1])
     }
 
     private func scroll(to item: Item) {

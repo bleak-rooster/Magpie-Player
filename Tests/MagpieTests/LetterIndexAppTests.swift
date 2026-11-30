@@ -133,15 +133,15 @@ import Testing
         #expect(list.scrollRequest?.id == "b 100")
     }
 
+    /// Round 30 F (D424): in the bar's own frame, 8 pt of padding then 13 pt a letter; no measured height.
     @Test func barMapsTouchToLetters() {
-        let h: CGFloat = 270   // 10 pt a letter
-        #expect(LetterIndexBar.letter(atY: 0, height: h) == "#")
-        #expect(LetterIndexBar.letter(atY: 15, height: h) == "A")
-        #expect(LetterIndexBar.letter(atY: 265, height: h) == "Z")
-        #expect(LetterIndexBar.letter(atY: -40, height: h) == "#")
-        #expect(LetterIndexBar.letter(atY: 900, height: h) == "Z")
-        #expect(LetterIndexBar.letter(atY: .nan, height: h) == "#")
-        #expect(LetterIndexBar.letter(atY: 10, height: 0) == "#")
+        #expect(LetterIndexBar.letter(atBarY: 0) == "#")
+        #expect(LetterIndexBar.letter(atBarY: 8 + 1.5 * 13) == "A")
+        #expect(LetterIndexBar.letter(atBarY: 8 + 26.5 * 13) == "Z")
+        #expect(LetterIndexBar.letter(atBarY: -40) == "#")
+        #expect(LetterIndexBar.letter(atBarY: 900) == "Z")
+        #expect(LetterIndexBar.letter(atBarY: .nan) == nil)
+        #expect(LetterIndexBar.letter(atBarY: .greatestFiniteMagnitude) == "Z")
     }
 
     @Test func artistsSortAsNavidromeDoes() {

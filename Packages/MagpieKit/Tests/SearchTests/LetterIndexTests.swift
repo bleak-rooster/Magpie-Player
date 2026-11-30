@@ -94,7 +94,8 @@ struct LetterIndexTests {
         #expect(try await LetterIndex.seek("#", total: titles.count, nameAt: at) == 0)
         #expect(try await LetterIndex.seek("B", total: titles.count, nameAt: at) == 2)    // no B: C
         #expect(try await LetterIndex.seek("U", total: titles.count, nameAt: at) == 12)   // past T: the other scripts
-        #expect(await probes.n <= 6 * 6)
+        let reads = await probes.n
+        #expect(reads <= 6 * 8, "\(reads)")   // Round 30 F fix round 1 (D425): a probe that reaches is checked against the next name
     }
 
     @Test func seekWithoutATotalGallopsAndIsBounded() async throws {
@@ -105,7 +106,8 @@ struct LetterIndexTests {
         let probes = Probes()
         @Sendable func at(_ i: Int) async -> String? { await probes.count(); return i < titles.count ? titles[i] : nil }
         #expect(try await LetterIndex.seek("M", total: nil, nameAt: at) == 12 * 200)
-        #expect(await probes.n <= 2 * 14)
+        let reads = await probes.n
+        #expect(reads <= 3 * 14, "\(reads)")   // Round 30 F fix round 1 (D425): a probe that reaches is checked against the next name
         #expect(try await LetterIndex.seek("A", total: nil, nameAt: at) == 0)
         // Every name sorts before the letter: the end of the list.
         #expect(try await LetterIndex.seek("Z", total: nil, nameAt: at) == 5_000)
