@@ -283,8 +283,14 @@ struct AlbumLetterGrid: View {
             guard let index = albums.firstIndex(where: { $0.id == request.id }) else {
                 return proxy.scrollTo(request.id, anchor: .top)
             }
-            proxy.scrollToLetter(index: index, sections: sections, itemCount: albums.count, barShown: barShown,
-                                 rowLength: columns) { albums[$0].id }
+            let jump = { [albums, sections, barShown, columns] in
+                proxy.scrollToLetter(index: index, sections: sections, itemCount: albums.count, barShown: barShown,
+                                     rowLength: columns) { albums[$0].id }
+            }
+            jump()
+            // Round 30 F fix round 1 (D425): a long jump through rows not laid out yet lands on the grid's estimate of
+            // where they are; once they are laid out (the next turn of the main loop), the same jump lands exactly.
+            DispatchQueue.main.async { jump() }
         }
     }
 

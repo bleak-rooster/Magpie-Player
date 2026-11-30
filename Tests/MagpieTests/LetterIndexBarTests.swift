@@ -3,10 +3,10 @@ import SwiftUI
 import Testing
 @testable import Magpie
 
-/// Round 30 F (owner item 13, 2026-11-30): a touch on the A–Z bar picks the letter under the finger, whatever the bar
-/// has measured so far (D424). The bar's slots are fixed (8 pt of padding, then `minSlot` a letter), so the letter comes
-/// from the touch's place in the bar's own frame, the frame the drag reports in, never from a height measured
-/// separately (one not measured yet read 0, and sent every touch to "#").
+/// Round 30 F (owner item 13, 2026-11-30; D424, hardening): a touch on the A–Z bar picks the letter under the finger
+/// from the touch's place in the bar's own frame (8 pt of padding, then `minSlot` a letter), with no measured height.
+/// Fix round 1 (I1): the old height was measured on that frame before any touch (always 367 pt), so its 0 case wasn't
+/// reachable and wasn't the owner's cause (the server's order was, D425); these pin the simpler mapping.
 @MainActor @Suite struct LetterIndexBarTests {
     /// The middle of `letter`'s slot, in the bar's frame (padding included), as a drag reports it.
     static func middle(of letter: String) -> CGFloat {
@@ -23,8 +23,8 @@ import Testing
         #expect(LetterIndexBar.neededHeight == LetterIndexBar.barHeight)
     }
 
-    /// The owner's bug (RED: `letter(atY:height:)` gave "#" for heights 0, −16, NaN and ∞, and the wrong letter for a
-    /// stale one): the mapping no longer takes a height at all, so a mid-bar touch on M is M from the first touch.
+    /// The old mapping (`letter(atY:height:)`) gave "#" for heights 0, −16, NaN and ∞, and the wrong letter for a
+    /// stale one; unreachable in practice): the mapping no longer takes a height, so a mid-bar touch on M is M.
     @Test func aMidBarTouchNeverGoesToHash() {
         #expect(LetterIndexBar.letter(atBarY: Self.middle(of: "M")) == "M")
         #expect(LetterIndexBar.letter(atBarY: Self.middle(of: "A")) == "A")

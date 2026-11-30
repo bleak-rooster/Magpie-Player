@@ -46,8 +46,7 @@ private func ok(_ body: String = "") -> Data {
     }
 
     /// Signed in to a fake library of 325 albums, artists, songs and playlists named as `names`.
-    func signedInModel() async throws -> AppModel {
-        let names = Self.names
+    func signedInModel(names: [String] = LetterJumpAppTests.names) async throws -> AppModel {
         transport.inner.stub(pathSuffix: "/rest/ping", body: ok())
         transport.inner.stub(method: "POST", pathSuffix: "/auth/login", body: loginJSON)
         transport.inner.stub(pathSuffix: "/rest/getAlbumList2") { request in
@@ -167,6 +166,37 @@ private func ok(_ body: String = "") -> Data {
         await expectLanded(frames, "R", "small covers, R")
         await touch("E", driver, frames)
         await expectLanded(frames, "E", "small covers, E")
+    }
+
+    /// Fix round 1 (M1, D425): Navidrome's own order. It sorts albums by a sort name (sort tag, leading quotes,
+    /// brackets and "¡" "¿" dropped, articles dropped, case and accents folded), so "¿Quién Será?" (filed under "#")
+    /// sits among the Q's and "¡Forward, Russia!" among the F's.
+    static let serverOrdered: [String] = {
+        func key(_ name: String, _ sortName: String?) -> String {
+            let s = (sortName ?? name).drop { "“”‘’'\"([{¡¿ ".contains($0) }
+            return String(LetterIndex.sortName(String(s), ignoringArticles: LetterIndex.navidromeArticles))
+                .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+        }
+        var rows: [(String, String?)] = names.map { ($0, nil) }
+        rows += [("The Beatles", nil), ("a-ha Hunting High and Low", nil), ("Ágætis byrjun", nil), ("10cc", nil),
+                 ("bjork post", nil), ("¡Forward, Russia!", nil), ("“Heroes”", nil), ("¿Quién Será?", nil),
+                 ("¡Viva la Vida!", nil), ("(What's the Story) Morning Glory?", nil), ("[Mirror Ball]", nil),
+                 ("\"Kids\"", nil), ("'74 Jailbreak", nil), ("Magical Mystery Tour", "Beatles Magical Mystery Tour")]
+        return rows.sorted { key($0.0, $0.1) < key($1.0, $1.1) }.map(\.0)
+    }()
+
+    /// Owner item 13's cause (M1): over the server's order, a jump to S, T, I, G or W (the letters whose seek met a
+    /// name out of our order) lands on that letter, never on a "#" album.
+    @Test func albumsJumpOverTheServersOrder() async throws {
+        let model = try await signedInModel(names: Self.serverOrdered)
+        let driver = LetterIndexDriver()
+        let (window, frames) = try await host(AlbumsListView(), model: model, driver: driver)
+        defer { window.isHidden = true }
+        #expect(await eventually(10) { frames.frames["letter-header-#-0"] != nil }, "the first page")
+        for letter in ["S", "T", "I", "G", "W", "C"] {
+            await touch(letter, driver, frames)
+            await expectLanded(frames, letter, "server order, \(letter)")
+        }
     }
 
     enum Screen: String, CaseIterable, CustomStringConvertible, Sendable {

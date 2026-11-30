@@ -55,6 +55,41 @@ struct LetterIndexServerOrderTests {
         #expect(try await LetterIndex.seek("#", total: albums.count, nameAt: at) == 0)
     }
 
+    /// The same over libraries of other sizes (a probe meets different names), with and without a known total.
+    @Test(arguments: [0, 3, 4, 13, 17, 30, 61])
+    func everyLetterSeeksRightWhateverTheLibrarySize(extraHash: Int) async throws {
+        let albums = (0..<extraHash).map { String(format: "%03d Nights", $0) } + Self.albums
+        @Sendable func at(_ i: Int) async -> String? { i >= 0 && i < albums.count ? albums[i] : nil }
+        for known in [true, false] {
+            for letter in LetterIndex.letters.dropFirst() {
+                let found = try await LetterIndex.seek(letter, total: known ? albums.count : nil,
+                                                       ignoringArticles: LetterIndex.navidromeArticles, nameAt: at)
+                let want = Self.expected(letter, in: albums)
+                #expect(found == want, "\(extraHash) \(known) \(letter): \(found) (\(found < albums.count ? albums[found] : "end")), not \(want)")
+            }
+        }
+    }
+
+    /// The hosted tests' library (13 "#" albums first): every letter, galloping as Library › Albums does.
+    @Test func theHostedLibrarySeeksRight() async throws {
+        var rows: [(String, String?)] = (1...13).map { (String(format: "%02d Days", $0), nil) }
+        for c in UInt8(ascii: "A")...UInt8(ascii: "Z") {
+            rows += (1...12).map { (String(format: "%@ane %02d", String(UnicodeScalar(c)), $0), nil) }
+        }
+        rows += [("The Beatles", nil), ("a-ha Hunting High and Low", nil), ("Ágætis byrjun", nil), ("10cc", nil),
+                 ("bjork post", nil), ("¡Forward, Russia!", nil), ("“Heroes”", nil), ("¿Quién Será?", nil),
+                 ("¡Viva la Vida!", nil), ("(What's the Story) Morning Glory?", nil), ("[Mirror Ball]", nil),
+                 ("\"Kids\"", nil), ("'74 Jailbreak", nil), ("Magical Mystery Tour", "Beatles Magical Mystery Tour")]
+        let albums = rows.sorted { Self.serverKey($0.0, sortName: $0.1) < Self.serverKey($1.0, sortName: $1.1) }.map(\.0)
+        @Sendable func at(_ i: Int) async -> String? { i >= 0 && i < albums.count ? albums[i] : nil }
+        for letter in LetterIndex.letters.dropFirst() {
+            let found = try await LetterIndex.seek(letter, total: nil, ignoringArticles: LetterIndex.navidromeArticles,
+                                                   nameAt: at)
+            let want = Self.expected(letter, in: albums)
+            #expect(found == want, "\(letter): \(found) (\(found < albums.count ? albums[found] : "end")), not \(want)")
+        }
+    }
+
     /// A paged list's loaded runs: an album whose sort tag files it elsewhere ("Magical Mystery Tour" among the B's)
     /// makes an M run out of place; a jump to M goes to the M run in order, not that one.
     @Test func aLoadedLetterSkipsARunOutOfOrder() {

@@ -64,9 +64,19 @@ struct LetterSectionHeader: View {
             .accessibilityLabel(Self.accessibilityLabel(key))
             .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier(Self.id(run))
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { probe?(Self.id(run), $0) }
+            // Round 30 F fix round 1: keyed by the header's id too, so a header that takes another's place exactly (a
+            // window started again at a new letter) still reports (tests' probe only).
+            .onGeometryChange(for: ProbeKey.self) { ProbeKey(id: Self.id(run), frame: $0.frame(in: .global)) } action: {
+                probe?($0.id, $0.frame)
+            }
             .id(Self.id(run))
     }
+}
+
+/// A header's id and where it is (the probe's value).
+private struct ProbeKey: Equatable {
+    var id: String
+    var frame: CGRect
 }
 
 extension EnvironmentValues {

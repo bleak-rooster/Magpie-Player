@@ -10,10 +10,11 @@ import SwiftUI
 /// adjustable "Letter index" (swipe up or down moves through the letters that have items). It steps aside at
 /// accessibility text sizes, and when the screen is too short for 27 letters (D15); the list stays usable.
 ///
-/// Round 30 F (owner, 2026-11-30): a touch picks the letter from where it is in the bar's own frame, the frame the drag
-/// reports in. The slots are fixed (`padding`, then `minSlot` a letter), so nothing is measured. The bar used to divide by
-/// a height it measured itself, which reads 0 until its first geometry callback (and again each time the bar comes back:
-/// after a search, past the keyboard, on a new screen), and a touch then picked "#" (D424).
+/// Round 30 F (owner, 2026-11-30; D424, hardening): a touch picks the letter from where it is in the bar's own frame,
+/// the frame the drag reports in. The slots are fixed (`padding`, then `minSlot` a letter), so nothing is measured. The
+/// bar used to divide by a height it measured on that same frame (always 367 pt by the time a touch came), so this was
+/// not the owner's "#" landing (that was the server's order, D425); it only removes a needless dependency and a
+/// conversion that could trap on a huge location.
 struct LetterIndexBar: View {
     /// Letters with items: shown in full ink, the rest dimmed (they still go to the nearest letter).
     let available: Set<String>
@@ -21,7 +22,9 @@ struct LetterIndexBar: View {
     /// The bubble the drag drives (R2); VoiceOver's adjusting doesn't show it.
     var bubble: LetterBubbleState?
     @State private var current: String?
+    #if DEBUG
     @Environment(\.letterIndexDriver) private var driver
+    #endif
     private let themed = Themed()
 
     /// Below this a letter's slot is too small to read or hit.
@@ -73,8 +76,10 @@ struct LetterIndexBar: View {
             }
         }
         .accessibilityIdentifier("letter-index")
+        #if DEBUG
         .onAppear { driver?.attach(touch: { touch(atBarY: $0) }, lift: { lift() }) }
         .onDisappear { driver?.detach() }
+        #endif
     }
 
     /// A finger at `y` in the bar's frame: its letter, a tick and the bubble.
@@ -105,9 +110,10 @@ struct LetterIndexBar: View {
     }
 }
 
+#if DEBUG
 /// Tests only (Round 30 F, D424): touches the A–Z bar over a list as a finger does, through the bar's own mapping and
 /// pick, so hosted tests can jump the real screens. Set with `.environment(\.letterIndexDriver, …)`; the app never sets
-/// it.
+/// it. Fix round 1 (M3): Debug builds only (the hosted Release leg builds with DEBUG too), so a shipped app has no hook.
 @MainActor final class LetterIndexDriver {
     private var touch: ((CGFloat) -> Void)?
     private var lift: (() -> Void)?
@@ -131,6 +137,7 @@ struct LetterIndexBar: View {
         lift?()
     }
 }
+#endif
 
 extension EnvironmentValues {
     /// Round 24 (owner, 2026-11-08): the A–Z bar is on screen over this list (set by `.letterIndex`), so a list of more
@@ -140,8 +147,10 @@ extension EnvironmentValues {
     /// touch and VoiceOver) but the list keeps its layout: margins and headers stay as they were, so nothing under the
     /// results is rebuilt or reflowed, and clearing finds it as it was.
     @Entry var letterIndexCovered = false
-    /// Round 30 F (D424): tests only, the driver of the bar over this list.
+    #if DEBUG
+    /// Round 30 F (D424): tests only (Debug builds), the driver of the bar over this list.
     @Entry var letterIndexDriver: LetterIndexDriver?
+    #endif
 }
 
 extension View {

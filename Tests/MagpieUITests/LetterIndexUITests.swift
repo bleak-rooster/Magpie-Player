@@ -82,8 +82,12 @@ final class LetterIndexUITests: XCTestCase {
     /// forward), a letter further still (X: the window starts again there), one before the window (C) and "#" itself.
     @MainActor func testTapMLandsOnM() throws {
         let app = try openAlbums()
+        tap("S", in: app)   // fix round 1 (M1): its seek used to meet "¿Quién Será?" (filed "#", sorted among the Q's)
+        expectLanded(on: "Sane 01", in: app, "first touch, S, over the server's order")
+        tap("G", in: app)   // and "¡Forward, Russia!" among the F's
+        expectLanded(on: "Gane 01", in: app, "G, over the server's order")
         tap("M", in: app)
-        expectLanded(on: "Mane 01", in: app, "first touch, M")
+        expectLanded(on: "Mane 01", in: app, "M")
         attachShot(app, "albums-M")
         tap("X", in: app)
         expectLanded(on: "Xane 01", in: app, "X, far ahead")
@@ -116,8 +120,9 @@ final class LetterIndexUITests: XCTestCase {
 
     /// The same over a slow library (each answer 150 ms late, as a server across the internet): the first touch's seek
     /// takes a while, and a second letter picked meanwhile wins (I2).
-    @MainActor func testSlowLibraryTapLandsOnLetter() throws {
-        library.delay = .milliseconds(150)
+    @MainActor func testSlowLibraryTapLandsOnLetter() async throws {
+        library.stop()
+        library = try await FakeLibrary.start(delay: .milliseconds(150))
         let app = try openAlbums()
         tap("T", in: app)   // 241 albums in: past the first page and three more, so the window starts again at T
         expectLanded(on: "Tane 01", in: app, "slow library, first touch T")
@@ -156,6 +161,17 @@ final class LetterIndexUITests: XCTestCase {
                                  "the indicator sits left of the A–Z bar: \(indicator.frame) vs \(bar.frame)")
         XCTAssertGreaterThan(indicator.frame.height, bar.frame.height, "the indicator runs the list's height, past the bar")
         attachShot(app, "albums-indicator-beside-bar")
+        // Fix round 1 (M2): a tap at a tile's trailing edge, under the indicator's line, right after a scroll, still
+        // opens the album (the list goes; its bar with it).
+        app.swipeUp(velocity: .slow)
+        // A tile wholly in view, below the search field and above the tab bar.
+        let top = app.textFields["kind-search-albums"].frame.maxY + 40
+        let bottom = app.windows.firstMatch.frame.maxY - 140
+        let tile = app.buttons.matching(NSPredicate(format: "label ENDSWITH ', Corin Hale'")).allElementsBoundByIndex
+            .first { $0.exists && $0.frame.minY > top && $0.frame.maxY < bottom && $0.frame.maxX > indicator.frame.minX }
+        let edge = try XCTUnwrap(tile, "a tile under the indicator's line")
+        edge.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -3, dy: 0)).tap()
+        XCTAssertTrue(bar.waitForNonExistence(timeout: 5), "the tap at the tile's trailing edge opened the album")
     }
 
     /// On screen: it exists and its frame is inside the window (no hit-test, which fails outright for a tile scrolled
@@ -178,24 +194,47 @@ final class LetterIndexUITests: XCTestCase {
 /// Subsonic ping, Navidrome's `auth/login`, and `getAlbumList2` in Navidrome's alphabetical order with `size`/`offset`.
 /// Anything else is an empty "ok" (or `[]` for the native API), so other screens show nothing rather than fail sign-in.
 final class FakeLibrary: @unchecked Sendable {
-    /// 13 "#" albums, then 12 for each letter A to Z: 325, in the order Navidrome sorts them (no leading articles).
-    static let albums: [String] = (1...13).map { String(format: "%02d Days", $0) }
-        + (UInt8(ascii: "A")...UInt8(ascii: "Z")).flatMap { c in
-            (1...12).map { String(format: "%@ane %02d", String(UnicodeScalar(c)), $0) }
+    /// 13 "#" albums, 12 for each letter A to Z, and names a real library has, in the order Navidrome sorts them: by a
+    /// sort name (its sort tag, leading quotes, brackets and "¡" "¿" dropped, articles dropped, case and accents folded),
+    /// so "¿Quién Será?" sits among the Q's and "¡Forward, Russia!" among the F's (fix round 1, M1, D425).
+    static let albums: [String] = {
+        let articles = ["The", "El", "La", "Los", "Las", "Le", "Les", "Os", "As", "O", "A"]
+        func key(_ name: String, _ sortName: String?) -> String {
+            var plain = (sortName ?? name).drop { "“”‘’'\"([{¡¿ ".contains($0) }
+            for article in articles where plain.count > article.count + 1
+                && plain.prefix(article.count).compare(article, options: .caseInsensitive) == .orderedSame
+                && plain.dropFirst(article.count).first == " " {
+                plain = plain.dropFirst(article.count + 1)
+                break
+            }
+            return String(plain).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
         }
+        var rows: [(String, String?)] = (1...13).map { (String(format: "%02d Days", $0), nil) }
+        for c in UInt8(ascii: "A")...UInt8(ascii: "Z") {
+            rows += (1...12).map { (String(format: "%@ane %02d", String(UnicodeScalar(c)), $0), nil) }
+        }
+        rows += [("The Beatles", nil), ("a-ha Hunting High and Low", nil), ("Ágætis byrjun", nil), ("10cc", nil),
+                 ("bjork post", nil), ("¡Forward, Russia!", nil), ("“Heroes”", nil), ("¿Quién Será?", nil),
+                 ("¡Viva la Vida!", nil), ("(What's the Story) Morning Glory?", nil), ("[Mirror Ball]", nil),
+                 ("'74 Jailbreak", nil), ("Magical Mystery Tour", "Beatles Magical Mystery Tour")]
+        return rows.sorted { key($0.0, $0.1) < key($1.0, $1.1) }.map(\.0)
+    }()
 
     private let listener: NWListener
     private let queue = DispatchQueue(label: "fake-library")
-    /// How late each answer comes (a slow server).
-    var delay: DispatchTimeInterval = .never
+    /// How late each answer comes (a slow server). Fix round 1 (M5): set once, before the listener starts.
+    private let delay: DispatchTimeInterval
     private(set) var url = ""
 
-    private init(listener: NWListener) { self.listener = listener }
+    private init(listener: NWListener, delay: DispatchTimeInterval) {
+        self.listener = listener
+        self.delay = delay
+    }
 
-    static func start() async throws -> FakeLibrary {
+    static func start(delay: DispatchTimeInterval = .never) async throws -> FakeLibrary {
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
-        let library = FakeLibrary(listener: try NWListener(using: parameters))
+        let library = FakeLibrary(listener: try NWListener(using: parameters), delay: delay)
         let port: UInt16 = try await withCheckedThrowingContinuation { done in
             let once = Once()
             library.listener.stateUpdateHandler = { [listener = library.listener] state in

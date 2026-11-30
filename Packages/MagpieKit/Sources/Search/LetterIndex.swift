@@ -71,7 +71,8 @@ public enum LetterIndex {
 
     /// The first offset of a server-paged list (sorted by the server) whose name files at or after `letter`, by
     /// binary search over single-item reads (`nameAt` gives nil past the end). Without `total` it gallops first.
-    /// At most about 2·log2(count) reads; `maxProbes` bounds it. Returns the list's end when every name sorts before
+    /// About 2·log2(count) probes, `maxProbes` at most (round 30 F fix round 1: a probe may read up to 4 names ahead,
+    /// D425). Returns the list's end when every name sorts before
     /// the letter.
     ///
     /// The server sorts on folded names: "#" names below "a" (digits, most symbols) come first, other scripts and
@@ -95,7 +96,6 @@ public enum LetterIndex {
         var probes = 0
         func name(_ offset: Int) async throws -> String? {
             try Task.checkCancellation()   // the screen went away: stop reading
-            probes += 1
             return try await nameAt(offset)
         }
         // Round 30 F fix round 1 (owner item 13, 2026-11-30; D425): the server's order is its own sort name (sort tag,
@@ -117,6 +117,7 @@ public enum LetterIndex {
             return nil
         }
         func reaches(_ offset: Int) async throws -> Bool {
+            probes += 1   // a decision; its look-ahead reads (at most `lookahead` more) don't spend the budget
             guard let first = try await name(offset) else { return true }   // past the end
             let r = rank(first, articles)
             guard lettersOnly else { return r >= wanted }

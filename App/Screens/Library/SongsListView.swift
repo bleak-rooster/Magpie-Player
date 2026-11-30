@@ -117,9 +117,14 @@ private struct SongLetterRows: View {
             guard let index = songs.firstIndex(where: { $0.id == request.id }) else {
                 return proxy.scrollTo(request.id, anchor: .top)
             }
-            proxy.scrollToLetter(index: index, sections: list.sections, itemCount: songs.count, barShown: barShown) {
-                songs[$0].id
+            let jump = { [songs, sections = list.sections, barShown] in
+                proxy.scrollToLetter(index: index, sections: sections, itemCount: songs.count, barShown: barShown) {
+                    songs[$0].id
+                }
             }
+            jump()
+            // Round 30 F fix round 1 (D425): again once the rows jumped through are laid out (see AlbumLetterGrid).
+            DispatchQueue.main.async { jump() }
         }
     }
 
