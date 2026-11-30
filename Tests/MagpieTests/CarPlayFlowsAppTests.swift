@@ -145,9 +145,9 @@ final class HeldAurral: HTTPTransport, @unchecked Sendable {
         model.noteFlowPlayed(playlistId: "pl-empty", at: t0)
         model.noteFlowPlayed(playlistId: "pl-sam", at: t0.addingTimeInterval(9))
         #expect(try await carHome(adapter).ids == ["pl-sam", "pl-empty", "pl-dw"], "played newest first, then A to Z")
-        // Always, whatever Home's own order on the phone.
+        // Round 30 D (D414, supersedes D297's "always"): the car follows Home's order; A to Z here.
         model.setHomeFlowsOrder(.alphabetical)
-        #expect(try await carHome(adapter).ids == ["pl-sam", "pl-empty", "pl-dw"])
+        #expect(try await carHome(adapter).ids == ["pl-dw", "pl-sam", "pl-empty"])
     }
 
     /// The controller notes a play when a playlist's page starts one (its Play row here); the adapter records it only

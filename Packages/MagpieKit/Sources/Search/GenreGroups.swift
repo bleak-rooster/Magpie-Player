@@ -67,11 +67,12 @@ public enum GenreGroups {
     /// Hides genres known to be empty (a row with missing counts stays), groups the rest (a multi-value genre sits in
     /// each of its parts' groups), applies the owner's overrides, names and custom groups, and drops hidden and empty
     /// groups. An override that points at a group that no longer exists (capped or partial preferences) falls back to
-    /// the rules.
+    /// the rules. Round 30 D (D415): a genre in `customMembers` is added to that made group as well.
     public static func grouped(_ genres: [Genre], preferences: GenrePreferences) -> [GenreGroupSection] {
         var seenGroups = Set(builtIn.map(\.id))
         let order = builtIn.map(\.id) + preferences.customGroups.filter { seenGroups.insert($0).inserted }
         let known = Set(order)
+        let picked = preferences.customMembers.mapValues(Set.init)
         func target(_ part: String) -> String {
             if let g = preferences.assignments[key(part)], known.contains(g) { return g }
             return groupId(for: part)
@@ -82,6 +83,10 @@ public enum GenreGroups {
             if let whole = preferences.assignments[key(genre.name)], known.contains(whole) { ids = [whole] }
             else { ids = split(genre.name).map(target) }
             if ids.isEmpty { ids = ["other"] }
+            // Round 30 D (owner, 2026-11-30; D415, Q2): a genre the owner picked for a group they made is in that group
+            // too, and stays where it was.
+            let whole = key(genre.name)
+            ids += preferences.customGroups.filter { known.contains($0) && picked[$0]?.contains(whole) == true }
             var seen = Set<String>()
             for id in ids where seen.insert(id).inserted { members[id, default: []].append(genre) }
         }

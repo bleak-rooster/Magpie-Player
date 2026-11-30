@@ -63,8 +63,8 @@ struct HomeAndLibraryView: View {
                 } header: {
                     Text(HomeFlowsCopy.section)
                 } footer: {
-                    // Fix round 1 (M2): it describes Last played only.
-                    if let footer = HomeFlowsCopy.footer(model.preferences.layout.homeFlowsOrder) { Text(footer) }
+                    // Round 30 D (D414): each choice has its footer (fix round 1's M2 described Last played only).
+                    Text(HomeFlowsCopy.footer(model.preferences.layout.homeFlowsOrder))
                 }
                 Section {
                     Toggle(EveryonesFlowsCopy.toggle, isOn: Binding(get: { model.showEveryonesFlows },
@@ -111,13 +111,24 @@ enum HomeFlowsCopy {
     /// D190's footer, and (fix round 1, design M4) what else the one switch governs.
     static let everyoneFooter = EveryonesFlowsCopy.footer + " This also applies to Discover and the car."
 
-    /// Fix round 1 (M2): the Order footer, shown only for Last played.
-    static func footer(_ order: HomeFlowsOrder) -> String? { order == .lastPlayed ? lastPlayedFooter : nil }
+    /// Round 30 D (owner, 2026-11-30; D414, plan §5.5): every choice now says the car's Home follows it.
+    static let carFollows = "The car\u{2019}s Home uses this order too."
+    static let randomFooter = "A new order each time Magpie opens, or when you pull down on Home."
+
+    /// Fix round 1 (M2): the Order footer for the choice made. Round 30 D (D414): one for each choice.
+    static func footer(_ order: HomeFlowsOrder) -> String {
+        switch order {
+        case .lastPlayed: "\(lastPlayedFooter) \(carFollows)"
+        case .alphabetical: carFollows
+        case .random: "\(randomFooter) \(carFollows)"
+        }
+    }
 
     static func title(_ order: HomeFlowsOrder) -> String {
         switch order {
         case .lastPlayed: "Last played"
         case .alphabetical: "A to Z"
+        case .random: "Random"
         }
     }
 }
