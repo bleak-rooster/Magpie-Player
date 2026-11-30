@@ -198,12 +198,13 @@ private func ok(_ body: String) -> Data {
         #expect(HomeCopy.quickSubtitle(album, isFlow: false) == "R")
     }
 
-    /// Playing from a page heads the grid at once, is saved per account, and nothing is saved after sign-out.
+    /// A play noted for the grid heads it, is saved per account, and nothing is saved after sign-out. Round 30 A (D401):
+    /// noted when a song from the page counts (`QuickAccessScrobbleAppTests`), so noted directly here.
     @Test func playsAreRememberedPerAccount() async throws {
         let model = try await signedIn(aurral: false)
         let feed = model.homeFeed
-        model.noteRecentlyPlayed(.album(Album(id: "al-r3", name: "Recent 3", artist: "R", songCount: 1, duration: 0)))
-        model.noteRecentlyPlayed(.playlist(Playlist(id: "pl-road", name: "Road trip", songCount: 4, duration: 0)))
+        feed.notePlayed(.album(Album(id: "al-r3", name: "Recent 3", artist: "R", songCount: 1, duration: 0)))
+        feed.notePlayed(.playlist(Playlist(id: "pl-road", name: "Road trip", songCount: 4, duration: 0)))
         #expect(model.quickAccessTiles(recentAlbums: []).map(\.id) == ["playlist-pl-road", "album-al-r3"])
         let scope = try #require(feed.scope)
         #expect(QuickAccessStore(root: tmp, scope: scope).load().map(\.id) == ["playlist-pl-road", "album-al-r3"])

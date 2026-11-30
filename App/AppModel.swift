@@ -323,6 +323,12 @@ final class AppModel {
     /// AppModel+AurralRequests.swift).
     let aurralGetting = AurralGettingState()
     // Round 29 E4 end
+    // Round 30 A
+    /// Round 30 A (owner item 10, 2026-11-30; D401): Quick access on plays that count (AppModel+QuickAccessPlays.swift):
+    /// a page's tap until its queue starts, then the album or playlist armed for the songs it queued.
+    @ObservationIgnored var pendingQuickAccessPlay: RecentPlay?
+    @ObservationIgnored var quickAccessArm: QuickAccessArm?
+    // Round 30 A end
     // Round 30 D
     /// Round 30 D (owner, 2026-11-30): Your flows' Random order, one per launch, dealt again on Home's pull to refresh
     /// and on choosing Random; the phone's Home and the car's share it (AppModel+FlowPlays.swift, D414).
@@ -446,8 +452,11 @@ final class AppModel {
             },
             isOffline: { [offlineBox] in offlineBox.isOffline })
         self.scrobbles = scrobbles
+        // Round 30 A (D401): the player's counted plays are seen before the router's Count plays check.
+        let countedPlays = CountedPlayTap(scrobbles)
+        // Round 30 A end
         self.player = Player(engine: engine ?? AVQueueEngine(),
-                             scrobbler: scrobbles,
+                             scrobbler: countedPlays,   // Round 30 A (D401)
                              urls: NavidromeStreamURLs(box: box, quality: self.qualityBox,
                                                        localURL: { [localFiles, offlineBox] in
                                                            localFiles.url(for: $0, includingFailed: offlineBox.isOffline)
@@ -464,6 +473,7 @@ final class AppModel {
         self.previewTransport = GatedTransport(previewTransport ?? PreviewResolver.defaultTransport(), gate: offlineGate, role: .outside)
         // Round 28 O1 end
         applyEngineWindow()
+        countedPlays.setOnCounted { [weak self] in self?.noteCountedPlay($0) }   // Round 30 A (D401)
         localFiles.setOnDamaged { [weak self] in self?.downloads?.dropBadFile(songId: $0) }
         scrobbles.setOnListenBrainzRejected { [weak self] in Task { @MainActor in self?.listenBrainzRejected = true } }
         offlineInputsChanged()   // Offline mode On from the last run

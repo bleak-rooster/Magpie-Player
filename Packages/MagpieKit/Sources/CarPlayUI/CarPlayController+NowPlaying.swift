@@ -7,8 +7,9 @@ import Playback
 // behaviour. The car's next and previous are not here: they are the system's remote commands (`NowPlayingBridge`).
 extension CarPlayController {
     /// Now Playing shows the system's view of `MPNowPlayingInfoCenter` (the real square cover,
-    /// H4). Our buttons: Keep (the system add-to-library button, for a find that may be kept; D12, M1), shuffle,
-    /// repeat and Favourite (round 12 item 2b: the star replaced the sleep timer, which stays on the phone).
+    /// H4). Our buttons: shuffle, Favourite (round 12 item 2b: the star replaced the sleep timer, which stays on the
+    /// phone), Keep (the system add-to-library button, for a find that may be kept; D12, M1) and repeat, in that order
+    /// (round 30 A, D399).
     func configureNowPlaying() {
         let nowPlaying = CPNowPlayingTemplate.shared
         nowPlaying.isUpNextButtonEnabled = false   // round 13: on while there is a queue (`updateNowPlayingButtons`)
@@ -31,15 +32,17 @@ extension CarPlayController {
     /// the shared template other suites also drive.
     var upNextButtonEnabled: Bool { player.queue.current != nil }
 
-    /// Keep (when shown), shuffle, repeat and the star, as `updateNowPlayingButtons` sets them.
+    /// Shuffle far left, the star in the middle, repeat far right, as `updateNowPlayingButtons` sets them; Keep (when
+    /// shown, a find) between the star and repeat. Round 30 A (owner item 11, 2026-11-30; D399): CarPlay lays them out
+    /// in this order (amends D12's order: Keep, shuffle, repeat, star).
     func nowPlayingButtons() -> [CPNowPlayingButton] {
-        var buttons: [CPNowPlayingButton] = []
+        var keepButtons: [CPNowPlayingButton] = []
         let keep = keepButton
         if keep.isShown {
             let add = CPNowPlayingAddToLibraryButton { [weak self] _ in self?.keepCurrent() }
             add.isEnabled = keep.isEnabled
             add.isSelected = keep.isSelected
-            buttons.append(add)
+            keepButtons.append(add)
         }
         let shuffle = CPNowPlayingShuffleButton { [weak self] _ in
             guard let player = self?.player else { return }
@@ -52,7 +55,7 @@ extension CarPlayController {
             NowPlayingBridge.applyRepeat(NowPlayingBridge.repeatType(player.repeatMode.next), to: player)
         }
         repeatButton.isSelected = selection.repeating
-        return buttons + [shuffle, repeatButton, favouriteButton()]
+        return [shuffle, favouriteButton()] + keepButtons + [repeatButton]
     }
 
     private var keepButton: CPKeepButton {

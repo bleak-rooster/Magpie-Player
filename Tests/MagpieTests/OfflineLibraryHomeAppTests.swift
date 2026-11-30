@@ -181,9 +181,10 @@ import Testing
         await download(model, ["m-ref1"])
         let onPhone = Album(id: "al-m-ref1", name: "A m-ref1", artist: "Q", songCount: 1, duration: 100)
         let gone = Album(id: "al-gone", name: "Gone", artist: "Q", songCount: 1, duration: 100)
-        model.noteRecentlyPlayed(.album(gone, at: .now))
-        model.noteRecentlyPlayed(.playlist(Playlist(id: "pl-dw", name: "Discover Weekly", songCount: 3, duration: 1), at: .now))
-        model.noteRecentlyPlayed(.album(onPhone, at: .now))
+        // Round 30 A (D401): the grid's history is noted on a counted play; noted directly here.
+        model.homeFeed.notePlayed(.album(gone, at: .now))
+        model.homeFeed.notePlayed(.playlist(Playlist(id: "pl-dw", name: "Discover Weekly", songCount: 3, duration: 1), at: .now))
+        model.homeFeed.notePlayed(.album(onPhone, at: .now))
         manualOffline(model)
         let ids = await model.offlineQuickIds()
         let tiles = model.quickAccessTiles(recentAlbums: [gone], onPhone: ids)

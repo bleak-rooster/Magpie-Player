@@ -292,8 +292,11 @@ import Testing
         #expect(urls.built.count == built, "\(kind): no new stream request")
         #expect(player.position == 0)
         #expect(player.isPlaying && engine.wantsToPlay)
+        // Round 30 A (D396): a tick from before the seek no longer puts the old place back; one near 0 is followed.
         player.handle(.time(b, 95.5, duration: 200))
-        #expect(player.position == 95.5, "\(kind): ticks are followed as before (no restart guard)")
+        #expect(player.position == 0, "\(kind): a tick from before the seek is dropped")
+        player.handle(.time(b, 0.5, duration: 200))
+        #expect(player.position == 0.5, "\(kind): the song is followed once the seek lands")
     }
 
     /// The first song of a source that seeks: previous pressed again and again only seeks, never asks for it again.

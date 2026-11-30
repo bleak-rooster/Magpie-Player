@@ -188,17 +188,18 @@ extension Player {
         player.play([Self.song("1", duration: 300)], startAt: 0)
         let id = player.queue.current!.id
         player.seek(200)
-        player.listen(id, from: 0, to: 10, duration: 300)   // stale ticks from before the seek, then the seek lands
+        player.listen(id, from: 0, to: 10, duration: 300)   // stale ticks from before the seek
         player.seek(10)
         player.handle(.time(id, 200, duration: 300))   // stale: from before the second seek
         player.listen(id, from: 10, to: 11, duration: 300)
         await player.waitForPendingScrobbles()
         #expect(await scrobbler.calls == [.init(songId: "1", submission: false)])
-        // Heard so far: 9.5 s (0 to 10 after the stale ticks) and 0.5 s (10.5 to 11), so t seconds in is t - 1 heard.
-        player.listen(id, from: 11, to: 150.5, duration: 300)
+        // Round 30 A (D396): ticks far from a seek that hasn't landed are dropped, so 0 to 10 credits nothing (it
+        // credited 9.5 s before). Heard so far: 1 s (10 to 11), so t seconds in is t - 10 heard.
+        player.listen(id, from: 11, to: 159.5, duration: 300)
         await player.waitForPendingScrobbles()
         #expect(await scrobbler.calls == [.init(songId: "1", submission: false)], "149.5 s heard: not counted")
-        player.listen(id, from: 150.5, to: 151, duration: 300)
+        player.listen(id, from: 159.5, to: 160, duration: 300)
         await player.waitForPendingScrobbles()
         #expect(await scrobbler.calls.last == .init(songId: "1", submission: true), "150 s heard: counted")
 

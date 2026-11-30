@@ -113,6 +113,9 @@ public final class Player {
     /// unplayable song passed over), newest last, at most 50; cleared by `play`. A builder tells a song ending from a skip
     /// by it.
     @ObservationIgnored public private(set) var leftNaturally: [UUID] = []
+    /// Round 30 A (owner item 10, 2026-11-30; D401): bumped each time `play` replaces the queue, so the app can tell
+    /// the queue a page started from any later one (Quick access follows plays of the songs a page queued).
+    @ObservationIgnored public private(set) var queueGeneration = 0
     /// `main` order before shuffle was switched on, so switching it off can put it back.
     @ObservationIgnored private var unshuffledOrder: [UUID]?
     @ObservationIgnored private var pendingScrobbles: [UUID: Task<Void, Never>] = [:]
@@ -124,6 +127,25 @@ public final class Player {
     /// lands near the start, or `restartTickGrace` passes, a later one for that entry is dropped.
     @ObservationIgnored private var restartedAt: (entryId: UUID, at: Date)?
     private static let restartTickGrace: TimeInterval = 2
+    /// Round 30 A (owner item 1, 2026-11-30; D396): the seek the engine hasn't got to yet. AVFoundation keeps reporting
+    /// the old time until a seek is done (a stream refills for seconds), and each such tick put the old place back on the
+    /// scrubber and the car while the sound carried on from there. Until a tick lands near `target`, ticks of that entry
+    /// far from it are dropped; past `seekLandingWait` the seek is sent once more, and a second miss follows the engine.
+    @ObservationIgnored private var pendingSeek: PendingSeek?
+    /// Round 30 A (D398): a seek made while nothing was loaded (the song failed, the queue ended, held offline): the
+    /// next load of that entry starts there.
+    @ObservationIgnored private var keptSeek: (entryId: UUID, target: TimeInterval)?
+    static let seekLandingWait: TimeInterval = 4
+    /// A tick this close to the target is followed even before the seek lands; farther, it is from before the seek.
+    static let seekBand: TimeInterval = 2
+
+    private struct PendingSeek {
+        var entryId: UUID
+        var target: TimeInterval
+        /// When the seek was (last) sent, or playing started again with it pending (fix round 1, M1).
+        var sentAt: Date
+        var resent = false
+    }
 
     /// Round 27 P (D278): how long to wait before each pick-up of a dropped converted stream; their count is the most
     /// tries an entry gets.
@@ -199,6 +221,7 @@ public final class Player {
     // MARK: - Transport
 
     public func play(_ songs: [Song], startAt: Int) {
+        queueGeneration &+= 1   // Round 30 A (D401)
         leftNaturally = []
         queue.replace(with: songs, startAt: startAt)
         isShuffled = false
@@ -260,6 +283,8 @@ public final class Player {
 
     public func previous() {
         let resumes = stoppedOnItsOwn
+        keptSeek = nil   // Round 30 A (D398): Previous starts again at 0 (D235)
+        pendingSeek = nil
         if position > Self.restartThreshold || !backToPlayable() {
             restartFromTop(resumes: resumes)
             return
@@ -332,6 +357,7 @@ public final class Player {
     /// stopped wanting to); otherwise it plays or stays paused as it was.
     private func reloadCurrent(on url: URL, seekTo: TimeInterval?, play: Bool) {
         guard let current = queue.current else { return }
+        keptSeek = nil   // Round 30 A (D398): this load starts at the position
         engine.setItems([], startAt: 0)
         loaded = (current.id, url)
         engineTime = 0
@@ -368,6 +394,24 @@ public final class Player {
         hasEnded = false
         clearStall()   // Round 28 O4 fix round 2 (m3): a seek ends the offline stall's wait
         restartedAt = nil   // R24 G (D235): a seek after a restart is followed at once
+        guard let current = queue.current else { return }
+        // Round 30 A (owner item 1, D398): nothing loaded (the song failed, the queue ended, held, stop after current):
+        // the engine holds nothing to seek in, and the next load would start at 0. The place is kept for that load.
+        if needsReload {
+            pendingSeek = nil
+            keptSeek = (current.id, max(0, t))
+            position = max(0, t)
+            anchorTick(at: position)
+            return
+        }
+        keptSeek = nil
+        sendSeek(t)
+        // Round 30 A (D396): held until the engine gets there (`handle(.time)`).
+        pendingSeek = PendingSeek(entryId: current.id, target: position, sentAt: now())
+    }
+
+    /// The seek itself, on whatever the current entry plays from.
+    private func sendSeek(_ t: TimeInterval) {
         // Round 27 P (D281): a converted stream has no byte ranges to seek in (D42, D45); where the server starts a
         // conversion part-way, it is asked for from the target instead. Paused stays paused.
         if let url = currentURL, !needsReload, startsConversionsPartWay(), isConvertedStream(url),
@@ -378,6 +422,37 @@ public final class Player {
         engine.seek(to: offset > 0 ? max(0, t - offset) : t)   // the engine's clock starts where the stream did
         position = t
         anchorTick(at: t)   // a jump is not listening
+    }
+
+    /// Round 30 A (owner item 1, D396): whether a tick at `at` for entry `id` is dropped because a seek hasn't landed.
+    /// A tick lands within [target − 1, target + 3], the top end growing with the time since the seek was sent (the
+    /// song plays on once there, and ticks come less often in the background). Before that, a tick more than
+    /// `seekBand` away is from before the seek: dropped. Past `seekLandingWait` with the engine still elsewhere the seek
+    /// is sent once more; a second miss gives up and follows the engine (logged by the kind of stream only).
+    private func dropsTickBeforeSeekLands(_ id: UUID, at: TimeInterval) -> Bool {
+        guard var pending = pendingSeek else { return false }
+        guard pending.entryId == id else {
+            pendingSeek = nil
+            return false
+        }
+        let waited = max(0, now().timeIntervalSince(pending.sentAt))
+        if at >= pending.target - 1, at <= pending.target + 3 + waited {
+            pendingSeek = nil   // landed
+            return false
+        }
+        if abs(at - pending.target) <= Self.seekBand { return false }   // close: followed, still waiting to land
+        guard waited >= Self.seekLandingWait else { return true }
+        guard !pending.resent else {
+            pendingSeek = nil
+            let kind = currentURL.map { $0.isFileURL ? "file" : isConvertedStream($0) ? "converted stream" : "stream" } ?? "nothing loaded"
+            Log.logger("playback").info("a seek didn't land on a \(kind, privacy: .public): following the song")
+            return false
+        }
+        pending.resent = true
+        pending.sentAt = now()
+        pendingSeek = pending
+        sendSeek(pending.target)
+        return true
     }
 
     // MARK: - Queue edits
@@ -544,8 +619,9 @@ public final class Player {
             }
             // Round 27 P (D278): a stream that started part-way (`timeOffset`) counts from there; the engine's clock
             // starts at 0 on it.
-            engineTime = max(0, t)
             let offset = TimeInterval(StreamOffset.seconds(in: currentURL))
+            if dropsTickBeforeSeekLands(id, at: max(0, t) + offset) { return }   // Round 30 A (D396)
+            engineTime = max(0, t)
             let at = engineTime + offset
             position = at
             // Round 28 O4 fix round 1 (design H1): sound again after an offline stall: the same song carries on.
@@ -652,6 +728,9 @@ public final class Player {
         }
         // Round 28 O4 (D349): an entry held without starting (`holdUnplayable`) starts now, as a new play.
         if playback?.entryId != current.id { beginEntry() }
+        // Round 30 A (D398): a seek made while it waited is where it starts (`restartCurrent` resumes at `position`).
+        if let kept = keptSeek, kept.entryId == current.id { position = kept.target }
+        keptSeek = nil
         isHeldUnplayable = false
         failedEntryId = nil
         lastError = nil
@@ -726,6 +805,9 @@ public final class Player {
     private func resume() {
         guard let current = queue.current else { return }
         hasEnded = false
+        // Round 30 A fix round 1 (review M1, D396): a seek made while paused waits from when playing starts: the landing
+        // window grows only by time spent playing, so a stale tick after a long pause isn't taken for the song playing on.
+        if pendingSeek?.entryId == current.id { pendingSeek?.sentAt = now() }
         // Round 27 P (D278): play during the wait picks the dropped stream up now, from where it was.
         if let pending = pendingRetry, pending.entryId == current.id {
             return pickUpDroppedStream(generation: pending.generation, play: true)
@@ -802,6 +884,7 @@ public final class Player {
     /// Puts the current entry back on where it was, on a new URL (`loaded` already holds it unless `rebuild`).
     private func restartCurrent(rebuild: Bool) {
         let resumeAt = position
+        keptSeek = nil   // Round 30 A (D398): resumes at the position
         engineTime = 0
         pickedUpLoad = false
         syncEngine(rebuildCurrent: rebuild)
@@ -825,9 +908,13 @@ public final class Player {
             }
             advanceNaturally(to: target.id)
         }
+        let kept = keptSeek
+        keptSeek = nil
         loaded = nil
         syncEngine()
         beginEntry()
+        // Round 30 A (D398): a seek made while nothing was loaded is where this load starts, on any source.
+        if let kept, kept.entryId == queue.current?.id, kept.target > 0 { seek(kept.target) }
         return true
     }
 
@@ -1011,6 +1098,7 @@ public final class Player {
     /// A new entry became current: reset position and scrobble state, send "now playing".
     private func beginEntry() {
         isHeldUnplayable = false
+        pendingSeek = nil   // Round 30 A (D396): a new start; a seek after it sets its own
         if playback?.entryId != queue.current?.id { lastFallbackSongId = nil }
         forgetPickUp()
         hasEnded = false
