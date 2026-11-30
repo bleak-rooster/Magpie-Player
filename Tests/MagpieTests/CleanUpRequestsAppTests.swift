@@ -187,8 +187,14 @@ import Testing
         #expect(plan.kind == .lidarr(changesAllowed: false) && plan.stopping.isEmpty && plan.lettingGo.isEmpty)
         #expect(CleanUpCopy.message(plan)
                 == "Your finds stay until changes are allowed in Settings. This clears the requests that are finished.")
+        var history = FindCleanup(requestId: RequestID(), title: "Gone Song", songIds: ["g1"], createdAt: Date())
+        history.finishedAt = Date()
+        model.letGo.jobs = [history]
+        model.playedFinds = ["f1"]
         let before = lidarrWrites.count
         #expect(await model.runCleanUp(plan) == "All cleaned up.")
+        #expect(model.letGo.history.map(\.title) == ["Gone Song"] && model.playedFinds == ["f1"],
+                "the finds stay, with their history and marks: only the finished requests are cleared")
         #expect(await eventually { !model.requests.contains { $0.id == done.id } }, "the finished one goes")
         let left = await model.runner?.requests ?? []
         #expect(Set(left.map(\.id)) == [waiting.id, find.id], "the one on its way and the find stay")

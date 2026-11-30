@@ -51,6 +51,8 @@ enum CleanUpCopy {
 struct CleanUpMenu: ViewModifier {
     @Environment(AppModel.self) private var model
     let identifier: String
+    /// The variants this screen offers (Finds: only Requests and Finds; it has no Aurral-only version).
+    var variants: [CleanUpVariant] = [.requestsAndFinds, .aurralRequests]
     @State private var plan: CleanUpPlan?
     @State private var result: String?
     @State private var working = false
@@ -58,7 +60,7 @@ struct CleanUpMenu: ViewModifier {
     func body(content: Content) -> some View {
         content
             .toolbar {
-                if let variant = model.cleanUpOffered {
+                if let variant = model.cleanUpOffered, variants.contains(variant) {
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
                             Button(CleanUpCopy.menuItem(variant), systemImage: CleanUpCopy.symbol) { prepare() }
@@ -109,5 +111,7 @@ struct CleanUpMenu: ViewModifier {
 
 extension View {
     /// Round 30 E (D420): Library › Requests' and Finds' ⋯ with "Clean up Requests and Finds…".
-    func cleanUpMenu(_ identifier: String) -> some View { modifier(CleanUpMenu(identifier: identifier)) }
+    func cleanUpMenu(_ identifier: String, variants: [CleanUpVariant] = [.requestsAndFinds, .aurralRequests]) -> some View {
+        modifier(CleanUpMenu(identifier: identifier, variants: variants))
+    }
 }

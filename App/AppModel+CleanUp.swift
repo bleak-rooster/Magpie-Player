@@ -250,6 +250,10 @@ extension AppModel {
             }
         }
         if !following.isEmpty { steps.follow(following) }
+        // Changes not allowed: the dialog said only the finished requests are cleared, and the finds stay with their
+        // history and marks. Otherwise the let-go history, the marks of finds that are gone, and (local files only, as at
+        // sign-out) the ledgers with nothing open: forgetting them only ever narrows what Magpie may change later.
+        guard allowed else { return failed }
         await forgetLetGoHistory()
         await forgetPlayedFindMarks(letGo: letGoSongs)
         Ledger.forgetFinished(in: dataDirectory)
