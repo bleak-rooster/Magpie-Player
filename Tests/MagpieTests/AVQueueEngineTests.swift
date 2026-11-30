@@ -95,6 +95,45 @@ import Playback
         #expect(condition(), "timed out waiting")
     }
 
+    // MARK: - Round 30 A (owner item 1, 2026-11-30; D397): seeks the real engine lands
+
+    /// H2: a seek sent right after a load, before the item is ready to play, lands once it is.
+    @Test func seekBeforeReadyLands() async throws {
+        let w = try Self.silentWAV(seconds: 30)
+        defer { try? FileManager.default.removeItem(at: w) }
+        let engine = AVQueueEngine(activateSession: {})
+        let id = UUID()
+        var times: [TimeInterval] = []
+        let collector = Task { @MainActor in
+            for await e in engine.events { if case .time(id, let t, _) = e { times.append(t) } }
+        }
+        defer { collector.cancel() }
+        engine.setItems([(id, w)], startAt: 0)
+        engine.seek(to: 20)   // at once: the item is still loading
+        engine.play()
+        try await Self.waitUntil { times.contains { $0 >= 19 } }
+        #expect(times.contains { $0 >= 19 }, "\(times)")
+    }
+
+    /// A file seeks to the exact time asked for.
+    @Test func seekOnAFileIsExact() async throws {
+        let w = try Self.silentWAV(seconds: 30)
+        defer { try? FileManager.default.removeItem(at: w) }
+        let engine = AVQueueEngine(activateSession: {})
+        let id = UUID()
+        var times: [TimeInterval] = []
+        let collector = Task { @MainActor in
+            for await e in engine.events { if case .time(id, let t, _) = e { times.append(t) } }
+        }
+        defer { collector.cancel() }
+        engine.setItems([(id, w)], startAt: 0)
+        try await Self.waitUntil { engine.currentItemStatus == .readyToPlay }
+        engine.seek(to: 12.34)
+        try await Self.waitUntil { times.contains { $0 > 5 } }
+        let landed = try #require(times.first { $0 > 5 })
+        #expect(abs(landed - 12.34) < 0.05, "\(times)")
+    }
+
     @Test func setItemsKeepsEnqueuedNext() async throws {
         let w1 = try Self.silentWAV(), w2 = try Self.silentWAV(), w3 = try Self.silentWAV()
         defer { for w in [w1, w2, w3] { try? FileManager.default.removeItem(at: w) } }

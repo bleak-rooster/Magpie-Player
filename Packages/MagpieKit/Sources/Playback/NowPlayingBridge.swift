@@ -252,6 +252,14 @@ public final class NowPlayingBridge {
         if case .repeatMode(let type) = input { applyRepeat(type, to: p) }
     }
 
+    /// Round 30 A (owner item 1, 2026-11-30; D396): the car's and the lock screen's scrubber: the main player seeks
+    /// (held until the song gets there) unless a preview takes it (D86). Exposed so a test can send it as the car does.
+    public static func positionCommandAction(preview: PreviewPlayer?) -> @Sendable @MainActor (Player, CommandInput) -> Void {
+        { p, input in
+            if case .position(let t) = input, !previewTakes(.seek(t), preview) { p.seek(t) }
+        }
+    }
+
     /// The system draws the shuffle and repeat buttons (lock screen, CarPlay) from these.
     public static func syncModes(of player: Player) {
         let commands = MPRemoteCommandCenter.shared()
@@ -275,9 +283,7 @@ public final class NowPlayingBridge {
         }
         add(c.nextTrackCommand) { p, _ in if !Self.previewTakes(.nextTrack, preview) { p.next() } }
         add(c.previousTrackCommand) { p, _ in if !Self.previewTakes(.previousTrack, preview) { p.previous() } }
-        add(c.changePlaybackPositionCommand) { p, input in
-            if case .position(let t) = input, !Self.previewTakes(.seek(t), preview) { p.seek(t) }
-        }
+        add(c.changePlaybackPositionCommand, Self.positionCommandAction(preview: preview))
         // Fix round 1: during a preview, shuffle and repeat don't change the hidden main queue.
         add(c.changeShuffleModeCommand) { p, input in
             if !Self.previewTakes(.shuffle, preview) { Self.shuffleCommandAction(p, input) }

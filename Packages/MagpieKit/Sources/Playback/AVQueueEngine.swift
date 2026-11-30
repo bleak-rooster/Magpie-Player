@@ -51,6 +51,10 @@ public final class AVQueueEngine: PlaybackEngine {
     /// Round 27 P (D277): what the error behind each entry's last `.failed` said; dropped when the entry is enqueued
     /// again or leaves the list.
     private var failureCauses: [UUID: PlaybackFailure.Cause] = [:]
+    /// Round 30 A (owner item 1, 2026-11-30; D397): a seek asked for while the current item wasn't ready to play yet
+    /// (right after a load, a skip, a reload): applied when that item becomes ready. A later seek or another current
+    /// item replaces it.
+    private var pendingSeek: (item: ObjectIdentifier, t: TimeInterval)?
     /// What the user asked for; survives interruptions so we know whether to resume.
     private var wantsToPlay = false
     private var playerObservers: [Any] = []
@@ -173,7 +177,33 @@ public final class AVQueueEngine: PlaybackEngine {
     public func seek(to t: TimeInterval) {
         guard t.isFinite else { return }
         lastTime = t
-        player.seek(to: CMTime(seconds: t, preferredTimescale: 600))
+        pendingSeek = nil
+        // Round 30 A (D397): an item that isn't ready yet keeps the seek until it is (status observation).
+        if let current = player.currentItem, current.status != .readyToPlay {
+            pendingSeek = (ObjectIdentifier(current), t)
+            return
+        }
+        applySeek(t)
+    }
+
+    /// Round 30 A (D397): a file seeks to the exact time (it can, and a few hundred ms off reads as a miss); a stream
+    /// keeps AVFoundation's default tolerance (an exact seek there waits for more data).
+    private func applySeek(_ t: TimeInterval) {
+        let time = CMTime(seconds: t, preferredTimescale: 600)
+        let isFile = player.currentItem.flatMap { enqueued[ObjectIdentifier($0)]?.url.isFileURL } ?? false
+        if isFile {
+            player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
+        } else {
+            player.seek(to: time)
+        }
+    }
+
+    /// Round 30 A (D397): item `oid` became ready to play: a seek kept for it applies now, if it is still current.
+    private func itemReady(_ oid: ObjectIdentifier) {
+        guard let pending = pendingSeek, pending.item == oid else { return }
+        pendingSeek = nil
+        guard let current = player.currentItem, ObjectIdentifier(current) == oid else { return }
+        applySeek(pending.t)
     }
 
     public func setVolumes(_ volumes: [UUID: Float]) {
@@ -276,6 +306,10 @@ public final class AVQueueEngine: PlaybackEngine {
         let item = AVPlayerItem(url: entry.url)
         let oid = ObjectIdentifier(item)
         let observation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
+            if item.status == .readyToPlay {   // Round 30 A (D397)
+                Task { @MainActor [weak self] in self?.itemReady(oid) }
+                return
+            }
             guard item.status == .failed else { return }
             let message = item.error?.localizedDescription ?? "Playback failed"
             let undecodable = AVQueueEngine.isUndecodable(item.error), cause = PlaybackFailure.cause(of: item.error)
