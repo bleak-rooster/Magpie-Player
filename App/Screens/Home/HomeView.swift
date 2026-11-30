@@ -33,6 +33,7 @@ struct HomeView: View {
         // Round 28 O3 (O1's design M4, D329): the notice above the scroll view, never a row in it.
         .safeAreaInset(edge: .top, spacing: 0) { OfflineNoticeInset() }
         .refreshable {
+            model.reshuffleHomeFlows()   // Round 30 D (D414, Q6): with Random, Your flows in a new order
             // Round 28 O3 fix round 1 (design M5): offline by itself it tries the library; in Offline mode it reads the
             // phone again and says Offline mode is on.
             if await OfflineRefresh.run(model, reread: { await model.homeFeed.refresh(key) }) { return }

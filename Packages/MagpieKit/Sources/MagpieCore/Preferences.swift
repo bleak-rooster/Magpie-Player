@@ -316,19 +316,32 @@ public enum AlbumCoverSize: String, CaseIterable, Codable, Hashable, Sendable {
 
 /// Round 27 H (owner, 2026-11-14): "present your flows alphabetically or based on last played" (D298), and the car's
 /// Home always by last played (D297).
+/// Round 30 D (owner, 2026-11-30): "last played, alphabetical order, or random order" on Home and in the car alike
+/// (D414): Random is one seeded order, and a saved value this build doesn't know reads as Last played.
 public enum HomeFlowsOrder: String, CaseIterable, Codable, Hashable, Sendable {
-    case lastPlayed, alphabetical
+    case lastPlayed, alphabetical, random
+
+    public init(from decoder: Decoder) throws {
+        self = Self(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .lastPlayed
+    }
 
     /// `playlists` in this order. Last played: the ones in `lastPlayed` newest first, then the rest A to Z; A to Z:
     /// every one by name. Names compare ignoring case and accents; equal names (and equal dates) keep a stable order
-    /// by id.
-    public func sorted(_ playlists: [Playlist], lastPlayed: [String: Date]) -> [Playlist] {
+    /// by id. Random (D414): by a hash of each id mixed with `seed`, so one seed is one order whatever order the list
+    /// came in, and a flow added or gone leaves the rest where they were relative to each other; the other orders
+    /// ignore `seed`.
+    public func sorted(_ playlists: [Playlist], lastPlayed: [String: Date], seed: UInt64 = 0) -> [Playlist] {
         func byName(_ a: Playlist, _ b: Playlist) -> Bool {
             switch a.name.compare(b.name, options: [.caseInsensitive, .diacriticInsensitive]) {
             case .orderedAscending: true
             case .orderedDescending: false
             case .orderedSame: a.id < b.id
             }
+        }
+        if self == .random {
+            return playlists.map { (Self.shuffleKey($0.id, seed: seed), $0) }
+                .sorted { $0.0 != $1.0 ? $0.0 < $1.0 : $0.1.id < $1.1.id }
+                .map(\.1)
         }
         guard self == .lastPlayed else { return playlists.sorted(by: byName) }
         return playlists.sorted { a, b in
@@ -339,6 +352,17 @@ public enum HomeFlowsOrder: String, CaseIterable, Codable, Hashable, Sendable {
             case (nil, nil): byName(a, b)
             }
         }
+    }
+
+    /// FNV-1a over the id's bytes, then SplitMix64's finaliser over that and the seed: stable across launches and
+    /// builds (never Swift's per-process `Hasher`), and well spread for ids that differ by one character.
+    static func shuffleKey(_ id: String, seed: UInt64) -> UInt64 {
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        for byte in id.utf8 { hash = (hash ^ UInt64(byte)) &* 0x0000_0100_0000_01b3 }
+        var z = hash &+ seed &* 0x9e37_79b9_7f4a_7c15
+        z = (z ^ (z >> 30)) &* 0xbf58_476d_1ce4_e5b9
+        z = (z ^ (z >> 27)) &* 0x94d0_49bb_1331_11eb
+        return z ^ (z >> 31)
     }
 }
 
@@ -599,14 +623,49 @@ public struct GenrePreferences: PreferenceArea {
     /// Round 15 C4 (D143): the last sort picked on a group's page and on a genre's page.
     public var groupSort: GenreAlbumSort
     public var genreSort: GenreAlbumSort
+    /// Round 30 D (owner, 2026-11-30): the genres the owner picked for a group they made (Library › Genres › New
+    /// group), by group id, each genre by its folded name (`GenreGroups.key`), in the order picked. A genre here stays
+    /// in its usual group too (Q2, D415). An older saved file has none (`decode` fills in the default).
+    public var customMembers: [String: [String]]
+
+    /// Round 30 D (D415): at most this many genres in one made group, and in all of them together.
+    public static let maxMembersPerGroup = 64
+    public static let maxMembers = 256
 
     public init(mode: GenreViewMode, assignments: [String: String], groupNames: [String: String], hidden: Set<String>,
-                customGroups: [String], groupSort: GenreAlbumSort = .name, genreSort: GenreAlbumSort = .name) {
+                customGroups: [String], groupSort: GenreAlbumSort = .name, genreSort: GenreAlbumSort = .name,
+                customMembers: [String: [String]] = [:]) {
         self.mode = mode; self.assignments = assignments; self.groupNames = groupNames; self.hidden = hidden
         self.customGroups = customGroups; self.groupSort = groupSort; self.genreSort = genreSort
+        self.customMembers = customMembers
+    }
+
+    /// As synthesised, except `customMembers` (round 30 D fix round 1, M2): an entry that isn't a list of names is
+    /// dropped on its own, and the other groups keep their genres; a members value that isn't an object reads as none.
+    /// The other keys still throw, so `decode`'s merge gives a broken one its default.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        mode = try c.decode(GenreViewMode.self, forKey: .mode)
+        assignments = try c.decode([String: String].self, forKey: .assignments)
+        groupNames = try c.decode([String: String].self, forKey: .groupNames)
+        hidden = try c.decode(Set<String>.self, forKey: .hidden)
+        customGroups = try c.decode([String].self, forKey: .customGroups)
+        groupSort = try c.decode(GenreAlbumSort.self, forKey: .groupSort)
+        genreSort = try c.decode(GenreAlbumSort.self, forKey: .genreSort)
+        let entries = try? c.decodeIfPresent([String: MemberList].self, forKey: .customMembers)
+        customMembers = (entries ?? [:]).compactMapValues(\.names)
+    }
+
+    /// One members entry: its names, or nil when it isn't a list of names.
+    private struct MemberList: Decodable {
+        let names: [String]?
+        init(from decoder: Decoder) throws { names = try? decoder.singleValueContainer().decode([String].self) }
     }
 
     /// Hostile or runaway stored data is capped: over-long text is dropped, then the first entries in key order stay.
+    /// Round 30 D (D415): members only for the owner's groups that stay, in those groups' order; over-long names and
+    /// repeats dropped; at most `maxMembersPerGroup` a group and `maxMembers` in all (the first groups keep theirs);
+    /// an empty list is no list.
     public func normalised() -> GenrePreferences {
         let limit = Self.maxTextLength
         func capped(_ map: [String: String], _ count: Int) -> [String: String] {
@@ -615,11 +674,22 @@ public struct GenrePreferences: PreferenceArea {
         }
         var seen = Set<String>()
         let groups = customGroups.filter { $0.count <= limit && seen.insert($0).inserted }.prefix(Self.maxCustomGroups)
+        var members: [String: [String]] = [:]
+        var room = Self.maxMembers
+        for id in groups where room > 0 {
+            var picked = Set<String>()
+            let list = (customMembers[id] ?? []).filter { $0.count <= limit && picked.insert($0).inserted }
+                .prefix(min(Self.maxMembersPerGroup, room))
+            guard !list.isEmpty else { continue }
+            members[id] = Array(list)
+            room -= list.count
+        }
         return GenrePreferences(mode: mode,
                                 assignments: capped(assignments, Self.maxAssignments),
                                 groupNames: capped(groupNames, Self.maxGroupNames),
                                 hidden: Set(hidden.filter { $0.count <= limit }.sorted().prefix(Self.maxHidden)),
-                                customGroups: Array(groups), groupSort: groupSort, genreSort: genreSort)
+                                customGroups: Array(groups), groupSort: groupSort, genreSort: genreSort,
+                                customMembers: members)
     }
 }
 
