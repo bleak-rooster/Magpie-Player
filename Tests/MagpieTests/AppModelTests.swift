@@ -27,12 +27,26 @@ final class HostSwitchTransport: HTTPTransport {
         self.hook.withLock { $0 = hook }
     }
 
+    /// Round 32 gate: requests sent and not yet answered, so a test can wait for sign-in's background work to finish
+    /// before it marks a host down (a late answer counts as the library answering, D325). Counted without adding a
+    /// suspension point to `send`.
+    private let inFlightCount = OSAllocatedUnfairLock(initialState: 0)
+    var inFlight: Int { inFlightCount.withLock { $0 } }
+    /// Paths answered by a host that was up when asked but marked down by the time the answer came back.
+    let answeredAfterDown = OSAllocatedUnfairLock(initialState: [String]())
+
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        inFlightCount.withLock { $0 += 1 }
+        defer { inFlightCount.withLock { $0 -= 1 } }
         if let hook = hook.withLock({ $0 }) { await hook(request) }
         if let host = request.url?.host, down.withLock({ $0.contains(host) }) {
             throw URLError(failure.withLock { $0 }, userInfo: [NSURLErrorFailingURLErrorKey: request.url as Any])
         }
-        return try await inner.send(request)
+        let answer = try await inner.send(request)
+        if let host = request.url?.host, down.withLock({ $0.contains(host) }) {
+            answeredAfterDown.withLock { $0.append(request.url?.path ?? "?") }
+        }
+        return answer
     }
 }
 
