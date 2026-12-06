@@ -30,6 +30,11 @@ struct NowPlayingView: View {
     private let lyricsPinned: Bool
     /// Measured heights of everything but the art and Up next (D43).
     @State private var partHeights: [String: CGFloat] = [:]
+    /// Round 32 I1 fix round 2 (R1): the two columns' own measured heights (top bar and right column), under the same
+    /// keys but kept apart from `partHeights`, which the single column writes. Whether the right column fits is decided
+    /// from these alone, so the wider single column (whose text wraps less) can't flip the page back to two columns
+    /// and loop; after a fallback they keep the last two-column measure until the columns are tried again.
+    @State private var columnHeights: [String: CGFloat] = [:]
     /// Up next's last measured height, kept while it is hidden so the plan doesn't flip back and forth.
     /// Seeded with the default-size row (36 pt art + 2 × 8 pt padding) so a small phone doesn't flash it on the first frame.
     @State private var upNextHeight: CGFloat = 52
@@ -171,7 +176,7 @@ struct NowPlayingView: View {
                     meta(song).nowPlayingPart("meta", into: $partHeights)
                 }
                 scrubber(song, player).nowPlayingPart("scrubber", into: $partHeights)
-                notices(player, showsHint: lyricsHeight == nil)
+                notices(player, showsHint: lyricsHeight == nil, into: $partHeights)
                 transport(player).nowPlayingPart("transport", into: $partHeights)
                 if showsUpNext, let next = player.queue.nextUp?.song {
                     upNext(next)
@@ -193,10 +198,10 @@ struct NowPlayingView: View {
     /// Nothing scrolls but the lyrics (D43/D47 per column); the page shows once its parts have measured.
     private func columns(_ song: Song, _ player: Player, available size: CGSize) -> some View {
         let plan = columnsPlan(player, available: size)
-        let measured = ["top", "meta", "scrubber", "transport", "bottom"].allSatisfy { partHeights[$0] != nil }
+        let measured = ["top", "meta", "scrubber", "transport", "bottom"].allSatisfy { columnHeights[$0] != nil }
         return VStack(spacing: 0) {
             topRow(song)
-                .nowPlayingPart("top", into: $partHeights)
+                .nowPlayingPart("top", into: $columnHeights)
                 .padding(.bottom, plan.spacing)
             HStack(alignment: .center, spacing: NowPlayingLayout.columnGap) {
                 art(song, player)
@@ -204,12 +209,12 @@ struct NowPlayingView: View {
                     .nowPlayingProbe("art")
                     .frame(width: plan.leftWidth)
                 VStack(spacing: plan.spacing) {
-                    meta(song).nowPlayingPart("meta", into: $partHeights)
-                    scrubber(song, player).nowPlayingPart("scrubber", into: $partHeights)
-                    notices(player, showsHint: true)
-                    transport(player).nowPlayingPart("transport", into: $partHeights)
+                    meta(song).nowPlayingPart("meta", into: $columnHeights)
+                    scrubber(song, player).nowPlayingPart("scrubber", into: $columnHeights)
+                    notices(player, showsHint: true, into: $columnHeights)
+                    transport(player).nowPlayingPart("transport", into: $columnHeights)
                     columnFiller(player, plan: plan)
-                    bottomBar.nowPlayingPart("bottom", into: $partHeights)
+                    bottomBar.nowPlayingPart("bottom", into: $columnHeights)
                 }
                 .frame(width: plan.rightWidth)
             }
@@ -220,22 +225,24 @@ struct NowPlayingView: View {
         .opacity(measured ? 1 : 0)
     }
 
-    /// The two columns' plan for a window of `size`, from the right column's measured parts (D444).
+    /// The two columns' plan for a window of `size`, from the right column's own measured parts (D444; fix round 2,
+    /// R1: never the single column's).
     private func columnsPlan(_ player: Player, available size: CGSize) -> NowPlayingLayout.ColumnsPlan {
-        let shown = partHeights.filter { key, _ in
+        let shown = columnHeights.filter { key, _ in
             ["meta", "scrubber", "transport", "bottom"].contains(key)
                 || (key == "hint" && model.playbackHint != nil) || (key == "error" && player.lastError != nil)
         }
         let content = CGSize(width: size.width - 2 * Tokens.Spacing.xxl, height: size.height - 2 * Tokens.Spacing.l)
-        return NowPlayingLayout.columnsPlan(available: content, top: partHeights["top"] ?? Tokens.minHitSize,
+        return NowPlayingLayout.columnsPlan(available: content, top: columnHeights["top"] ?? Tokens.minHitSize,
                                             rightParts: shown.values.reduce(0, +), rightGaps: shown.count,
                                             rowHeight: upNextHeight, headerHeight: upNextHeadingHeight,
                                             upcoming: player.queue.upcomingCount)
     }
 
     /// The playback hint (with Dismiss) and the "didn't play" line, each measured for the plan; one builder for the
-    /// phone stack and the right column (fix round 1, M4). Lyrics mode leaves the hint out on the phone (P6).
-    private func notices(_ player: Player, showsHint: Bool) -> some View {
+    /// phone stack and the right column (fix round 1, M4), each measuring into its own `heights` (fix round 2, R1).
+    /// Lyrics mode leaves the hint out on the phone (P6).
+    private func notices(_ player: Player, showsHint: Bool, into heights: Binding<[String: CGFloat]>) -> some View {
         let p = themed.palette
         return Group {
             if showsHint, let hint = model.playbackHint {
@@ -247,14 +254,14 @@ struct NowPlayingView: View {
                         .accessibilityLabel("Dismiss")
                         .frame(minWidth: 44, minHeight: 44)
                 }
-                .nowPlayingPart("hint", into: $partHeights)
+                .nowPlayingPart("hint", into: heights)
             }
             if let error = player.lastError {
                 Label("This song didn't play. Try it again, or skip to the next one.",
                       systemImage: "exclamationmark.triangle")
                     .font(.footnote).foregroundStyle(p.ink2Color)
                     .accessibilityHint(error)
-                    .nowPlayingPart("error", into: $partHeights)
+                    .nowPlayingPart("error", into: heights)
             }
         }
     }

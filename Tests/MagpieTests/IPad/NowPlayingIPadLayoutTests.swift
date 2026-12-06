@@ -13,7 +13,11 @@ import UIKit
 /// never the device. D43/D47 hold per column: no page scroll at the default text size. Hosted in real windows of each
 /// size, like `NowPlayingSmallPhoneTests`, so it runs on an iPhone or an iPad simulator alike.
 @MainActor @Suite(.serialized) struct NowPlayingIPadLayoutTests {
-    @MainActor final class Frames { var byPart: [String: CGRect] = [:] }
+    @MainActor final class Frames {
+        var byPart: [String: CGRect] = [:]
+        /// The frames stopped changing before the host's deadline (fix round 2, R1: no flip between arrangements).
+        var settled = false
+    }
 
     private func makeModel(_ defaults: UserDefaults) -> AppModel {
         let model = AppModel(store: SessionStore(keychain: KeychainStore(service: "com.bleak-rooster.magpie.tests.\(UUID().uuidString)")),
@@ -166,6 +170,40 @@ import UIKit
         try Self.render(window, "now-playing-ipad-1000x480-xxxl.png")
     }
 
+    /// Fix round 2 (R1): in the band of heights just above the 480 pt case, the single column (wider, so its text wraps
+    /// less) used to measure the parts shorter than the right column does, so "fits" flipped back to two columns, which
+    /// measured taller and flipped again: a loop. Whatever each height settles on, it settles (frames stop changing), and
+    /// whichever arrangement it is, nothing runs off a page that doesn't scroll.
+    @Test(arguments: stride(from: 485, through: 700, by: 5).map { CGFloat($0) })
+    func shortWideWindowsSettle(_ height: CGFloat) async throws {
+        let size = CGSize(width: 1000, height: height)
+        let (model, cleanup) = makeFixture("settle-\(Int(height))")
+        defer { cleanup() }
+        // A title that wraps in the 452 pt right column but not in the 552 pt single column, so the two measure apart.
+        model.player.play([
+            Song(id: "w1", title: "North by Northwest, Under the Lighthouse", artist: "The Midnight Cartographers",
+                 album: "Atlas of Small Hours", duration: 200),
+            Song(id: "w2", title: "Compass Rose", artist: "The Midnight Cartographers", album: "Atlas of Small Hours",
+                 duration: 180),
+        ], startAt: 0)
+        model.playbackHint = AppModel.transcodeHint
+        let entry = try #require(model.player.queue.current?.id)
+        model.player.handle(.failed(entry, "The server stopped answering."))
+        let frames = Frames()
+        let (window, host) = try await Self.host(model, frames, size: size, typeSize: .xxxLarge)
+        defer { window.isHidden = true }
+        #expect(frames.settled, "Now Playing at 1000 × \(height) kept changing its layout")
+        // The probes keep frames from earlier passes; nudge the window so every part reports from where it settled.
+        try await Self.resettle(window, host, frames)
+        #expect(frames.settled, "Now Playing at 1001 × \(height) kept changing its layout")
+        if !Self.containsScrollView(host.view) {
+            for key in ["top", "meta", "scrubber", "hint", "error", "transport", "bottom"] {
+                guard let frame = frames.byPart[key] else { Issue.record("\(key) never laid out at \(height)"); continue }
+                #expect(window.bounds.insetBy(dx: -0.5, dy: -0.5).contains(frame), "\(key) \(frame) runs off at \(height)")
+            }
+        }
+    }
+
     @Test func columnsPlanSaysWhenTheRightColumnCannotFit() {
         let roomy = NowPlayingLayout.columnsPlan(available: CGSize(width: 1328, height: 1000), top: 44, rightParts: 230,
                                                  rightGaps: 4, rowHeight: 52, headerHeight: 18, upcoming: 7)
@@ -235,7 +273,25 @@ import UIKit
             steady = !frames.byPart.isEmpty && frames.byPart == last ? steady + 1 : 0
             last = frames.byPart
         }
+        frames.settled = steady >= 4
         return (window, host)
+    }
+
+    /// Fix round 2 (R1): clears the frames, widens the window by a point and polls again until they stop changing, so
+    /// what's left is only where the page settled.
+    private static func resettle(_ window: UIWindow, _ host: UIViewController, _ frames: Frames) async throws {
+        frames.byPart = [:]
+        window.frame.size.width += 1
+        var last: [String: CGRect] = [:]
+        var steady = 0
+        let deadline = Date().addingTimeInterval(4)
+        while Date() < deadline, steady < 4 {
+            host.view.layoutIfNeeded()
+            try await Task.sleep(for: .milliseconds(60))
+            steady = !frames.byPart.isEmpty && frames.byPart == last ? steady + 1 : 0
+            last = frames.byPart
+        }
+        frames.settled = steady >= 4
     }
 
     private static func render(_ window: UIWindow, _ file: String) throws {

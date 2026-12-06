@@ -80,4 +80,47 @@ extension StackSwipeTests {
         #expect(!StackSwipeRules.shouldBegin(translation: CGSize(width: 30, height: 0), startX:
             StackSwipeRules.distanceFromLeadingEdge(x: 12, columnWidth: 890, rightToLeft: false)))
     }
+
+    /// Fix round 2 (m2): the tabs name a column for what's presented over them, and each tab's stack names its own
+    /// inside it. A row resolves to the nearest one: its space and its width, not the outer one's.
+    @MainActor @Test func nearestColumnWins() async throws {
+        @MainActor final class Probe {
+            var inColumn: CGRect?
+            var width: CGFloat?
+            var outer: CGRect?
+        }
+        struct Row: View {
+            let probe: Probe
+            @Environment(\.stackSwipeColumnWidth) private var width
+            var body: some View {
+                Color.red.frame(height: 44)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(StackSwipeRules.columnSpace)) } action: {
+                        probe.inColumn = $0
+                    }
+                    .onChange(of: width, initial: true) { _, w in probe.width = w }
+            }
+        }
+        let probe = Probe()
+        // The outer column starts 100 pt into the window; the inner one 320 pt further in (a sidebar's width).
+        let view = HStack(spacing: 0) {
+            Color.blue.frame(width: 320)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(StackSwipeRules.columnSpace)) } action: {
+                    probe.outer = $0
+                }
+            VStack { Row(probe: probe); Spacer() }.stackSwipeColumn()
+        }
+        .stackSwipeColumn()
+        .padding(.leading, 100)
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 1210, height: 834)
+        let host = UIHostingController(rootView: view)
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true }
+        #expect(await eventually { host.view.layoutIfNeeded(); return probe.width == 790 && probe.inColumn != nil })
+        #expect(probe.inColumn?.minX == 0, "the row in the inner column: \(String(describing: probe.inColumn))")
+        #expect(probe.width == 790, "the inner column's width, not the outer's 1110")
+        #expect(probe.outer?.minX == 0, "the sidebar sits at the outer column's edge: \(String(describing: probe.outer))")
+    }
 }
