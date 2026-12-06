@@ -1,6 +1,7 @@
 import Foundation
 import MagpieCore
 import MagpieTransfer
+import Synchronization
 #if os(iOS)
 import UIKit
 #endif
@@ -68,6 +69,8 @@ import UIKit
     @ObservationIgnored private var started = false
     @ObservationIgnored private var observer: (any NSObjectProtocol)?
     @ObservationIgnored private var sessionWatch: Task<Void, Never>?
+    /// A look at the settings is already on its way to the main actor.
+    @ObservationIgnored private nonisolated let checkQueued = Atomic<Bool>(false)
     @ObservationIgnored private var pending: Task<Void, Never>?
     /// The snapshot waiting for the quiet time to end.
     @ObservationIgnored private var pendingSnapshot: SettingsSnapshot?
@@ -105,9 +108,14 @@ import UIKit
         if model.session != nil || model.isWaitingForUnlock { defaults.set(true, forKey: Self.offerConsideredKey) }
         lastSession = SessionMark(model)
         lastPublished = shelf.ownRecord(installId: installId)?.body
+        // Any thread may write the defaults; a burst of writes is looked at once, on the main actor.
         observer = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification,
                                                           object: model.appDefaults, queue: nil) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.settingsMayHaveChanged() }
+            guard let self, !self.checkQueued.exchange(true, ordering: .acquiringAndReleasing) else { return }
+            Task { @MainActor [weak self] in
+                self?.checkQueued.store(false, ordering: .releasing)
+                self?.settingsMayHaveChanged()
+            }
         }
         sessionWatch = Task { [weak self, model] in
             let marks = Observations { @MainActor in SessionMark(model) }
