@@ -40,7 +40,7 @@ struct TVNowPlayingScreen: View {
     // MARK: - Parts
 
     private func background(_ np: TVNowPlayingModel, _ song: Song?) -> some View {
-        AsyncImage(url: song.flatMap { np.coverURL(for: $0, size: 300) }) { image in
+        AsyncImage(url: song.flatMap { np.coverURL(for: $0, size: TVNowPlayingModel.coverSize) }) { image in
             image.resizable().scaledToFill().blur(radius: 80).opacity(0.55)
         } placeholder: {
             Color.clear
@@ -50,7 +50,7 @@ struct TVNowPlayingScreen: View {
     }
 
     private func cover(_ np: TVNowPlayingModel, _ song: Song?) -> some View {
-        AsyncImage(url: song.flatMap { np.coverURL(for: $0, size: 640) }) { image in
+        AsyncImage(url: song.flatMap { np.coverURL(for: $0, size: TVNowPlayingModel.coverSize) }) { image in
             image.resizable().scaledToFit()
         } placeholder: {
             ZStack {
@@ -98,12 +98,14 @@ struct TVNowPlayingScreen: View {
                     state: Self.repeatState(player.repeatMode)) {
                 player.repeatMode = player.repeatMode.next
             }
-            Button { showsUpNext = true } label: {
-                Label(TVNowPlayingCopy.upNext, systemImage: "list.bullet")
+            // Fix round 1 (M4): hidden when nothing is coming (no dead buttons).
+            if player.queue.upcomingCount > 0 {
+                Button { showsUpNext = true } label: {
+                    Label(TVNowPlayingCopy.upNext, systemImage: "list.bullet")
+                }
+                .focused($focus, equals: .upNext)
+                .accessibilityIdentifier("tv-now-playing-up-next")
             }
-            .focused($focus, equals: .upNext)
-            .disabled(player.queue.upcomingCount == 0)
-            .accessibilityIdentifier("tv-now-playing-up-next")
         }
         .frame(maxWidth: .infinity)
     }
@@ -134,6 +136,7 @@ struct TVNowPlayingScreen: View {
     private func scrubber(_ np: TVNowPlayingModel, _ player: Player) -> some View {
         let duration = player.duration ?? (player.queue.current.map { $0.song.duration > 0 ? $0.song.duration : nil } ?? nil)
         let shown = np.scrub.marker ?? player.position
+        let entry = player.queue.current?.id   // fix round 1 (M1): a marker seeks only this song
         let fraction = duration.map { $0 > 0 && shown.isFinite ? min(max(shown / $0, 0), 1) : 0 } ?? 0
         return VStack(spacing: 10) {
             ZStack {
@@ -152,11 +155,12 @@ struct TVNowPlayingScreen: View {
                     onSwipe: { points, across in
                         guard let duration else { return }
                         np.scrub.swipe(by: TVScrub.seconds(forSwipe: points, across: across, duration: duration),
-                                       from: player.position, duration: duration) { np.seek($0) }
+                                       from: player.position, duration: duration, entry: entry) { np.seek($0) }
                     },
                     onSelect: { if !np.scrub.click(seek: { np.seek($0) }) { np.playPausePressed() } },
                     onEdge: { forward in
-                        np.scrub.edgeClick(forward ? .forward : .back, from: player.position, duration: duration) {
+                        np.scrub.edgeClick(forward ? .forward : .back, from: player.position, duration: duration,
+                                           entry: entry) {
                             np.seek($0)
                         }
                     },
@@ -177,10 +181,11 @@ struct TVNowPlayingScreen: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Song position")
-        .accessibilityValue("\(TVNowPlayingCopy.elapsed(shown)) of \(TVNowPlayingCopy.elapsed(duration ?? 0))")
+        .accessibilityValue(duration.map { "\(TVNowPlayingCopy.elapsed(shown)) of \(TVNowPlayingCopy.elapsed($0))" }
+                            ?? TVNowPlayingCopy.elapsed(shown))   // fix round 1 (M4): no "of 0:00" without a length
         .accessibilityAdjustableAction { direction in
             let edge: TVScrub.Edge = direction == .increment ? .forward : .back
-            np.scrub.edgeClick(edge, from: player.position, duration: duration) { np.seek($0) }
+            np.scrub.edgeClick(edge, from: player.position, duration: duration, entry: entry) { np.seek($0) }
         }
         .accessibilityIdentifier("tv-now-playing-scrubber")
     }

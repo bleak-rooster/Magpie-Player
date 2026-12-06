@@ -22,6 +22,10 @@ public final class TVScrub {
     @ObservationIgnored private var rest: Task<Void, Never>?
     /// The song's length the marker was placed against (an edge click keeps inside it).
     @ObservationIgnored private var length: TimeInterval?
+    /// Fix round 1 (M1): the queue entry the marker was placed on; a commit seeks only while it is still current.
+    @ObservationIgnored private var markerEntry: UUID?
+    /// Fix round 1 (M1): the entry playing now (the model sets it). Nil: no check.
+    @ObservationIgnored public var currentEntry: (@MainActor () -> UUID?)?
 
     public init(sleep: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }) {
         self.sleep = sleep
@@ -36,22 +40,25 @@ public final class TVScrub {
 
     /// A swipe moved `seconds` (negative: back) since the last call: the marker moves from where it is, or from the
     /// song's `position` when there is none. A song of unknown length isn't scrubbed by swiping.
+    /// `entry`: the queue entry the swipe is on (fix round 1, M1).
     public func swipe(by seconds: TimeInterval, from position: TimeInterval, duration: TimeInterval?,
-                      seek: @escaping @MainActor (TimeInterval) -> Void) {
+                      entry: UUID? = nil, seek: @escaping @MainActor (TimeInterval) -> Void) {
         guard seconds.isFinite, position.isFinite, let duration, duration.isFinite, duration > 0 else { return }
-        place(Self.clamp((marker ?? position) + seconds, duration), length: duration, seek: seek)
+        if marker != nil, markerEntry != entry { clear() }   // a marker from another song starts again
+        place(Self.clamp((marker ?? position) + seconds, duration), length: duration, entry: entry, seek: seek)
     }
 
     /// A click on the left or right edge of the touch surface.
     public func edgeClick(_ edge: Edge, from position: TimeInterval, duration: TimeInterval?,
-                          seek: @escaping @MainActor (TimeInterval) -> Void) {
+                          entry: UUID? = nil, seek: @escaping @MainActor (TimeInterval) -> Void) {
+        if marker != nil, markerEntry != entry { clear() }
         let step = edge == .forward ? Self.edgeSkip : -Self.edgeSkip
         let usable = duration.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
         if let marker {
-            place(Self.clamp(marker + step, usable ?? length), length: usable ?? length, seek: seek)
+            place(Self.clamp(marker + step, usable ?? length), length: usable ?? length, entry: entry, seek: seek)
             return
         }
-        guard position.isFinite else { return }
+        guard position.isFinite, isCurrent(entry) else { return }
         seek(Self.clamp(position + step, usable))
     }
 
@@ -59,8 +66,9 @@ public final class TVScrub {
     @discardableResult
     public func click(seek: @MainActor (TimeInterval) -> Void) -> Bool {
         guard let t = marker else { return false }
+        let entry = markerEntry
         clear()
-        seek(t)
+        if isCurrent(entry) { seek(t) }   // M1: never a different song
         return true
     }
 
@@ -75,9 +83,16 @@ public final class TVScrub {
     /// Focus left the scrubber or the song changed: the marker goes, nothing is sought.
     public func cancel() { clear() }
 
-    private func place(_ t: TimeInterval, length: TimeInterval?, seek: @escaping @MainActor (TimeInterval) -> Void) {
+    private func isCurrent(_ entry: UUID?) -> Bool {
+        guard let entry, let currentEntry else { return true }
+        return currentEntry() == entry
+    }
+
+    private func place(_ t: TimeInterval, length: TimeInterval?, entry: UUID?,
+                       seek: @escaping @MainActor (TimeInterval) -> Void) {
         marker = t
         self.length = length
+        markerEntry = entry
         rest?.cancel()
         let sleep = self.sleep
         rest = Task { [weak self] in
@@ -92,6 +107,7 @@ public final class TVScrub {
         rest = nil
         marker = nil
         length = nil
+        markerEntry = nil
     }
 
     private nonisolated static func clamp(_ t: TimeInterval, _ duration: TimeInterval?) -> TimeInterval {

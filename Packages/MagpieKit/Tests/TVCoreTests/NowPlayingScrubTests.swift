@@ -120,6 +120,33 @@ struct TVScrubTests {
         #expect(TVScrub.edgeSkip == 10)
     }
 
+    /// Fix round 1 (M1): a marker placed on one song never seeks another. When the song changed before the rest (or
+    /// the click) commits, the marker goes and nothing is sought.
+    @Test func restCommitNeverSeeksADifferentSong() async {
+        let clock = TestClock()
+        let scrub = TVScrub(sleep: { await clock.sleep($0) })
+        let first = UUID(), second = UUID()
+        var current = first
+        scrub.currentEntry = { current }
+        var seeks: [TimeInterval] = []
+        scrub.swipe(by: 30, from: 10, duration: 200, entry: first) { seeks.append($0) }
+        #expect(await poll { clock.sleeps == 1 })
+        current = second   // the song moved on while the marker rested
+        clock.advance(by: .seconds(1))
+        #expect(await poll { scrub.marker == nil })
+        await settle()
+        #expect(seeks.isEmpty)
+        // A click on a stale marker seeks nothing either; on the right song it does.
+        scrub.edgeClick(.forward, from: 10, duration: 200, entry: first) { seeks.append($0) }   // no marker: at once
+        #expect(seeks.isEmpty)   // not the current song: nothing
+        scrub.swipe(by: 30, from: 10, duration: 200, entry: first) { seeks.append($0) }
+        #expect(scrub.click { seeks.append($0) })
+        #expect(seeks.isEmpty)
+        scrub.swipe(by: 30, from: 10, duration: 200, entry: second) { seeks.append($0) }
+        #expect(scrub.click { seeks.append($0) })
+        #expect(seeks == [40])
+    }
+
     /// A song of unknown length can't be scrubbed by swiping (no scale), and nothing that isn't a number is sought.
     @Test func unknownLengthAndBadNumbersSeekNothing() async {
         let scrub = TVScrub(sleep: { _ in })

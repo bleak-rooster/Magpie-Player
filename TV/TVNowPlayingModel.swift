@@ -6,6 +6,7 @@ import Playback
 import TVCore
 #if os(tvOS)
 import MediaPlayer
+import os
 import UIKit
 #endif
 
@@ -27,11 +28,30 @@ final class TVNowPlayingModel {
     /// settings). Nil: not known, and nothing is marked as a find.
     var findsLibraryId: Int?
 
-    @ObservationIgnored private var bridge: AnyObject?
-    @ObservationIgnored private var windowObserver: NSObjectProtocol?
+    /// Fix round 1 (M5): one cover size for the screen, its background and Control Center (one cached image).
+    static let coverSize = 640
 
-    /// `scrobbler`: T4's counting (PD17) goes in here from `TVModel`; until then nothing is counted. `publishesToSystem`:
-    /// false in tests, so no system surface or window is touched.
+    /// Fix round 1 (I1): a system Play/Pause command this soon after the remote's press is the same press arriving a
+    /// second way, and is ignored (so a device that sends both never toggles twice).
+    static let doublePressWindow: Duration = .milliseconds(300)
+    /// When the remote's Play/Pause last toggled; nil: never.
+    @ObservationIgnored private(set) var lastRemoteToggle: ContinuousClock.Instant?
+    /// The clock the window is measured on (tests move it by hand).
+    @ObservationIgnored var now: @MainActor () -> ContinuousClock.Instant = { ContinuousClock.now }
+
+#if os(tvOS)
+    @ObservationIgnored private var bridge: NowPlayingBridge?
+    @ObservationIgnored private var windowObserver: NSObjectProtocol?
+    @ObservationIgnored private var commandTargets: [(MPRemoteCommand, Any)] = []
+    @ObservationIgnored private var heldWatch: Task<Void, Never>?
+    @ObservationIgnored private var recognisers: [WeakRecogniser] = []
+#endif
+
+    /// `scrobbler`: T4's counting (PD17) goes in here from `TVModel`; until then nothing is counted.
+    /// `publishesToSystem`: the app's model (`TVModel` builds it with the default, true) publishes to Control Center,
+    /// takes the system's play and pause commands and puts the Play/Pause recogniser on each window; all of it goes
+    /// when the model is released. Hosted tests that build this model alone pass false, so nothing system-wide is
+    /// touched.
     init(quality: StreamQuality, engine: (any PlaybackEngine)? = nil, scrobbler: any Scrobbler = TVNoScrobbles(),
          publishesToSystem: Bool = true) {
         let qualityBox = QualityBox(quality)
@@ -39,7 +59,21 @@ final class TVNowPlayingModel {
         player = Player(engine: engine ?? AVQueueEngine(),
                         scrobbler: scrobbler,
                         urls: NavidromeStreamURLs(box: clients, quality: qualityBox))
+        // Fix round 1 (M1): a scrub marker seeks only the song it was placed on.
+        scrub.currentEntry = { [weak player] in player?.queue.current?.id }
         if publishesToSystem { publish() }
+    }
+
+    /// Fix round 1 (M3): the system's surfaces, the command handlers, the window observer and the recognisers go with
+    /// the model.
+    isolated deinit {
+#if os(tvOS)
+        bridge?.invalidate()
+        for (command, target) in commandTargets { command.removeTarget(target) }
+        if let windowObserver { NotificationCenter.default.removeObserver(windowObserver) }
+        heldWatch?.cancel()
+        for weak in recognisers { if let r = weak.recogniser { r.view?.removeGestureRecognizer(r) } }
+#endif
     }
 
     /// The Now Playing tab shows only while something is queued (plan §5.2).
@@ -61,9 +95,30 @@ final class TVNowPlayingModel {
 
     /// Plan §5.9: the remote's Play/Pause, from anywhere: toggles what is playing; with nothing queued, nothing. It
     /// never starts the focused item (the window takes the press before any tile or row sees it).
+    /// Fix round 1 (M2): while the player waits on a song it can't play, the press does nothing (as the bridge's
+    /// Play answers that there is nothing to play).
     func playPausePressed() {
-        guard player.queue.current != nil else { return }
+        guard player.queue.current != nil, !player.isHeldUnplayable else { return }
+        lastRemoteToggle = now()
         player.toggle()
+    }
+
+    /// The system's play and pause commands (Control Center, the iPhone's Apple TV Remote, and the Siri Remote should a
+    /// device send its press this way too).
+    enum RemoteCommand: Sendable { case toggle, play, pause }
+    enum RemoteCommandResult: Sendable, Equatable { case done, ignored, nothingToPlay }
+
+    /// Fix round 1 (I1): a command within `doublePressWindow` of the remote's press is ignored; while the player waits
+    /// on a song it can't play (or nothing is queued), Play and Play/Pause answer that there is nothing to play.
+    func remoteCommand(_ command: RemoteCommand) -> RemoteCommandResult {
+        if let last = lastRemoteToggle, now() - last < Self.doublePressWindow { return .ignored }
+        if command != .pause, player.queue.current == nil || player.isHeldUnplayable { return .nothingToPlay }
+        switch command {
+        case .toggle: player.toggle()
+        case .play: if !player.isPlaying { player.toggle() }
+        case .pause: if player.isPlaying { player.toggle() }
+        }
+        return .done
     }
 
     /// Plan §5.9: the songs to come (Up Next), as many as the list shows.
@@ -100,27 +155,89 @@ final class TVNowPlayingModel {
         // Control Center's Now Playing and the iPhone's Apple TV Remote (plan §5.9 "TV button"). The TV keeps no
         // favourites, so the like command is switched off rather than left doing nothing (no dead buttons).
         bridge = NowPlayingBridge(player: player, artworkURL: { [clients] song in
-            song.coverArtId.flatMap { clients.client?.coverArtURL(id: $0, size: 600) }
+            song.coverArtId.flatMap { clients.client?.coverArtURL(id: $0, size: TVNowPlayingModel.coverSize) }
         }, onLike: { _ in }, isLiked: { _ in false }, artworkImage: { [weak self] song in
             // The cover for Control Center, through the session's client (URLSession's memory and Caches only: PD12).
-            guard let url = self?.coverURL(for: song, size: 600),
+            guard let url = self?.coverURL(for: song, size: TVNowPlayingModel.coverSize),
                   let (data, response) = try? await URLSession.shared.data(from: url),
                   (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
             return UIImage(data: data)
         })
         MPRemoteCommandCenter.shared().likeCommand.isEnabled = false
+        takePlayPauseCommands()
         // The remote's Play/Pause, taken by each window as it becomes key (the app's, and any it opens later).
         windowObserver = NotificationCenter.default.addObserver(forName: UIWindow.didBecomeKeyNotification, object: nil,
                                                                 queue: .main) { [weak self] note in
             let window = note.object as? UIWindow
             MainActor.assumeIsolated {
                 guard let window else { return }
-                TVPlayPauseRemote.install(on: window) { self?.playPausePressed() }
+                guard let self, let installed = TVPlayPauseRemote.install(on: window, owner: ObjectIdentifier(self), onPress: { [weak self] in
+                    self?.playPausePressed()
+                }) else { return }
+                self.recognisers.append(WeakRecogniser(recogniser: installed))
             }
         }
 #endif
     }
+
+#if os(tvOS)
+    /// Fix round 1 (I1): the bridge's play, pause and Play/Pause handlers are replaced by the TV's own
+    /// (`remoteCommand`), so a press that arrives both through the window and as a system command toggles once. The
+    /// app has one such model; its handlers are the only ones on these three commands.
+    private func takePlayPauseCommands() {
+        let center = MPRemoteCommandCenter.shared()
+        let ref = TVNowPlayingRef(self)
+        let held = OSAllocatedUnfairLock(initialState: player.isHeldUnplayable)
+        let commands: [(MPRemoteCommand, RemoteCommand)] = [(center.togglePlayPauseCommand, .toggle),
+                                                            (center.playCommand, .play), (center.pauseCommand, .pause)]
+        for (command, kind) in commands {
+            command.removeTarget(nil)
+            command.isEnabled = true
+            commandTargets.append((command, command.addTarget(handler: Self.commandHandler(kind, ref: ref, held: held))))
+        }
+        // Off the main thread the handler answers from what was last seen of the player (as the bridge does).
+        heldWatch = Task { [player] in
+            for await isHeld in Observations({ @MainActor in player.isHeldUnplayable }) {
+                held.withLock { $0 = isHeld }
+            }
+        }
+    }
+
+    /// Built outside the main actor: MediaPlayer may call a handler from any thread. On the main thread it answers
+    /// from the model itself; otherwise it hops.
+    private nonisolated static func commandHandler(
+        _ kind: RemoteCommand, ref: TVNowPlayingRef, held: OSAllocatedUnfairLock<Bool>
+    ) -> (MPRemoteCommandEvent) -> MPRemoteCommandHandlerStatus {
+        { _ in
+            if Thread.isMainThread {
+                return MainActor.assumeIsolated {
+                    switch ref.model?.remoteCommand(kind) {
+                    case .done?, .ignored?: .success
+                    case .nothingToPlay?: .noActionableNowPlayingItem
+                    case nil: .commandFailed
+                    }
+                }
+            }
+            if kind != .pause, held.withLock({ $0 }) { return .noActionableNowPlayingItem }
+            Task { @MainActor in _ = ref.model?.remoteCommand(kind) }
+            return .success
+        }
+    }
+#endif
 }
+
+#if os(tvOS)
+/// The model as a command handler holds it: weakly, read only on the main actor.
+private final class TVNowPlayingRef: @unchecked Sendable {
+    weak var model: TVNowPlayingModel?
+    @MainActor init(_ model: TVNowPlayingModel) { self.model = model }
+}
+
+/// A recogniser this model installed (removed with it).
+private struct WeakRecogniser {
+    weak var recogniser: TVPlayPauseRemote?
+}
+#endif
 
 /// Round 32 T1 (D462): nothing is counted until T4 brings Count plays (PD17: Navidrome only, finds never); when in
 /// doubt, don't count. Round 32 T3: still the default of `TVNowPlayingModel.init(scrobbler:)`.

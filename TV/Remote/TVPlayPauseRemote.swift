@@ -5,8 +5,11 @@ import UIKit
 /// only ever toggles what is playing (nothing queued: nothing) and never starts the focused item, on every tab.
 final class TVPlayPauseRemote: UITapGestureRecognizer {
     private let onPress: @MainActor () -> Void
+    /// Fix round 1 (M3): who installed it (the app's one model), so each owner adds one and removes its own.
+    let owner: ObjectIdentifier?
 
-    init(onPress: @escaping @MainActor () -> Void) {
+    init(owner: ObjectIdentifier? = nil, onPress: @escaping @MainActor () -> Void) {
+        self.owner = owner
         self.onPress = onPress
         super.init(target: nil, action: nil)
         addTarget(self, action: #selector(pressed))
@@ -15,10 +18,15 @@ final class TVPlayPauseRemote: UITapGestureRecognizer {
         cancelsTouchesInView = true
     }
 
-    /// Once per window.
-    static func install(on window: UIWindow, onPress: @escaping @MainActor () -> Void) {
-        guard !(window.gestureRecognizers ?? []).contains(where: { $0 is TVPlayPauseRemote }) else { return }
-        window.addGestureRecognizer(TVPlayPauseRemote(onPress: onPress))
+    /// Once per window and owner; the recogniser added, or nil when the window already has the owner's.
+    @discardableResult
+    static func install(on window: UIWindow, owner: ObjectIdentifier? = nil,
+                        onPress: @escaping @MainActor () -> Void) -> TVPlayPauseRemote? {
+        let existing = (window.gestureRecognizers ?? []).compactMap { $0 as? TVPlayPauseRemote }
+        guard !existing.contains(where: { $0.owner == owner }) else { return nil }
+        let recogniser = TVPlayPauseRemote(owner: owner, onPress: onPress)
+        window.addGestureRecognizer(recogniser)
+        return recogniser
     }
 
     /// What a recognised press does (tests call it; a tap can't be synthesised in a hosted test).
