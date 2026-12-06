@@ -19,6 +19,11 @@ final class TVModel {
     private(set) var phase: Phase = .signedOut
     private(set) var session: TVSavedSession?
     private(set) var client: NavidromeClient?
+    /// Round 32 TV security fix round (H2; D459): a saved sign-in whose plain-http "Send Anyway" isn't on this TV: the
+    /// sign-in screen is filled in with its address and username (never the password) and nothing is sent.
+    private(set) var signInPrefill: TVSignInPrefill?
+    /// Round 32 TV security fix round (H2; D459): set in the TV's UserDefaults at the first launch of an install.
+    static let installedKey = "magpie.tv.installed"
 
     let library: TVLibraryModel
     let nowPlaying: TVNowPlayingModel
@@ -48,8 +53,25 @@ final class TVModel {
 
     /// A saved sign-in opens the library at once; reads that fail say so on their own screen (plan §5.11, T2/T4).
     /// R32T01 fix round 1 (M5): a sign-out the Keychain refused is finished first, and nothing is restored then.
+    /// Round 32 TV security fix round (H2; D459): UserDefaults goes with the app but the Keychain survives a reinstall.
+    /// With no install marker the saved sign-in is cleared first (so a sign-out, even a pending one, never comes back
+    /// after a reinstall), then the marker is set. And a saved sign-in to a public plain-http address is restored only
+    /// while this TV holds its "Send Anyway" (the phone's rules, per source); otherwise nothing is sent and the
+    /// sign-in screen is filled in with the address and username, as the phone's `SavedSessionAwaitingConsent`.
     private func restore() {
+        if !defaults.bool(forKey: Self.installedKey) {
+            TVSessionClear.clear(store, defaults: defaults)
+            defaults.set(true, forKey: Self.installedKey)
+            return
+        }
         guard let saved = TVSessionClear.restore(store, defaults: defaults) else { return }
+        let rules = TVAddressRules.phone(consent: consent)
+        if saved.endpoint.bases.contains(where: { rules.needsConsent($0, saved.source) }) {
+            consentSource = saved.source
+            signInPrefill = TVSignInPrefill(source: saved.source, address: saved.endpoint.bases[0].absoluteString,
+                                            username: saved.credentials.username)
+            return
+        }
         apply(saved, client: saved.makeClient(transport: transport))
     }
 
@@ -84,10 +106,19 @@ final class TVModel {
 
     private func apply(_ saved: TVSavedSession, client: NavidromeClient) {
         session = saved
+        signInPrefill = nil   // H2: the sign-in the server took replaces the one awaiting consent
         self.client = client
         phase = .signedIn
         library.sessionChanged(client: client, source: saved.source)
         nowPlaying.sessionChanged(client: client)
         // Round 32 T4 hook: the settings offer after a sign-in ("Use settings from your iPhone?", C1's snapshot).
     }
+}
+
+/// Round 32 TV security fix round (H2; D459): what the sign-in screen is filled in with for a saved sign-in awaiting
+/// "Send Anyway": never the password.
+struct TVSignInPrefill: Equatable {
+    var source: TVLibrarySource
+    var address: String
+    var username: String
 }

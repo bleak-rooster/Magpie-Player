@@ -77,6 +77,14 @@ struct TVSignInView: View {
             .padding(.horizontal, 80)
             .padding(.vertical, 60)
         }
+        // Round 32 TV security fix round (H2; D459): a saved sign-in awaiting "Send Anyway" fills in its address and
+        // username; the password is typed again, and Sign In asks the plain-http question before anything is sent.
+        .onAppear {
+            guard let prefill = model.signInPrefill, address.isEmpty, username.isEmpty else { return }
+            source = prefill.source
+            address = prefill.address
+            username = prefill.username
+        }
         .onChange(of: error) { _, new in
             if let new { AccessibilityNotification.Announcement(new).post() }
         }

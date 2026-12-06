@@ -168,6 +168,7 @@ private final class RefusingClearStore: TVSessionStoring, @unchecked Sendable {
     /// launch finishes the clear instead of restoring the old sign-in.
     @Test func failedSignOutIsFinishedAtNextLaunch() async throws {
         let s = RefusingClearStore(), d = defaults()
+        d.set(true, forKey: TVModel.installedKey)   // installed earlier: the marker's first-launch clear isn't this test
         try s.save(TVSavedSession(source: .navidrome, endpoint: ServerEndpoint(bases: [URL(string: "https://music.example")!]),
                                   credentials: NavidromeCredentials(username: "jordan", password: "test-password-not-real")))
         let model = TVModel(store: s, transport: FakeNavidrome(), defaults: d)
@@ -184,6 +185,71 @@ private final class RefusingClearStore: TVSessionStoring, @unchecked Sendable {
         #expect(relaunched.phase == .signedOut)
         #expect(s.load() == nil)
         #expect(s.clears == 3)
+    }
+
+    // MARK: - Round 32 TV security fix round (H2; D459)
+
+    private func plainSession(_ address: String = "http://music.example") -> TVSavedSession {
+        TVSavedSession(source: .navidrome, endpoint: ServerEndpoint(bases: [URL(string: address)!]),
+                       credentials: NavidromeCredentials(username: "jordan", password: "test-password-not-real"))
+    }
+
+    /// Settings installed earlier on this TV (the marker set), as at an ordinary relaunch.
+    private func installedDefaults() -> UserDefaults {
+        let d = defaults()
+        d.set(true, forKey: TVModel.installedKey)
+        return d
+    }
+
+    /// A saved sign-in to a public plain-http address whose "Send Anyway" isn't on this TV (a reinstall wiped
+    /// UserDefaults, which the Keychain survives) restores nothing and sends nothing: the sign-in shows, filled in with
+    /// the saved address and username but never the password.
+    @Test func restoreWithoutConsentSendsNothing() async throws {
+        let transport = FakeNavidrome(), s = RefusingClearStore(), d = installedDefaults()
+        try s.save(plainSession())
+        let model = TVModel(store: s, transport: transport, defaults: d)
+        for _ in 0..<20 { await Task.yield() }
+        #expect(model.phase == .signedOut)
+        #expect(model.client == nil)
+        #expect(model.library.client == nil)
+        #expect(transport.requests.isEmpty)
+        let prefill = try #require(model.signInPrefill)
+        #expect(prefill == TVSignInPrefill(source: .navidrome, address: "http://music.example", username: "jordan"))
+    }
+
+    /// The same sign-in with the address's consent on this TV restores at once.
+    @Test func restoreWithConsentRestores() throws {
+        let s = RefusingClearStore(), d = installedDefaults()
+        try s.save(plainSession())
+        PlainHTTPConsent(defaults: d).grant([URL(string: "http://music.example")!])
+        let model = TVModel(store: s, transport: FakeNavidrome(), defaults: d)
+        #expect(model.phase == .signedIn)
+        #expect(model.signInPrefill == nil)
+    }
+
+    /// An Aurral library's sign-in also needs the Aurral password's own yes (D460), at restore as at sign-in.
+    @Test func aurralRestoreNeedsItsOwnConsent() throws {
+        let s = RefusingClearStore(), d = installedDefaults()
+        var saved = plainSession()
+        saved.source = .aurral
+        try s.save(saved)
+        PlainHTTPConsent(defaults: d).grant([URL(string: "http://music.example")!])
+        #expect(TVModel(store: s, transport: FakeNavidrome(), defaults: d).phase == .signedOut)
+    }
+
+    /// No install marker (a fresh install, or a reinstall: UserDefaults gone, the Keychain kept): the TV's saved
+    /// sign-in is cleared before anything is restored, then the marker is set, so a sign-out (even one still
+    /// pending) never comes back after a reinstall.
+    @Test func missingInstallMarkerClearsTheSession() throws {
+        let transport = FakeNavidrome(), s = RefusingClearStore(), d = defaults()
+        try s.save(plainSession("https://music.example"))
+        let model = TVModel(store: s, transport: transport, defaults: d)
+        #expect(model.phase == .signedOut)
+        #expect(s.load() == nil)
+        #expect(d.bool(forKey: TVModel.installedKey))
+        #expect(transport.requests.isEmpty)
+        try s.save(plainSession("https://music.example"))
+        #expect(TVModel(store: s, transport: transport, defaults: d).phase == .signedIn, "the marker is set: restores")
     }
 
     /// PD13: the TV streams at Original until the owner picks a preset.
