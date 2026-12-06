@@ -21,9 +21,6 @@ public struct TVTransferredSettings: Equatable, Sendable {
     public var genres: GenrePreferences
     public var countPlays: Bool
     public var scrobbleRule: ScrobbleRule
-    public var replayGain: ReplayGainMode
-    public var character: String?
-    public var accent: String?
     /// Nil unless the TV is signed in to the snapshot's account.
     public var account: TVAccountSettings?
 }
@@ -37,6 +34,7 @@ public struct TVTransferredSettings: Equatable, Sendable {
 ///   PD17); the rule comes too.
 /// - The account's choices (Playlists All or Yours, the main and Finds libraries) apply only on the same account; a
 ///   Finds library the TV already knows is never replaced (D29, as C1's fix round 1 on the phone).
+/// - Fix round 1 (M4): ReplayGain and the look aren't applied: nothing on the TV reads them yet.
 /// - Applying replaces the TV's copies (PD20) and touches nothing else: never the sign-in, an address, a consent, or a
 ///   server. Nothing secret is in the snapshot to copy.
 public enum TVSettingsMapping {
@@ -57,8 +55,6 @@ public enum TVSettingsMapping {
             genres: values.genres,
             countPlays: (values.countPlays ?? true) && values.scrobbling.viaNavidrome,
             scrobbleRule: values.scrobbling.rule.normalised(),
-            replayGain: values.playback.replayGain,
-            character: values.character, accent: values.accent,
             account: account)
     }
 
@@ -69,12 +65,6 @@ public enum TVSettingsMapping {
         if let data = settings.genres.encoded() { defaults.set(data, forKey: TVSettingsKeys.genres) }
         defaults.set(settings.countPlays, forKey: TVSettingsKeys.countPlays)
         if let data = try? JSONEncoder().encode(settings.scrobbleRule) { defaults.set(data, forKey: TVSettingsKeys.scrobbleRule) }
-        defaults.set(settings.replayGain.rawValue, forKey: TVSettingsKeys.replayGain)
-        func put(_ value: String?, _ key: String) {
-            if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
-        }
-        put(settings.character, TVSettingsKeys.character)
-        put(settings.accent, TVSettingsKeys.accent)
         guard let accountScope, let account = settings.account else { return }
         if let yours = account.playlistShowYours { defaults.set(yours, forKey: TVSettingsKeys.playlistShow(accountScope)) }
         var roles = TVLibraryRoles(defaults: defaults, accountScope: accountScope)

@@ -46,6 +46,34 @@ private struct FixedSnapshots: TVSnapshotSource {
     func newest() async -> TVSnapshotLookup { lookup }
 }
 
+/// A snapshot source whose answer changes, telling its watcher (as iCloud's external-change notice does).
+private final class ChangingSnapshots: TVSnapshotSource, @unchecked Sendable {
+    private final class Token {
+        let onDeinit: () -> Void
+        init(_ onDeinit: @escaping () -> Void) { self.onDeinit = onDeinit }
+        deinit { onDeinit() }
+    }
+    private let lock = NSLock()
+    private var lookup: TVSnapshotLookup = .none
+    private var handler: (@Sendable () -> Void)?
+    private var watched = false
+    private var everWatched = false
+    var isWatched: Bool { lock.withLock { watched } }
+    var watchedOnce: Bool { lock.withLock { everWatched } }
+
+    func newest() async -> TVSnapshotLookup { lock.withLock { lookup } }
+
+    func observeChanges(_ handler: @escaping @Sendable () -> Void) -> AnyObject? {
+        lock.withLock { self.handler = handler; watched = true; everWatched = true }
+        return Token { [weak self] in self?.lock.withLock { self?.watched = false; self?.handler = nil } }
+    }
+
+    func arrive(_ new: TVSnapshotLookup) {
+        let handler = lock.withLock { lookup = new; return watched ? self.handler : nil }
+        handler?()
+    }
+}
+
 @MainActor
 @Suite struct SettingsTests {
     private func defaults() -> UserDefaults {
@@ -118,6 +146,33 @@ private struct FixedSnapshots: TVSnapshotSource {
         settings.sessionChanged(nil, client: nil)
         settings.sessionChanged(session, client: session.makeClient(transport: FakeLibraryServer()))
         #expect(await eventually { settings.offer != nil })
+    }
+
+    /// Fix round 1 (M3): with no snapshot at sign-in nothing is remembered as answered; a snapshot arriving from iCloud
+    /// within the wait still brings the offer (once), and one arriving after it doesn't.
+    @Test func offerWaitsForASnapshotArrivingFromICloud() async {
+        let found = TVSnapshotOffer(device: "iPad", at: .now, values: TVSnapshotValues())
+        let source = ChangingSnapshots()
+        let store = defaults()
+        let settings = TVSettingsModel(defaults: store, snapshots: source, offerWait: .seconds(30))
+        settings.sessionChanged(session, client: session.makeClient(transport: FakeLibraryServer()))
+        #expect(await eventually { source.isWatched })
+        #expect(settings.offer == nil)
+        #expect(!store.bool(forKey: TVSettingsKeys.offerAnswered))   // nothing shown, nothing remembered
+
+        source.arrive(.offer(found))
+        #expect(await eventually { settings.offer != nil })
+        #expect(store.bool(forKey: TVSettingsKeys.offerAnswered))
+        #expect(await eventually { !source.isWatched })   // watching stops once offered
+
+        // A short wait that has run out: a late snapshot brings nothing.
+        let late = ChangingSnapshots()
+        let other = TVSettingsModel(defaults: defaults(), snapshots: late, offerWait: .zero)
+        other.sessionChanged(session, client: session.makeClient(transport: FakeLibraryServer()))
+        #expect(await eventually { late.watchedOnce && !late.isWatched })
+        late.arrive(.offer(found))
+        await other.refreshCopyRow()
+        #expect(other.offer == nil)
     }
 
     /// Without a snapshot, nothing is offered and Settings › Your settings says why.

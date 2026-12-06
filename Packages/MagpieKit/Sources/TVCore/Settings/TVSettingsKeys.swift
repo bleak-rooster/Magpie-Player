@@ -14,10 +14,6 @@ public enum TVSettingsKeys {
     public static let layout = "magpie.tv.layout"
     /// Your genre groups (the phone's `GenrePreferences`, copied whole).
     public static let genres = "magpie.tv.genres"
-    public static let replayGain = "magpie.tv.replayGain"
-    /// The look: DesignSystem's own keys, so its readers find the copied character and accent on the TV too.
-    public static let character = "MagpieCharacter"
-    public static let accent = "MagpieAccent"
     /// "Use settings from your iPhone?" was answered (or settings were copied) after this TV's first sign-in.
     public static let offerAnswered = "magpie.tv.settingsOfferAnswered"
 
@@ -28,7 +24,7 @@ public enum TVSettingsKeys {
 
     /// Every key the TV's settings may write for `accountScope`.
     public static func all(accountScope: String?) -> Set<String> {
-        var keys: Set<String> = [streamingQuality, countPlays, scrobbleRule, layout, genres, replayGain, character, accent,
+        var keys: Set<String> = [streamingQuality, countPlays, scrobbleRule, layout, genres,
                                  offerAnswered, TVPendingPlays.key]
         if let accountScope { keys.formUnion([libraryRoles(accountScope), playlistShow(accountScope)]) }
         return keys

@@ -23,9 +23,10 @@ public enum TVCopy {
 
     public static func copyTitle(device: String) -> String { "Copy settings from your \(Self.device(device))" }
     public static func offerTitle(device: String) -> String { "Use settings from your \(Self.device(device))?" }
-    /// Plan §5.3's TV wording (no downloads on a TV).
+    /// Plan §5.3's TV wording (no downloads on a TV). Fix round 1 (M4): only what the TV uses: no "sound and look"
+    /// (nothing on the TV reads ReplayGain or the look yet); its streaming quality instead.
     public static func offerMessage(device: String) -> String {
-        "Your Home and Library layout, genre groups, sound and look will match your \(Self.device(device)). "
+        "Your Home and Library layout, genre groups and streaming quality will match your \(Self.device(device)). "
             + "Your sign-in here stays as it is."
     }
 

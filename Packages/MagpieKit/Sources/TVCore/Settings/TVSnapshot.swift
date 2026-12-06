@@ -64,6 +64,13 @@ public enum TVSnapshotLookup: Sendable {
 /// app (`TVSettingsCloudSource`), a fake in tests. The TV only reads; it never publishes (plan §7.1).
 public protocol TVSnapshotSource: Sendable {
     func newest() async -> TVSnapshotLookup
+    /// Fix round 1 (M3): calls `handler` when snapshots change from elsewhere, for as long as the token is kept; nil:
+    /// nothing to watch.
+    func observeChanges(_ handler: @escaping @Sendable () -> Void) -> AnyObject?
+}
+
+public extension TVSnapshotSource {
+    func observeChanges(_ handler: @escaping @Sendable () -> Void) -> AnyObject? { nil }
 }
 
 /// No snapshots anywhere (the TV before the settings transfer is wired, and tests).

@@ -62,9 +62,16 @@ final class TVSettingsModel {
     /// "Settings copied." after a copy, until the row is read again.
     private(set) var copied = false
 
-    init(defaults: UserDefaults, snapshots: any TVSnapshotSource = TVSettingsModel.standardSnapshots()) {
+    /// Fix round 1 (M3): how long after signing in a snapshot arriving from iCloud still brings the offer (C1's 60 s).
+    let offerWait: Duration
+    /// The store's change observation while `offerWait` runs.
+    @ObservationIgnored private var offerWatch: AnyObject?
+
+    init(defaults: UserDefaults, snapshots: any TVSnapshotSource = TVSettingsModel.standardSnapshots(),
+         offerWait: Duration = .seconds(60)) {
         self.defaults = defaults
         self.snapshots = snapshots
+        self.offerWait = offerWait
         streamingQuality = defaults.string(forKey: Self.qualityKey).flatMap(StreamQuality.init(rawValue:)) ?? .original
         countPlays = defaults.object(forKey: TVSettingsKeys.countPlays) as? Bool ?? true
         scrobbleRule = defaults.data(forKey: TVSettingsKeys.scrobbleRule)
@@ -86,6 +93,7 @@ final class TVSettingsModel {
         findsSongIds = nil
         signInRefused = false
         offer = nil
+        offerWatch = nil
         guard let saved, let client, let scope = TVAccountScope.scope(saved) else {
             libraries = nil
             plays.setSender(nil, account: nil)
@@ -194,13 +202,33 @@ final class TVSettingsModel {
 
     // MARK: - Settings from your iPhone
 
-    /// Once after signing in: offered only when a snapshot exists; the question is never asked again for this sign-in.
+    /// Once after signing in: offered only when a snapshot exists. Fix round 1 (M3): remembered only once it was shown
+    /// (so a later sign-in or launch asks if it never was); a snapshot that arrives from iCloud within `offerWait` of
+    /// signing in still brings it, as C1's phone offer does.
     private func offerOnce(generation: Int) async {
+        guard await !tryOffer(generation: generation), generation == self.generation else { return }
+        offerWatch = snapshots.observeChanges { [weak self] in
+            Task { @MainActor in _ = await self?.tryOffer(generation: generation) }
+        }
+        let wait = offerWait
+        Task { [weak self] in
+            try? await Task.sleep(for: wait)
+            guard let self, self.generation == generation else { return }
+            self.offerWatch = nil
+        }
+    }
+
+    /// True when nothing more is to be done (offered, already answered, or the session changed).
+    private func tryOffer(generation: Int) async -> Bool {
+        guard !defaults.bool(forKey: TVSettingsKeys.offerAnswered) else { return true }
         let lookup = await snapshots.newest()
-        guard generation == self.generation, session != nil else { return }
+        guard generation == self.generation, session != nil else { return true }
         copyRow = TVCopySettingsRow(lookup: lookup)
+        guard case .offer(let found) = lookup, !defaults.bool(forKey: TVSettingsKeys.offerAnswered) else { return false }
+        offer = found
         defaults.set(true, forKey: TVSettingsKeys.offerAnswered)
-        if case .offer(let found) = lookup { offer = found }
+        offerWatch = nil
+        return true
     }
 
     /// Settings › Your settings reads the snapshots again.

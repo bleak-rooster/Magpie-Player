@@ -106,7 +106,7 @@ private func client(_ transport: MockTransport) -> NavidromeClient {
         #expect(ready.line == nil)
         #expect(TVCopy.offerTitle(device: "iPhone") == "Use settings from your iPhone?")
         #expect(TVCopy.offerMessage(device: "iPhone")
-            == "Your Home and Library layout, genre groups, sound and look will match your iPhone. Your sign-in here stays as it is.")
+            == "Your Home and Library layout, genre groups and streaming quality will match your iPhone. Your sign-in here stays as it is.")
     }
 
     /// Fix round 1 (M2): while the libraries haven't been read, Count plays isn't shown as On and says why.

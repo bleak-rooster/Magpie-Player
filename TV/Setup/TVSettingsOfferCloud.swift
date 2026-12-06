@@ -20,6 +20,10 @@ struct TVSettingsCloudSource: TVSnapshotSource {
         return .none
     }
 
+    func observeChanges(_ handler: @escaping @Sendable () -> Void) -> AnyObject? {
+        cloud.observeExternalChanges(handler)
+    }
+
     /// One field for each `SettingsSnapshot` field the TV uses (D481).
     static func values(_ snapshot: SettingsSnapshot) -> TVSnapshotValues {
         TVSnapshotValues(
