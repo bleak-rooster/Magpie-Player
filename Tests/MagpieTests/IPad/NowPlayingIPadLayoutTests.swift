@@ -207,7 +207,9 @@ import UIKit
     /// Fix round 3 (N1): the two columns' measures freeze while the page has fallen back to one column; when the text
     /// gets smaller (or the song or the window's width changes) they're taken afresh, so the columns come back.
     @Test func fallbackReturnsToColumnsWhenTextShrinks() async throws {
-        let size = CGSize(width: 1000, height: 540)
+        // 500 pt of usable height whatever the simulator's safe area (an iPhone's island and home bar take ~96 pt of a
+        // hosted window, an iPad's ~44), so the case is the same on both.
+        let usable: CGFloat = 500
         let (model, cleanup) = makeFixture("shrink")
         defer { cleanup() }
         model.playbackHint = AppModel.transcodeHint
@@ -217,14 +219,17 @@ import UIKit
         let box = TypeSizeBox()
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(origin: .zero, size: size)
+        window.frame = CGRect(origin: .zero, size: CGSize(width: 1000, height: usable))
         let host = UIHostingController(rootView: TypeSizeHost(model: model, frames: frames, box: box))
         window.rootViewController = host
         window.isHidden = false
         defer { window.isHidden = true }
+        host.view.layoutIfNeeded()
+        let insets = window.safeAreaInsets
+        window.frame.size.height = usable + insets.top + insets.bottom
         // At the largest standard size the right column can't hold its parts: one scrolling column.
         #expect(await eventually(5) { host.view.layoutIfNeeded(); return Self.containsScrollView(host.view) },
-                "precondition: 1000 × 540 at xxxLarge falls back")
+                "precondition: 1000 × \(usable) usable at xxxLarge falls back")
         try await Self.resettle(window, host, frames)
         #expect(frames.byPart["upNext"] != nil, "the single column: \(frames.byPart.keys.sorted())")
 
