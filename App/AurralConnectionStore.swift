@@ -3,6 +3,7 @@ import Foundation
 import MagpieCore
 import NavidromeKit
 import Observation
+import Security
 
 /// Round 13 item 1 (supersedes round 12's API key): the owner's Aurral (Discover), signed in as a user (Aurral's
 /// playlists are per user). Its address, the username, the session Aurral handed out, and the password, kept so Magpie
@@ -63,11 +64,19 @@ protocol AurralConnectionStoring: Sendable {
     /// Round 29 E1 (owner, 2026-11-23, D377): the Keychain is locked (before first unlock), so `load()`'s nil isn't
     /// "signed out": Aurral only with no Navidrome waits for unlock instead of showing the first-run screen.
     func isLocked() -> Bool
+    /// Round 32 K1 fix round 1 (KM3): Aurral logged in again: only this device's session changes.
+    func saveRenewed(_ connection: AurralConnection) throws
+    /// Round 32 K1 fix round 1 (KM3): Aurral refused `refusedPassword`: forgotten here, and wherever it is still the
+    /// saved one.
+    func saveRefused(_ connection: AurralConnection, refusedPassword: String?) throws
 }
 
 extension AurralConnectionStoring {
     /// Stores that are never locked (tests).
     func isLocked() -> Bool { false }
+    /// Stores only this device writes (tests' own): the whole connection.
+    func saveRenewed(_ connection: AurralConnection) throws { try save(connection) }
+    func saveRefused(_ connection: AurralConnection, refusedPassword: String?) throws { try save(connection) }
 }
 
 /// Kept in the Keychain next to the Navidrome session and Lidarr (same service), never in UserDefaults.
@@ -94,11 +103,11 @@ struct AurralConnectionStore: AurralConnectionStoring {
     }
 
     func save(_ connection: AurralConnection) throws {
-        let mode = keychain.mode
+        guard let mode = keychain.mode else { throw KeychainError(status: errSecInteractionNotAllowed) }
         let local = keychain.pinned(to: .local)
         guard mode == .shared else {
             try local.set(JSONEncoder().encode(connection), for: Self.key)
-            try local.remove(Self.sessionKey)   // K1: the whole connection holds the session now
+            try? local.remove(Self.sessionKey)   // K1: the whole connection holds the session now (fix round 1 TR-M6)
             return
         }
         // K1: the session first, on this device (persisted before the shared item that leaves it out is written).
@@ -113,9 +122,33 @@ struct AurralConnectionStore: AurralConnectionStoring {
         try keychain.pinned(to: .shared).set(JSONEncoder().encode(shared), for: Self.key)
     }
 
+    /// K1 fix round 1 (KM3): this device's session only; the shared item (another device's password, or none after a
+    /// sign-out everywhere) is never written back from memory.
+    func saveRenewed(_ connection: AurralConnection) throws {
+        guard keychain.mode == .shared else { return try save(connection) }
+        guard let login = connection.login else { return }
+        let kept = KeptSession(base: connection.base, username: connection.account.username, login: login)
+        try keychain.pinned(to: .local).set(JSONEncoder().encode(kept), for: Self.sessionKey)
+    }
+
+    /// K1 fix round 1 (KM3): this device's session goes; the shared password goes only while it is still the refused
+    /// one for the same account (a newer password saved elsewhere stays).
+    func saveRefused(_ connection: AurralConnection, refusedPassword: String?) throws {
+        guard keychain.mode == .shared else { return try save(connection) }
+        try? keychain.pinned(to: .local).remove(Self.sessionKey)
+        let shared = keychain.pinned(to: .shared)
+        guard let data = SignInItems.bounded(try shared.get(Self.key)),
+              var saved = try? JSONDecoder().decode(AurralConnection.self, from: data),
+              saved.account == connection.account, saved.password == refusedPassword else { return }
+        saved.password = nil
+        saved.login = nil
+        try shared.set(JSONEncoder().encode(saved), for: Self.key)
+    }
+
     func load() -> AurralConnection? {
-        guard let data = try? keychain.get(Self.key),
-              var connection = try? JSONDecoder().decode(AurralConnection.self, from: data) else { return nil }
+        guard let data = SignInItems.bounded(try? keychain.get(Self.key)),
+              var connection = try? JSONDecoder().decode(AurralConnection.self, from: data),
+              SignInItems.isServer(connection.base) else { return nil }   // K1 fix round 1 (KL1)
         // K1 (D438): a connection without its session takes this device's own, for the same account only, and never
         // after Aurral refused the password (Z1 fix I1: nothing is sent again until the owner signs in).
         if connection.login == nil, connection.password != nil, let kept = keptSession(),
@@ -159,10 +192,13 @@ struct AurralConnectionStore: AurralConnectionStoring {
     }
 
     func removeLegacyKey() -> URL? {
-        guard let data = try? keychain.get(Self.key), (try? JSONDecoder().decode(AurralConnection.self, from: data)) == nil
+        // Round 32 K1 fix round 1 (KM1): only this device's own item; an iCloud item another device wrote is never
+        // deleted for failing to decode here.
+        let local = keychain.pinned(to: .local)
+        guard let data = try? local.get(Self.key), (try? JSONDecoder().decode(AurralConnection.self, from: data)) == nil
         else { return nil }
         let legacy = try? JSONDecoder().decode(LegacyAurralConnection.self, from: data)
-        try? keychain.remove(Self.key)   // the API key (or anything unreadable) goes, whatever it was
+        try? local.remove(Self.key)   // the API key (or anything unreadable) goes, whatever it was
         return legacy?.base
     }
 }
@@ -268,9 +304,10 @@ struct AurralConnectionStore: AurralConnectionStoring {
     func refused(for account: AurralConnection.Account) {
         needsSignIn = true
         guard var current = connection, current.account == account else { return }
+        let refusedPassword = current.password   // Round 32 K1 fix round 1 (KM3)
         current.password = nil
         current.login = nil
-        do { try store.save(current) } catch {
+        do { try store.saveRefused(current, refusedPassword: refusedPassword) } catch {
             Log.logger("aurral").error("couldn't save the signed-out Aurral: \(Log.category(of: error), privacy: .public)")
         }
         connection = current
@@ -280,7 +317,7 @@ struct AurralConnectionStore: AurralConnectionStoring {
     func renewed(_ login: AurralLogin, for account: AurralConnection.Account) {
         guard var current = connection, current.account == account else { return }
         current.login = login
-        do { try store.save(current) } catch {   // fix M6
+        do { try store.saveRenewed(current) } catch {   // fix M6; Round 32 K1 fix round 1 (KM3): this device's session only
             Log.logger("aurral").error("couldn't save the renewed Aurral session: \(Log.category(of: error), privacy: .public)")
         }
         connection = current

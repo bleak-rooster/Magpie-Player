@@ -42,6 +42,10 @@ import NavidromeKit
     }
 
     var cloud: InMemoryKeychain.Cloud { backend.cloud }
+    /// This device's own Keychain items but its bookkeeping (which Lidarr link and account it last saw: no secret).
+    var localSignIns: [String] {
+        backend.localAccounts.filter { $0 != LidarrConnectionStore.seenKey && $0 != SessionStore.accountHereKey }
+    }
     var session: SessionStore { SessionStore(keychain: keychain) }
     var lidarr: LidarrConnectionStore { LidarrConnectionStore(keychain: keychain) }
     var token: ListenBrainzTokenStore { ListenBrainzTokenStore(keychain: keychain) }
@@ -70,8 +74,9 @@ import NavidromeKit
         try aurral.save(Self.aurralConnection(username: username, token: aurralToken))
     }
 
-    static func aurralConnection(username: String = "jordan", token: String = "aurral-session-token") -> AurralConnection {
-        AurralConnection(base: URL(string: "http://nas.local:3001")!, username: username, password: "aurral-pw",
+    static func aurralConnection(username: String = "jordan", token: String = "aurral-session-token",
+                                 password: String = "aurral-pw") -> AurralConnection {
+        AurralConnection(base: URL(string: "http://nas.local:3001")!, username: username, password: password,
                          login: AurralLogin(token: token, expiresAt: nil,
                                             user: AurralUser(id: 1, username: username, role: "user")))
     }

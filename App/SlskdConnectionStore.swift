@@ -34,8 +34,10 @@ struct SlskdConnectionStore: SlskdConnectionStoring {
     }
 
     func load() -> SlskdConnection? {
-        guard let data = try? keychain.get(Self.key) else { return nil }
-        return try? JSONDecoder().decode(SlskdConnection.self, from: data)
+        guard let data = SignInItems.bounded(try? keychain.get(Self.key)),
+              let connection = try? JSONDecoder().decode(SlskdConnection.self, from: data),
+              SignInItems.isServer(connection.base) else { return nil }   // Round 32 K1 fix round 1 (KL1)
+        return connection
     }
 
     func clear() { try? keychain.remove(Self.key) }

@@ -63,7 +63,7 @@ import Testing
         #expect(solo.cloud.accounts == ["aurral.connection"])
         #expect(!text(solo.cloud).contains("solo-token"))
         #expect(solo.aurral.load()?.login?.token == "solo-token")
-        #expect(solo.backend.localAccounts == ["aurral.login"])
+        #expect(solo.localSignIns == ["aurral.login"])
     }
 
     /// A refused password forgets the session too, on every side: nothing comes back from the kept token (Z1 fix I1).
@@ -142,7 +142,7 @@ import Testing
         #expect(!second.sharesSignIns)
         #expect(!pad.sharing.isOn)
         #expect(pad.session.load().saved == nil, "signed out here")
-        #expect(pad.backend.localAccounts.isEmpty)
+        #expect(pad.localSignIns.isEmpty)
         #expect(cloud.accounts == ["navidrome.credentials", "navidrome.endpoint"], "left for the other devices")
         #expect(phone.session.load().saved?.credentials.username == "jordan")
     }
@@ -157,14 +157,14 @@ import Testing
         device.backend.failsWrites(synchronizable: true, after: 2)
         #expect(throws: KeychainError.self) { try device.sharing.turnOn() }
         #expect(!device.sharing.isOn)
-        #expect(device.backend.localAccounts.contains("navidrome.credentials"))
+        #expect(device.localSignIns.contains("navidrome.credentials"))
         #expect(device.session.load().saved?.credentials.password == "navidrome-pw")
         device.backend.failsWrites(synchronizable: true, after: .max)
 
         try device.sharing.turnOn()
         #expect(device.sharing.isOn)
         #expect(device.cloud.accounts == Self.everySignIn)
-        #expect(device.backend.localAccounts == ["aurral.login"], "only the Aurral session stays local")
+        #expect(device.localSignIns == ["aurral.login"], "only the Aurral session stays local")
         #expect(device.session.load().saved?.credentials.password == "navidrome-pw")
         #expect(device.lidarr.load()?.apiKey == "test-key-lidarr")
         #expect(device.token.load() == "test-key-listenbrainz")
@@ -174,7 +174,7 @@ import Testing
         try device.sharing.turnOff()
         #expect(!device.sharing.isOn)
         #expect(device.cloud.accounts == Self.everySignIn, "left for the other devices")
-        #expect(device.backend.localAccounts == (Self.everySignIn + ["aurral.login"]).sorted())
+        #expect(device.localSignIns == (Self.everySignIn + ["aurral.login"]).sorted())
         #expect(device.session.load().saved?.credentials.password == "navidrome-pw")
         #expect(device.aurral.load()?.login?.token == "aurral-session-token")
     }
@@ -186,11 +186,11 @@ import Testing
         defer { device.clean() }
         try device.saveEverySignIn()
         try device.keychain.move(SignInSharing.signInKeys, from: .local, to: .shared, removingSource: false,
-                                 transform: SignInSharing.shareable)
+                                 transform: device.sharing.shareable)
         try device.keychain.pinned(to: .shared).set(Data("changed elsewhere".utf8), for: "slskd.connection")
         device.defaults.set(true, forKey: SignInSharing.defaultsKey)
         device.sharing.finishUnfinishedMove()
-        #expect(device.backend.localAccounts == ["aurral.login", "slskd.connection"])
+        #expect(device.localSignIns == ["aurral.login", "slskd.connection"])
         #expect(device.session.load().saved?.credentials.password == "navidrome-pw")
         #expect(device.aurral.load()?.login?.token == "aurral-session-token")
     }

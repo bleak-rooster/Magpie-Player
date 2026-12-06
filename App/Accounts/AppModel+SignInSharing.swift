@@ -1,5 +1,6 @@
 import Foundation
 import MagpieCore
+import NavidromeKit
 
 /// Round 32 K1 (owner, 2026-12-06, Q3): the account page's "Share sign-ins with your other devices", its sign-out
 /// choice, and Connect's "Use sign-ins from your iPhone" (SignInSharing.swift; D436–D442).
@@ -16,9 +17,16 @@ extension AppModel {
         if on != sharesSignIns { sharesSignIns = on }
     }
 
-    /// D437: a move a kill interrupted is tidied (launch).
+    /// D437: a move a kill interrupted is tidied (launch only; a locked launch tries again at the next).
     func finishSignInSharingMove() {
         signInSharing.finishUnfinishedMove()
+    }
+
+    /// Fix round 1 (KL5): whether the settings (and so the sharing flag) can be read now.
+    func noteSignInSharingProtectedData(_ available: Bool) {
+        SignInSharing.setProtectedDataAvailable(available, for: appDefaults)
+        SignInSharing.setProtectedDataAvailable(available, for: signInSharing.defaults)
+        if available { refreshSharesSignIns() }
     }
 
     /// The switch: moves this device's sign-ins to iCloud Keychain or back. Nil when done; otherwise what to say (the
@@ -37,25 +45,27 @@ extension AppModel {
         return nil
     }
 
-    /// "Sign Out Everywhere": today's sign-out, on the shared sign-ins (every sharing device finds itself signed out at
-    /// its next launch). This device keeps sharing.
+    /// "Sign Out Everywhere": today's sign-out, on the shared sign-ins (they leave iCloud Keychain; each other sharing
+    /// device signs itself out at its next launch, `reconcileSharedAccount`). This device keeps sharing.
     func signOutEverywhere() {
         signOut()
     }
 
-    /// "Only This iPhone/iPad": this device stops sharing first, so the sign-out clears only what is on it; the shared
-    /// sign-ins stay for the other devices.
+    /// "Only This iPhone/iPad": this device stops sharing first (keeping the ListenBrainz token here, fix round 1 KM6),
+    /// so the sign-out clears only what is on it; the shared sign-ins stay for the other devices.
     func signOutOnlyHere() {
         signInSharing.stopSharingHere()
         sharesSignIns = false
+        hasListenBrainzToken = tokenStore.load() != nil
         signOut()
     }
 
     /// Connect's offer: nothing is signed in here and iCloud Keychain holds a music server sign-in, whether or not this
-    /// device shares yet (ruling c1: a new iPad; reading writes nothing). Reads the Keychain: ask once per appearance.
+    /// device shares yet (ruling c1: a new iPad; reading writes nothing), unless "Only This" was chosen here since
+    /// sharing was last turned on (fix round 1, KL2). Reads the Keychain: ask once per appearance.
     func sharedSignInOffer() -> SharedSignInOffer? {
-        guard session == nil, let saved = signInSharing.sharedSession() else { return nil }
-        return SharedSignInOffer(username: saved.credentials.username)
+        guard session == nil, !signInSharing.declinedHere, let saved = signInSharing.sharedSession() else { return nil }
+        return SharedSignInOffer(saved)
     }
 
     /// D440: signs in with the shared sign-in exactly as the form would: this device's consent first (nothing sent to a
@@ -63,22 +73,19 @@ extension AppModel {
     /// login. Then the other shared sign-ins (Lidarr, slskd, Aurral) are read in; this device's Allow changes and set-up
     /// stay its own.
     ///
-    /// Ruling c1: on a device that doesn't share yet, sharing is turned on here first (`SignInSharing.join`); if the
-    /// sign-in then fails (unreachable, refused, or waiting for this device's consent), it goes back off and nothing is
-    /// left behind (`undo`).
+    /// Ruling c1, reworked in fix round 1 (KM5): on a device that doesn't share yet, the sign-in runs first with sharing
+    /// still off (the values held in memory, saved here as any sign-in is); only once it succeeded does this device join
+    /// (`SignInSharing.join`). A failed sign-in changes nothing; a failed join leaves it signed in on its own.
     func useSharedSignIns() async throws {
         guard let saved = signInSharing.sharedSession() else { throw SignInError.noAddress }
-        let joined = try signInSharing.join()
-        sharesSignIns = signInSharing.isOn
-        do {
-            try await signIn(urls: saved.endpoint.bases, username: saved.credentials.username,
-                             password: saved.credentials.password)
-        } catch {
-            if let joined {
-                signInSharing.undo(joined)
-                sharesSignIns = signInSharing.isOn
+        try await signIn(urls: saved.endpoint.bases, username: saved.credentials.username,
+                         password: saved.credentials.password)
+        if !signInSharing.isOn {
+            do { try signInSharing.join() } catch {
+                let what = (error as? KeychainError).map { "OSStatus \($0.status)" } ?? Log.category(of: error)
+                Log.logger("session").error("signed in here; sharing not turned on: \(what, privacy: .public)")
             }
-            throw error
+            sharesSignIns = signInSharing.isOn
         }
         adoptSharedSignIns()
     }

@@ -1,3 +1,4 @@
+import AurralKit
 import Foundation
 import MagpieCore
 import NavidromeKit
@@ -12,10 +13,14 @@ import NavidromeKit
 /// The choice is one flag in this device's settings (`defaultsKey`, never in the settings snapshot); every sign-in store
 /// reads it at each call (`keychain(service:backend:defaults:)`), so the stores built at launch follow it. Moving is
 /// persist-then-remove (`KeychainStore.move`, D437): the copies are written and read back, then the flag changes, then
-/// the originals go; a kill in between leaves both readable, and `finishUnfinishedMove` tidies at the next launch.
+/// the originals go (each only if unchanged); a kill in between leaves both readable, and `finishUnfinishedMove` tidies
+/// at the next launch.
 struct SignInSharing: @unchecked Sendable {   // immutable; `UserDefaults` is thread-safe (see `SharedFlag`)
     /// This device shares its sign-ins (absent: separate).
     static let defaultsKey = "magpie.signIns.sharedHere"
+    /// Fix round 1 (KL2): "Only This iPhone/iPad" was chosen here: Connect doesn't offer the shared sign-in again until
+    /// sharing is turned on in Settings.
+    static let declinedKey = "magpie.signIns.declinedHere"
 
     /// Every sign-in item that moves (one Keychain service): Navidrome's address and credentials, Lidarr, ListenBrainz,
     /// slskd and Aurral. The Aurral session (`AurralConnectionStore.sessionKey`) is not among them.
@@ -28,28 +33,53 @@ struct SignInSharing: @unchecked Sendable {   // immutable; `UserDefaults` is th
 
     static let standard = SignInSharing(keychain: SessionStore.standard.keychain, defaults: .standard)
 
-    /// A Keychain store whose mode is this device's choice, read at every call.
+    /// A Keychain store whose mode is this device's choice, read at every call. Fix round 1 (KL5): while the settings
+    /// can't be read (before first unlock) and the flag reads absent, the mode is unknown and every call fails as locked.
     static func keychain(service: String, backend: any KeychainBackend, defaults: UserDefaults) -> KeychainStore {
         let flag = SharedFlag(defaults)
-        return KeychainStore(service: service, backend: backend) { flag.isOn ? .shared : .local }
+        return KeychainStore(service: service, backend: backend) { flag.mode }
+    }
+
+    /// Fix round 1 (KL5): whether `defaults` can be read now (false from a launch before first unlock until protected
+    /// data becomes available; AppModel says so).
+    static func setProtectedDataAvailable(_ available: Bool, for defaults: UserDefaults) {
+        ProtectedData.set(available, for: defaults)
     }
 
     /// This device shares its sign-ins.
     var isOn: Bool { defaults.bool(forKey: Self.defaultsKey) }
 
-    /// What goes to iCloud Keychain for `key`: the Aurral connection without its session; the rest as kept.
-    static func shareable(_ key: String, _ data: Data) -> Data? {
-        key == AurralConnectionStore.key ? AurralConnectionStore.withoutSession(data) : data
+    /// Fix round 1 (KL2).
+    var declinedHere: Bool { defaults.bool(forKey: Self.declinedKey) }
+
+    /// What goes to iCloud Keychain for `key`: the Aurral connection without its session; the credentials paired with
+    /// this device's own addresses (fix round 1, KM2: credentials from a build before round 32 are plain); the rest as
+    /// kept.
+    func shareable(_ key: String, _ data: Data) -> Data? {
+        switch key {
+        case AurralConnectionStore.key:
+            return AurralConnectionStore.withoutSession(data)
+        case SessionStore.credentialsKey:
+            let local = keychain.pinned(to: .local)
+            guard let saved = SessionStore.decode(endpoint: try? local.get(SessionStore.endpointKey), credentials: data,
+                                                  allowsPlain: true) else { return nil }
+            return try? SessionStore.pairedData(saved.endpoint, saved.credentials)
+        default:
+            return data
+        }
     }
 
     /// Shares this device's sign-ins: they replace the shared ones (a sign-in this device doesn't have is left as
-    /// iCloud holds it, so this device picks it up), then the local copies go. Throws, changing nothing here, when a
-    /// copy couldn't be written or read back.
+    /// iCloud holds it, so this device picks it up), then the local copies go. Throws, changing nothing (fix round 1,
+    /// KM2: what it wrote to iCloud is put back), when a copy couldn't be written or read back.
     func turnOn() throws {
         guard !isOn else { return }
         try AurralConnectionStore(keychain: keychain.pinned(to: .local)).keepSessionLocally()
-        try keychain.move(Self.signInKeys, from: .local, to: .shared, transform: Self.shareable,
-                          between: { defaults.set(true, forKey: Self.defaultsKey) })
+        try keychain.move(Self.signInKeys, from: .local, to: .shared, transform: shareable,
+                          between: {
+                              defaults.set(true, forKey: Self.defaultsKey)
+                              defaults.removeObject(forKey: Self.declinedKey)
+                          })
     }
 
     /// Keeps the sign-ins on this device again: the shared ones are copied here (left in iCloud for the other devices),
@@ -63,49 +93,37 @@ struct SignInSharing: @unchecked Sendable {   // immutable; `UserDefaults` is th
         if !result.moved.contains(AurralConnectionStore.key) { try? local.remove(AurralConnectionStore.sessionKey) }
     }
 
-    /// Ruling c1 (controller, 2026-12-06): what `join` changed, so a failed sign-in can put it all back.
-    struct Join {
-        /// This device's own items before (the keys it held, and whether it kept an Aurral session apart).
-        fileprivate var local: [String: Data]
-        fileprivate var hadKeptSession: Bool
-        /// Keys copied to iCloud that it didn't hold.
-        fileprivate var added: [String]
-    }
-
-    /// Ruling c1: Connect's "Use sign-ins from your iPhone" on a device that doesn't share yet. Unlike `turnOn`, the
-    /// shared sign-ins stay as iCloud holds them (they are what is being used): only a sign-in iCloud lacks is copied
-    /// there (persist first), then the flag, then this device's own copies go. Nil when sharing was already on.
-    func join() throws -> Join? {
-        guard !isOn else { return nil }
+    /// Ruling c1, reworked in fix round 1 (KM5): Connect's "Use sign-ins from your iPhone" on a device that doesn't
+    /// share yet, called only after the sign-in succeeded (with sharing off, so it was saved here). The shared sign-ins
+    /// stay as iCloud holds them: only a sign-in iCloud lacks (or holds unreadable, KL7) is copied there and read back,
+    /// then the flag, then each local copy iCloud holds the same goes. A failure before the flag puts iCloud back and
+    /// leaves this device signed in on its own.
+    func join() throws {
+        guard !isOn else { return }
         let local = keychain.pinned(to: .local), shared = keychain.pinned(to: .shared)
-        var mine: [String: Data] = [:]
-        var missing: [String] = []
-        for key in Self.signInKeys {
-            if let data = try local.get(key) { mine[key] = data }
-            if try shared.get(key) == nil { missing.append(key) }
+        let missing = Self.signInKeys.filter { key in
+            guard let data = try? shared.get(key) else { return true }
+            return !Self.isValid(key, data)
         }
-        let hadKeptSession = try local.get(AurralConnectionStore.sessionKey) != nil
         try AurralConnectionStore(keychain: local).keepSessionLocally()
-        let result = try keychain.move(missing, from: .local, to: .shared, removingSource: false, transform: Self.shareable,
-                                       between: { defaults.set(true, forKey: Self.defaultsKey) })
-        for key in mine.keys { try? local.remove(key) }
-        return Join(local: mine, hadKeptSession: hadKeptSession, added: result.moved)
+        try keychain.move(missing, from: .local, to: .shared, removingSource: false, transform: shareable,
+                          between: {
+                              defaults.set(true, forKey: Self.defaultsKey)
+                              defaults.removeObject(forKey: Self.declinedKey)
+                          })
+        tidyLocalCopies()
     }
 
-    /// Ruling c1: the sign-in after `join` failed: this device's own items are written back first, then sharing goes
-    /// off here, then what `join` added to iCloud is removed, so nothing is left behind.
-    func undo(_ join: Join) {
-        let local = keychain.pinned(to: .local), shared = keychain.pinned(to: .shared)
-        for (key, data) in join.local { try? local.set(data, for: key) }
+    /// "Only This iPhone/iPad" at sign-out: this device stops sharing (nothing copied back but the ListenBrainz token,
+    /// fix round 1 KM6: a sign-out here has always kept it) and the shared sign-ins stay for the others; Connect stops
+    /// offering them here (KL2).
+    func stopSharingHere(declining: Bool = true) {
+        if isOn, let token = try? keychain.pinned(to: .shared).get(ListenBrainzTokenStore.key),
+           Self.isValid(ListenBrainzTokenStore.key, token) {
+            try? keychain.pinned(to: .local).set(token, for: ListenBrainzTokenStore.key)
+        }
         defaults.set(false, forKey: Self.defaultsKey)
-        for key in join.added { try? shared.remove(key) }
-        if !join.hadKeptSession { try? local.remove(AurralConnectionStore.sessionKey) }
-    }
-
-    /// "Only This iPhone/iPad" at sign-out: this device stops sharing (nothing copied back: it is signing out) and the
-    /// shared sign-ins stay for the others.
-    func stopSharingHere() {
-        defaults.set(false, forKey: Self.defaultsKey)
+        if declining { defaults.set(true, forKey: Self.declinedKey) }
     }
 
     /// The music server sign-in iCloud Keychain holds (Connect's "Use sign-ins from your iPhone"), if any.
@@ -115,13 +133,17 @@ struct SignInSharing: @unchecked Sendable {   // immutable; `UserDefaults` is th
 
     /// A launch after a move a kill interrupted (the flag says shared, local copies remain): each local copy iCloud holds
     /// unchanged goes; one iCloud doesn't hold, or holds otherwise, stays (when in doubt, nothing is removed). A locked
-    /// Keychain reads as nothing and removes nothing.
+    /// Keychain reads as nothing and removes nothing (the next launch tries again).
     func finishUnfinishedMove() {
         guard isOn else { return }
+        tidyLocalCopies()
+    }
+
+    private func tidyLocalCopies() {
         let local = keychain.pinned(to: .local), shared = keychain.pinned(to: .shared)
         for key in Self.signInKeys {
             guard let mine = try? local.get(key), let theirs = try? shared.get(key),
-                  Self.holdsTheSame(key, mine: mine, shared: theirs) else { continue }
+                  holdsTheSame(key, mine: mine, shared: theirs) else { continue }
             if key == AurralConnectionStore.key {
                 guard (try? AurralConnectionStore(keychain: local).keepSessionLocally()) != nil else { continue }
             }
@@ -129,15 +151,52 @@ struct SignInSharing: @unchecked Sendable {   // immutable; `UserDefaults` is th
         }
     }
 
-    /// iCloud holds what this device would have shared for `key`. The Aurral connection is compared decoded (without
-    /// its session): JSON's key order isn't stable from one encoding to the next. The rest are copied byte for byte.
-    static func holdsTheSame(_ key: String, mine: Data, shared: Data) -> Bool {
-        guard key == AurralConnectionStore.key else { return mine == shared }
+    /// iCloud holds what this device would have shared for `key`. JSON-encoded items are compared decoded (JSON's key
+    /// order isn't stable from one encoding to the next): the Aurral connection without its session, the credentials
+    /// with their addresses' fingerprint. The rest byte for byte.
+    func holdsTheSame(_ key: String, mine: Data, shared: Data) -> Bool {
         let decoder = JSONDecoder()
-        guard var local = try? decoder.decode(AurralConnection.self, from: mine),
-              let theirs = try? decoder.decode(AurralConnection.self, from: shared) else { return false }
-        local.login = nil
-        return local == theirs
+        switch key {
+        case AurralConnectionStore.key:
+            guard var local = try? decoder.decode(AurralConnection.self, from: mine),
+                  let theirs = try? decoder.decode(AurralConnection.self, from: shared) else { return false }
+            local.login = nil
+            return local == theirs
+        case SessionStore.endpointKey:
+            guard let local = try? decoder.decode(ServerEndpoint.self, from: mine),
+                  let theirs = try? decoder.decode(ServerEndpoint.self, from: shared) else { return mine == shared }
+            return local.bases == theirs.bases
+        case SessionStore.credentialsKey:
+            guard let ours = (try? decoder.decode(SessionStore.PairedCredentials.self, from: mine))
+                    ?? shareable(key, mine).flatMap({ try? decoder.decode(SessionStore.PairedCredentials.self, from: $0) }),
+                  let theirs = try? decoder.decode(SessionStore.PairedCredentials.self, from: shared) else { return false }
+            return ours.endpoint == theirs.endpoint && ours.credentials.username == theirs.credentials.username
+                && ours.credentials.password == theirs.credentials.password
+        default:
+            return mine == shared
+        }
+    }
+
+    /// Fix round 1 (KL7): a shared item that reads as a sign-in of its kind (bounded, decodable, a web address).
+    static func isValid(_ key: String, _ data: Data) -> Bool {
+        guard let data = SignInItems.bounded(data) else { return false }
+        let decoder = JSONDecoder()
+        switch key {
+        case SessionStore.endpointKey:
+            return (try? decoder.decode(ServerEndpoint.self, from: data)).map(SignInItems.isServer) ?? false
+        case SessionStore.credentialsKey:
+            return (try? decoder.decode(SessionStore.PairedCredentials.self, from: data)) != nil
+        case LidarrConnectionStore.key:
+            return (try? decoder.decode(LidarrConnection.self, from: data)).map { SignInItems.isServer($0.base) } ?? false
+        case SlskdConnectionStore.key:
+            return (try? decoder.decode(SlskdConnection.self, from: data)).map { SignInItems.isServer($0.base) } ?? false
+        case AurralConnectionStore.key:
+            return (try? decoder.decode(AurralConnection.self, from: data)).map { SignInItems.isServer($0.base) } ?? false
+        case ListenBrainzTokenStore.key:
+            return !(String(data: data, encoding: .utf8) ?? "").isEmpty
+        default:
+            return false
+        }
     }
 }
 
@@ -146,29 +205,75 @@ struct SignInSharing: @unchecked Sendable {   // immutable; `UserDefaults` is th
 private final class SharedFlag: @unchecked Sendable {
     private let defaults: UserDefaults
     init(_ defaults: UserDefaults) { self.defaults = defaults }
-    var isOn: Bool { defaults.bool(forKey: SignInSharing.defaultsKey) }
+    /// Fix round 1 (KL5): nil (locked) while the settings can't be read and the flag reads absent.
+    var mode: KeychainStore.Mode? {
+        let value = defaults.object(forKey: SignInSharing.defaultsKey) as? Bool
+        if value == nil, !ProtectedData.isAvailable(for: defaults) { return nil }
+        return value == true ? .shared : .local
+    }
 }
 
-/// Round 32 K1 (D440): what Connect offers when this device shares sign-ins and iCloud Keychain holds one.
+/// Fix round 1 (KL5): which settings are known unreadable now (a launch before first unlock), by instance.
+private enum ProtectedData {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var unavailable: Set<ObjectIdentifier> = []
+
+    static func set(_ available: Bool, for defaults: UserDefaults) {
+        lock.withLock {
+            if available { unavailable.remove(ObjectIdentifier(defaults)) } else { unavailable.insert(ObjectIdentifier(defaults)) }
+        }
+    }
+
+    static func isAvailable(for defaults: UserDefaults) -> Bool {
+        lock.withLock { !unavailable.contains(ObjectIdentifier(defaults)) }
+    }
+}
+
+/// Round 32 K1 (D440): what Connect offers when iCloud Keychain holds a music server sign-in. Fix round 1 (KL2): the
+/// server's host and the username, without control or direction characters (another device wrote them).
 struct SharedSignInOffer: Equatable, Sendable {
     var username: String
+    var host: String
+
+    init(username: String, host: String) {
+        self.username = Self.plain(username)
+        self.host = Self.plain(host)
+    }
+
+    init(_ saved: SavedSession) {
+        self.init(username: saved.credentials.username, host: saved.endpoint.bases.first?.host ?? "")
+    }
+
+    static func plain(_ text: String) -> String {
+        String(String.UnicodeScalarView(text.unicodeScalars.filter {
+            !$0.properties.isBidiControl && $0.properties.generalCategory != .control
+                && $0.properties.generalCategory != .format
+        }).prefix(120))
+    }
 }
 
-/// Round 32 K1 (plan §8.2): the words. This device's name comes from `DeviceCopy` (I2, D450). The footer and the
-/// sign-out message name both devices on purpose ("your iPhone and iPad"), so this file stays out of the phone-word scan.
+/// Round 32 K1 (plan §8.2): the words. This device's name comes from `DeviceCopy` (I2, D450). Two strings name both
+/// devices on purpose ("your iPhone and iPad"); the phone-word scan skips just those lines (marked).
 enum SignInSharingCopy {
     static let toggle = "Share sign-ins with your other devices"
     static let footer = "Your sign-ins for your music server, Lidarr, Aurral, ListenBrainz and slskd are kept in your "
-        + "iCloud Keychain, so your iPhone and iPad can use the same ones. Each device still asks before sending a "
+        + "iCloud Keychain, so your iPhone and iPad can use the same ones. Each device still asks before sending a "   // DeviceCopy: both devices
         + "password unencrypted, and still needs its own OK to change your library."
+    /// Fix round 1 (KL3): while it's on, what turning it off does.
+    static func footer(sharing: Bool) -> String {
+        sharing ? footer + " Turning this off keeps them in iCloud for your other devices. To remove them, sign out "
+            + "everywhere." : footer
+    }
     /// Not in the plan: the switch's move failed (a locked or full Keychain), so nothing changed.
     static let couldNotChange = "Your sign-ins stayed where they were. Try again in a moment."
     static let signOutTitle = "Sign out everywhere?"
     /// Ruling c3 (controller, 2026-12-06): today's downloads warning is kept after the plan's line.
     static func signOutMessage(on device: DeviceCopy.Device = DeviceCopy.current) -> String {
-        "Your iPhone and iPad share these sign-ins. Songs downloaded to \(DeviceCopy.words(for: device).thisPhone) "
+        "Your iPhone and iPad share these sign-ins. Songs downloaded to \(DeviceCopy.words(for: device).thisPhone) "   // DeviceCopy: both devices
             + "will be removed."
     }
+    /// Fix round 1 (KM6 / TR-M3): under a disconnect on a device that shares.
+    static let disconnectsOthers = "Your other iPhone or iPad that shares sign-ins will be disconnected too."
     /// Ruling c1: under Connect's row on a device that doesn't share yet ("This iPad will then share its sign-ins with
     /// your iPhone too.").
     static func willShare(on device: DeviceCopy.Device = DeviceCopy.current) -> String {
@@ -185,4 +290,8 @@ enum SignInSharingCopy {
         "Use sign-ins from " + DeviceCopy.words(for: device == .pad ? .phone : .pad).yourIPhone
     }
     static func signedInAs(_ username: String) -> String { "Signed in as \(username)" }
+    /// Fix round 1 (KL2): with the server's host.
+    static func signedInAs(_ username: String, host: String) -> String {
+        host.isEmpty ? signedInAs(username) : "Signed in as \(username) on \(host)"
+    }
 }

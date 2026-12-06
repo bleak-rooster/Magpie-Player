@@ -317,7 +317,7 @@ struct ConnectView: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.body.weight(.semibold))
-                    Text(SignInSharingCopy.signedInAs(offer.username))
+                    Text(SignInSharingCopy.signedInAs(offer.username, host: offer.host))   // fix round 1 (KL2)
                         .font(.footnote).foregroundStyle(p.ink2Color)
                     if !model.sharesSignIns {   // ruling c1: tapping turns sharing on here
                         Text(SignInSharingCopy.willShare())
@@ -336,7 +336,7 @@ struct ConnectView: View {
         .disabled(isConnecting)
         .padding(.bottom, Tokens.Spacing.m)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(title), \(SignInSharingCopy.signedInAs(offer.username))"
+        .accessibilityLabel("\(title), \(SignInSharingCopy.signedInAs(offer.username, host: offer.host))"
                             + (model.sharesSignIns ? "" : ", \(SignInSharingCopy.willShare())"))
         .accessibilityIdentifier("connect-use-shared-sign-ins")
     }

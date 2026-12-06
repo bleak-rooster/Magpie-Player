@@ -21,7 +21,7 @@ import Testing
         let phone = try phoneShared(cloud), pad = SharingDevice(cloud: cloud, sharing: true)
         defer { phone.clean(); pad.clean() }
         let model = pad.makeModel()
-        #expect(model.sharedSignInOffer() == SharedSignInOffer(username: "jordan"))
+        #expect(model.sharedSignInOffer() == SharedSignInOffer(username: "jordan", host: "192.168.1.2"))
 
         // The server doesn't answer the check: nothing with the password is sent, and nothing is signed in or lost.
         pad.serverUp.isUp = false
@@ -69,7 +69,7 @@ import Testing
         let phone = try phoneShared(cloud)
         let fresh = SharingDevice(cloud: cloud), empty = SharingDevice(sharing: true), emptyOff = SharingDevice()
         defer { phone.clean(); fresh.clean(); empty.clean(); emptyOff.clean() }
-        #expect(fresh.makeModel().sharedSignInOffer() == SharedSignInOffer(username: "jordan"))
+        #expect(fresh.makeModel().sharedSignInOffer() == SharedSignInOffer(username: "jordan", host: "192.168.1.2"))
         #expect(!fresh.sharing.isOn, "reading the offer turns nothing on")
         #expect(fresh.backend.localAccounts.isEmpty, "and writes nothing")
         #expect(empty.makeModel().sharedSignInOffer() == nil, "nothing in iCloud Keychain")

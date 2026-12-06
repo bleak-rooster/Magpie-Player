@@ -18,7 +18,7 @@ struct SignInSharingSection: View {
                     .accessibilityIdentifier("settings-share-sign-ins-error")
             }
         } footer: {
-            Text(SignInSharingCopy.footer)
+            Text(SignInSharingCopy.footer(sharing: model.sharesSignIns))   // fix round 1 (KL3)
         }
         .onAppear { model.refreshSharesSignIns() }
     }
