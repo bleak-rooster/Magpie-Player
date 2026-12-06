@@ -18,6 +18,8 @@ struct NowPlayingView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Round 32 I3 (D497): shown full screen (a regular-width iPad window) rather than as the phone's sheet.
+    @Environment(\.nowPlayingFullScreen) private var fullScreen
     /// Round 31 (D428): one drag seeks on its end or once the finger rests, never needing a second tap.
     @State private var scrub = ScrubSession()
     @State private var showsQueue = false
@@ -104,10 +106,11 @@ struct NowPlayingView: View {
         }
         .foregroundStyle(themed.palette.inkColor)
         .background { ArtBackdrop(coverArtId: model.player.queue.current?.song.coverArtId) }
-        .presentationDragIndicator(theme.character == .classic ? .visible : .hidden)
+        // Round 32 I3 (D497): no grabber over a full-screen page (it closes with a swipe down on its top bar or cover).
+        .presentationDragIndicator(theme.character == .classic && !fullScreen ? .visible : .hidden)
         // Round 27 L (D311; fix round 1 M5): asked again when Find lyrics online is switched.
         .task(id: model.lyricsKeeper.findOnline) { if !lyricsPinned { lyricsAvailable = await model.lyricsButtonAvailable() } }
-        .sheet(isPresented: $showsQueue) { QueueView() }
+        .sheet(isPresented: $showsQueue) { QueueView().tallSheet() }   // Round 32 I3 (D496): page-sized on iPad
         .modifier(OutputRouteTracking(output: $output))   // R21 (D167)
         .task(id: "\(model.player.queue.current?.song.id ?? "")|\(model.offlinePageKey)") { await resolveLinks() }
     }
@@ -336,12 +339,15 @@ struct NowPlayingView: View {
     /// The top bar (Signature, Immersive) or the close button and menu (Classic).
     @ViewBuilder
     private func topRow(_ song: Song) -> some View {
-        if theme.character != .classic {
-            topBar(song)
-        } else {
-            // The grabber alone can't be reached by VoiceOver or Switch Control (H3 M11).
-            HStack { closeButton; Spacer(); moreMenu(song) }
+        Group {
+            if theme.character != .classic {
+                topBar(song)
+            } else {
+                // The grabber alone can't be reached by VoiceOver or Switch Control (H3 M11).
+                HStack { closeButton; Spacer(); moreMenu(song) }
+            }
         }
+        .closesOnSwipeDown(fullScreen, reduceMotion: reduceMotion) { dismiss() }   // Round 32 I3 (D497)
     }
 
     /// The art, or the lyrics in its place: at the art's size where the page scrolls (accessibility sizes), otherwise
@@ -370,6 +376,7 @@ struct NowPlayingView: View {
         .shadow(color: .black.opacity(0.22), radius: 24, y: 12)
         .scaleEffect(player.isPlaying ? 1 : 0.92)
         .animation(.spring(duration: 0.4), value: player.isPlaying)
+        .closesOnSwipeDown(fullScreen, reduceMotion: reduceMotion) { dismiss() }   // Round 32 I3 (D497)
     }
 
     /// Lyrics mode (P6): the title and artist on one line. The star comes back with the art.

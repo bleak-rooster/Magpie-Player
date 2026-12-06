@@ -89,8 +89,9 @@ struct WindowPhases {
 }
 
 /// Home · Library + Search, with the mini player above the tab bar while something is queued.
-/// Round 32 I1 (owner, 2026-12-06; PD2–PD6): the same three tabs on iPad, in iPadOS 26's top bar (`.sidebarAdaptable`,
-/// no other sections); in a regular-width window Now Playing opens full screen instead of as a sheet (D445).
+/// Round 32 I1 (owner, 2026-12-06; PD2–PD6): the same three tabs on iPad, in iPadOS 26's top bar (no other sections);
+/// in a regular-width window Now Playing opens full screen instead of as a sheet (D445). Round 32 I3 (iPad design
+/// critique M3, D495): the top bar only (`.tabBarOnly`), so a large iPad in landscape never opens a three-item sidebar.
 struct MainTabs: View {
     @Environment(AppModel.self) private var model
     @State private var navigator = TabNavigator()
@@ -116,12 +117,14 @@ struct MainTabs: View {
                     .stackSwipeColumn()
             }
         }
-        .tabViewStyle(.sidebarAdaptable)   // Round 32 I1 (PD2): iPadOS 26's top bar; the phone's tab bar is unchanged
+        .tabViewStyle(.tabBarOnly)   // Round 32 I1 (PD2), I3 (D495): iPadOS 26's top bar, no sidebar; the phone's tab bar is unchanged
         .miniPlayerAccessory(isEnabled: model.player.queue.current != nil || model.previewPlayer.isActive) {
             MiniPlayerAccessory { openNowPlaying() }
         }
         .sheet(isPresented: nowPlayingShown(fullScreen: false)) { nowPlaying }
-        .fullScreenCover(isPresented: nowPlayingShown(fullScreen: true)) { nowPlaying }
+        .fullScreenCover(isPresented: nowPlayingShown(fullScreen: true)) {
+            nowPlaying.environment(\.nowPlayingFullScreen, true)   // Round 32 I3 (D497): swipe down closes it, no grabber
+        }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { windowSize = $0 }
         .stackSwipeColumn()   // Round 32 I1 (D447): what's presented over the tabs measures from the window
         // Round 32 I1 (PD6, D448): Space, ⌘→, ⌘←, ⌘F; Now Playing carries its own while it shows (fix round 1, M5).
