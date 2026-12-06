@@ -30,7 +30,7 @@ extension AppModel {
 /// Round 30 C (D412): the switch's words (plan §5.5, final).
 enum DownloadsFilterCopy {
     static let completeOnly = "Only complete albums"
-    static let completeOnlyHint = "Shows albums with every song on this iPhone"
+    static let completeOnlyHint = "Shows albums with every song on \(DeviceCopy.thisIPhone)"
     static let noneComplete = "No complete albums yet"
-    static let noneCompleteDetail = "Albums show here once every song is on this iPhone."
+    static let noneCompleteDetail = "Albums show here once every song is on \(DeviceCopy.thisIPhone)."
 }

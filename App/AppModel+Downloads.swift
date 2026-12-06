@@ -186,7 +186,7 @@ extension AppModel {
         case .none, .partial: break
         default: return nil
         }
-        return "\(count) of \(songIds.count) songs are already on this phone"
+        return DownloadNoteCopy.alreadyOnPhone(count, of: songIds.count)
     }
 
     /// What "Remove download" confirms about a song kept for more than itself; nil when nothing to add.
@@ -196,15 +196,15 @@ extension AppModel {
             return "It's a favourite, so it'll come back while Keep favourites downloaded is on."
         }
         // "also" only when the song was downloaded on its own too.
-        let also = reasons.contains(.song) ? "also " : ""
+        let also = reasons.contains(.song)
         if reasons.contains(where: { if case .album = $0 { true } else { false } }) {
-            return "It's \(also)part of a downloaded album; removing it here takes it off this phone."
+            return DownloadNoteCopy.partOf("a downloaded album", also: also)
         }
         if reasons.contains(where: { if case .playlist = $0 { true } else { false } }) {
-            return "It's \(also)part of a downloaded playlist; removing it here takes it off this phone."
+            return DownloadNoteCopy.partOf("a downloaded playlist", also: also)
         }
         if reasons.contains(where: { if case .artist = $0 { true } else { false } }) {
-            return "It's \(also)part of an artist's downloaded songs; removing it here takes it off this phone."
+            return DownloadNoteCopy.partOf("an artist's downloaded songs", also: also)
         }
         return nil
     }
@@ -335,4 +335,17 @@ final class ProtectedDataSnapshot: Sendable {
     var isAvailable: @Sendable () -> Bool { { [self] in available.withLock { $0 } } }
 
     private func set(_ value: Bool) { available.withLock { $0 = value } }
+}
+
+/// Round 32 I2 fix round 1 (review M3; D450): the download notes that name the device, as functions the tests can read.
+enum DownloadNoteCopy {
+    /// "3 of 12 songs are already on this phone" ("…on this iPad" on an iPad).
+    static func alreadyOnPhone(_ count: Int, of total: Int) -> String {
+        "\(count) of \(total) songs are already on \(DeviceCopy.thisPhone)"
+    }
+
+    /// "It's also part of a downloaded album; removing it here takes it off this phone."
+    static func partOf(_ what: String, also: Bool) -> String {
+        "It's \(also ? "also " : "")part of \(what); removing it here takes it off \(DeviceCopy.thisPhone)."
+    }
 }

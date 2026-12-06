@@ -52,7 +52,7 @@ struct DownloadingNowView: View {
             }
             Button("Keep downloading", role: .cancel) {}
         } message: {
-            Text("Songs already downloaded stay on this phone.")
+            Text(DownloadActivityCopy.alreadyStay)
         }
         .accessibilityIdentifier("downloading-now")
     }
@@ -125,7 +125,7 @@ struct KeepOpenBanner: View {
     private let themed = Themed()
 
     var body: some View {
-        Label(DownloadActivityCopy.keepOpen, systemImage: "iphone")
+        Label(DownloadActivityCopy.keepOpen, systemImage: DownloadActivityCopy.keepOpenSymbol)
             .font(.footnote.weight(.semibold))
             .foregroundStyle(themed.palette.inkColor)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -157,4 +157,10 @@ struct DownloadingNowLink: View {
             .accessibilityIdentifier("downloading-now-link")
         }
     }
+}
+
+/// Round 32 I2 (D450): Downloading now's words that name the device, and the banner's device symbol.
+extension DownloadActivityCopy {
+    static let alreadyStay = "Songs already downloaded stay on \(DeviceCopy.thisPhone)."
+    static var keepOpenSymbol: String { DeviceCopy.symbol }
 }

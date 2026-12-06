@@ -2,12 +2,20 @@
 # C-I1 (G0): tests only ever run on a simulator of their own, "Magpie Tests" (iPhone 18 Pro, iOS 27.0).
 # Prints its UDID, creating it first if it is missing. Never touches, erases or boots any other simulator:
 # the owner's simulators may be signed in to real servers, and hosted tests launch the real app.
+# Round 32 I2 (D453): `--ipad` does the same for "Magpie Tests iPad" (iPad Pro 11-inch (M5), iOS 27.0).
 set -euo pipefail
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 
 name="Magpie Tests"
 devtype="com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro"
 runtime="com.apple.CoreSimulator.SimRuntime.iOS-27-0"
+case "${1:-}" in
+  "") ;;
+  --ipad)
+    name="Magpie Tests iPad"
+    devtype="com.apple.CoreSimulator.SimDeviceType.iPad-Pro-11-inch-M5-12GB" ;;
+  *) echo "usage: $0 [--ipad]" >&2; exit 2 ;;
+esac
 
 udid="$(xcrun simctl list devices -j | /usr/bin/python3 -c '
 import json, sys

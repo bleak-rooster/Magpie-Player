@@ -11,30 +11,30 @@ enum OfflinePageCopy {
     /// Partial album, playlist or flow (D341): "<n> of <m> songs on this phone"; the count unknown: "<n> songs on this
     /// phone". Nil when every song is on the phone (nothing to say).
     static func onPhone(_ onPhone: Int, of total: Int?) -> String? {
-        guard let total else { return onPhone == 1 ? "1 song on this phone" : "\(onPhone) songs on this phone" }
+        guard let total else { return onPhone == 1 ? "1 song on \(DeviceCopy.thisPhone)" : "\(onPhone) songs on \(DeviceCopy.thisPhone)" }
         guard onPhone < total else { return nil }
-        return "\(onPhone) of \(total) songs on this phone"
+        return "\(onPhone) of \(total) songs on \(DeviceCopy.thisPhone)"
     }
 
     static let onPhoneSymbol = "arrow.down.circle"
     /// The artist page offline: songs where they are only the track artist (D341; fix round 1, design M8).
-    static let songsOnThisPhone = "Also on this phone"
+    static let songsOnThisPhone = "Also on \(DeviceCopy.thisPhone)"
     /// An empty offline list when nothing at all is downloaded (today's Home copy, D340).
     static let nothingDownloaded = "Nothing downloaded yet"
     static let nothingDownloadedDetail = "Albums and playlists you download play here without a connection."
     /// The queue offline (D342).
-    static let notOnThisPhone = "Not on this phone"
-    static let notOnThisPhoneValue = "Not on this phone, skipped while offline"
+    static let notOnThisPhone = "Not on \(DeviceCopy.thisPhone)"
+    static let notOnThisPhoneValue = "Not on \(DeviceCopy.thisPhone), skipped while offline"
     static let notOnThisPhoneSymbol = "wifi.slash"
     /// A failed online read with the phone's copy shown (D341), and its way to read again (fix round 1, design M4).
-    static let phoneCopy = "Couldn\u{2019}t reach your library. Showing what\u{2019}s on this phone."
+    static let phoneCopy = "Couldn\u{2019}t reach your library. Showing what\u{2019}s on \(DeviceCopy.thisPhone)."
     static let phoneCopySymbol = "wifi.exclamationmark"
     /// Round 30 C fix round 1 (I1, D411): the phone's copy while the library hasn't answered and nothing has failed.
     static let checkingLibrary = "Checking your library\u{2026}"
     static let tryAgain = "Try again"
     /// A flow's Download (D343; fix round 1, design M2, M3: today's capsule, with a line under it).
     static let downloadFlowLabel = "Download"
-    static let downloadFlowHint = "Downloads this flow to this phone"
+    static let downloadFlowHint = "Downloads this flow to \(DeviceCopy.thisPhone)"
     static func flowAbout(_ count: Int) -> String { count == 1 ? "About 1 song" : "About \(count) songs" }
     static let flowFollows = "New songs download when this flow changes"
 

@@ -95,7 +95,7 @@ struct DownloadsSettingsView: View {
                         }
                         Button("Cancel", role: .cancel) {}
                     } message: {
-                        Text("Downloaded songs leave this phone, and Keep favourites downloaded turns off. They stay on your server.")
+                        Text(Self.removeAllMessage)
                     }
                 Button("Clear cache", role: .destructive) { confirmsClearCache = true }
                     .confirmationDialog("Clear cache?", isPresented: $confirmsClearCache, titleVisibility: .visible) {
@@ -104,7 +104,7 @@ struct DownloadsSettingsView: View {
                         }
                         Button("Cancel", role: .cancel) {}
                     } message: {
-                        Text("Pre-downloaded and recently played songs leave this phone. Downloads stay.")
+                        Text(Self.clearCacheMessage)
                     }
             }
             Section {
@@ -121,7 +121,7 @@ struct DownloadsSettingsView: View {
                         Text(Self.clearArtworkMessage)
                     }
             } footer: {
-                Text("Covers and artist pictures stay on this phone until you clear them.")
+                Text(Self.artworkFooter)
             }
         }
         .navigationTitle("Downloads & Storage")
@@ -139,10 +139,13 @@ struct DownloadsSettingsView: View {
     /// The settings footer: the Wi-Fi rule, then whether downloads go on with Magpie closed (R1).
     static func footer(inBackground: Bool) -> String {
         "Without mobile data, downloads wait for Wi-Fi. Upcoming songs are saved ahead on any network. "
-            + (inBackground ? "Downloads go on when Magpie is closed or your phone is locked, and pick up where they stopped."
+            + (inBackground ? "Downloads go on when Magpie is closed or \(DeviceCopy.yourPhone) is locked, and pick up where they stopped."
                             : "Downloads only go on while Magpie is open.")
     }
 
+    static let removeAllMessage = "Downloaded songs leave \(DeviceCopy.thisPhone), and Keep favourites downloaded turns off. They stay on your server."
+    static let clearCacheMessage = "Pre-downloaded and recently played songs leave \(DeviceCopy.thisPhone). Downloads stay."
+    static let artworkFooter = "Covers and artist pictures stay on \(DeviceCopy.thisPhone) until you clear them."
     static let clearArtworkMessage = "Covers load again from your server when you next see them. Covers of downloaded albums stay."
 
     // MARK: - Copy

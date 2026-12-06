@@ -36,8 +36,13 @@ final class LetterIndexUITests: XCTestCase {
         if notNow.waitForExistence(timeout: 5) {
             for _ in 0..<3 where notNow.exists { notNow.tap(); _ = notNow.waitForNonExistence(timeout: 2) }
         }
-        let tab = app.tabBars.buttons["Library"]
-        XCTAssertTrue(tab.waitForExistence(timeout: 20), "did not reach the tabs")
+        // R32 I1 fix round 3b: the phone's bottom tab bar, or the iPad's top-bar tabs (buttons, not a tab bar there).
+        let barTab = app.tabBars.buttons["Library"]
+        let topTab = app.buttons.matching(identifier: "Library").firstMatch
+        let reached = NSPredicate { _, _ in barTab.exists || topTab.exists }
+        XCTAssertEqual(XCTWaiter().wait(for: [expectation(for: reached, evaluatedWith: nil)], timeout: 20), .completed,
+                       "did not reach the tabs")
+        let tab = barTab.exists ? barTab : topTab
         let albums = app.buttons["library-albums"]
         for _ in 0..<3 where !albums.exists {
             tab.tap()
@@ -48,14 +53,17 @@ final class LetterIndexUITests: XCTestCase {
         return app
     }
 
-    /// The bar: "#" then A to Z, 13 pt a letter below 8 pt of padding (`LetterIndexBar`).
+    /// The bar: "#" then A to Z, a slot a letter below 8 pt of padding (`LetterIndexBar`). The slot is read from the bar's
+    /// own height (27 slots and the padding): 13 pt on every iPhone (D424), bigger in a tall regular-width iPad window
+    /// (D446; R32 I1 fix round 3b).
     @MainActor private func tap(_ letter: String, in app: XCUIApplication) {
         let index = app.descendants(matching: .any)["letter-index"]
         XCTAssertTrue(index.waitForExistence(timeout: 5), "the letter index")
         let letters = ["#"] + (UInt8(ascii: "A")...UInt8(ascii: "Z")).map { String(UnicodeScalar($0)) }
         guard let i = letters.firstIndex(of: letter) else { return XCTFail("no letter \(letter)") }
         let slot = CGFloat(i)
-        index.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: 8 + (slot + 0.5) * 13))
+        let height = (index.frame.height - 16) / CGFloat(letters.count)
+        index.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: 8 + (slot + 0.5) * height))
             .tap()
     }
 
