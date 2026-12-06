@@ -144,6 +144,12 @@ final class AppModel {
     @ObservationIgnored var slskdStore: any SlskdConnectionStoring = SlskdConnectionStore.standard
     /// Round 24 (D217–D221): "Keep Soulseek connected" (AppModel+SlskdKeepConnected).
     let slskdKeep = SlskdKeepConnectedState()
+    // Round 32 K1
+    /// Round 32 K1 (owner, 2026-12-06, Q3; D436): this device's "Share sign-ins with your other devices" and the moves
+    /// it makes (Accounts/AppModel+SignInSharing.swift), and the choice as the switch shows it.
+    @ObservationIgnored var signInSharing = SignInSharing.standard
+    var sharesSignIns = SignInSharing.standard.isOn
+    // Round 32 K1 end
     /// ListenBrainz refused the saved token (401) when plays were sent to it (T17); cleared when one is saved again.
     var listenBrainzRejected = false
     /// Changes whenever the token is saved, replaced or removed: Home's "Made for you" reads again (Task 7.1c).
@@ -526,11 +532,54 @@ final class AppModel {
 
     /// The write switch and setup of the connected Lidarr (both are kept per instance).
     private func readLidarrPermissions() {
+        // Round 32 K1
+        forgetLidarrPermissionsIfChangedElsewhere()   // fix round 1 (KM4): connected again on another device
+        // Round 32 K1 end
         if let scope = lidarrScope, let lidarr {
             changesAllowed = gateDefaults.bool(forKey: LidarrWriteGate.enabledKey(scope: scope))
             lidarrSetup = setupStore.load(base: lidarr.base, scope: scope)
         }
     }
+
+    // Round 32 K1
+    // Fix round 1: these read the private stores and set the session, so they live here (the rest of sign-in sharing is
+    // in Accounts/AppModel+SignInSharing.swift).
+
+    /// Fix round 1 (KM4): the Lidarr in the Keychain isn't the connection this device last saw (connected again on
+    /// another device, even at the same address): this device's Allow changes and set-up for it are forgotten before
+    /// they are read, so it starts with changes off.
+    func forgetLidarrPermissionsIfChangedElsewhere() {
+        guard lidarr != nil, lidarrStore.changedElsewhere() else { return }
+        forgetLidarrPermissions()
+    }
+
+    /// Fix round 1 (TR-M2, KL4): at launch, a sharing device whose account was signed out everywhere, or replaced by
+    /// another account, on another device cleans up here exactly as signing out here would (downloads, finds, the queue,
+    /// ledgers, artwork, the account's settings, this device's Aurral session), and stays sharing. It removes nothing
+    /// from iCloud and sends nothing to the music server.
+    ///
+    /// Fix round 2 (N2): only on firm evidence (`SessionStoring.accountRead`): both shared items cleanly absent, or a
+    /// whole, fingerprint-matched session for another account. A read error, a half-synced pair or junk does nothing.
+    /// (m1, m2): the shared flag is never touched; the clean-up runs with the sign-in stores held to this device's own
+    /// items in memory (`SignInSharing.whileLocalOnly`), so a kill part-way leaves sharing as it was and no token is
+    /// copied anywhere.
+    func reconcileSharedAccount() {
+        guard session == nil, signInSharing.isOn, let here = store.accountHere() else { return }
+        switch store.accountRead() {
+        case .absent:
+            break
+        case .account(let account) where account != here:
+            break
+        case .account, .unknown:
+            return
+        }
+        let endpoint = ServerEndpoint(bases: [here.base])
+        let credentials = NavidromeCredentials(username: here.username, password: "")
+        session = Session(client: NavidromeClient(endpoint: endpoint, credentials: credentials, transport: transport),
+                          endpoint: endpoint, credentials: credentials, activeBase: here.base, isAdmin: false)
+        signInSharing.whileLocalOnly { signOut() }
+    }
+    // Round 32 K1 end
 
     /// Final review I3: a launch before first unlock (CarPlay cold start, prewarming) reads the Lidarr connection
     /// and the ListenBrainz token as absent. Reads them again; true when Lidarr turned up (the runner needs rebuilding).
@@ -558,12 +607,18 @@ final class AppModel {
                         environment: [String: String] = ProcessInfo.processInfo.environment) -> AppModel {
         let uiTesting = defaults.string(forKey: "MagpieUITesting") == "YES"
         let resets = defaults.bool(forKey: "MagpieResetState")
+        // Round 32 K1
+        if resets { SignInSharing.standard.stopSharingHere(declining: false) }   // fix round 1 (KL6): clears stay local
+        // Round 32 K1 end
         if resets, !uiTesting {
             store.clear()
             LidarrConnectionStore.standard.clear()
             SlskdConnectionStore.standard.clear()
         }
         let model = AppModel(store: store, defaults: defaults, theme: savedTheme(defaults))
+        // Round 32 K1
+        model.finishSignInSharingMove()   // D437: a move a kill interrupted
+        // Round 32 K1 end
         // UI tests (flake fix): a real sign-out of what the last test left, so its downloads (the audio store, pending
         // jobs, the background session's tasks) go too and each test starts with nothing downloaded or waiting.
         if resets, uiTesting {
@@ -597,6 +652,9 @@ final class AppModel {
 
     /// The saved library, opened (`resumeSavedSession` once no switch is left to finish).
     func openLibrary() {
+        // Round 32 K1
+        reconcileSharedAccount()   // fix round 1 (TR-M2, KL4): an account gone or replaced elsewhere, cleaned up here
+        // Round 32 K1 end
         // Round 29 E1
         let saved: SavedSession?
         switch store.load() {
@@ -660,6 +718,9 @@ final class AppModel {
 
     /// Protected data (the Keychain) became readable: retry the restore.
     func protectedDataBecameAvailable() {
+        // Round 32 K1
+        refreshSharesSignIns()   // fix round 2 (N1): the switch reads the flag again
+        // Round 32 K1 end
         reloadScrobbleQueue()   // a launch before first unlock couldn't read it (T17 fix round 1)
         reloadPreferences()     // nor the preferences, so the car showed the default layout (T23)
         reloadReachabilityChoice()   // Round 28 O1 fix round 1 (security L5): nor Go offline automatically's choice

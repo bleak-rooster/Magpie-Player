@@ -25,6 +25,7 @@ struct NavidromeBesideAurralOnly: View {
                 Label(LibrarySourceCopy.navidromeNotInUse, systemImage: "info.circle")
                     .accessibilityIdentifier("navidrome-not-in-use")
             }
+            SignInSharingSection()   // Round 32 K1 ruling c4 (D436): the Aurral sign-in is shared too
             if let saved = model.librarySource.navidromeBeside {
                 Section {
                     ForEach(Array(saved.endpoint.bases.enumerated()), id: \.offset) { index, base in
@@ -50,6 +51,8 @@ struct NavidromeBesideAurralOnly: View {
             Button(AccountCopy.signOutConfirm, role: .destructive) { model.signOutOfNavidrome() }
                 .accessibilityIdentifier("navidrome-beside-sign-out-confirm")
             Button("Cancel", role: .cancel) {}
+        } message: {
+            if model.sharesSignIns { Text(SignInSharingCopy.disconnectsOthers) }   // Round 32 K1 fix round 1 (KM6)
         }
         .alert(ConnectErrorCopy.plainHTTPTitle, isPresented: Binding(
             get: { !unencrypted.isEmpty }, set: { if !$0 { unencrypted = [] } })

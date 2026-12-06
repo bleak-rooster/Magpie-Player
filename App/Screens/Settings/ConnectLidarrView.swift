@@ -156,7 +156,7 @@ struct ConnectLidarrView: View {
                 model.disconnectLidarr()
             }
         } footer: {
-            Text(LidarrConnectCopy.disconnectFooter)
+            Text(LidarrConnectCopy.disconnectFooter + (model.sharesSignIns ? " " + SignInSharingCopy.disconnectsOthers : ""))   // Round 32 K1 fix round 1 (KM6)
         }
     }
 }

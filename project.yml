@@ -177,7 +177,8 @@ targets:
         INFOPLIST_FILE: TV/Info.plist
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         TARGETED_DEVICE_FAMILY: "3"
-        # Round 32 T5 hook: the TV's app icon and top shelf (ASSETCATALOG_COMPILER_APPICON_NAME) once rendered.
+        # Round 32 T5 hook (D491): the TV's layered app icon and top shelf (scripts/render-tv-icons.swift).
+        ASSETCATALOG_COMPILER_APPICON_NAME: "App Icon & Top Shelf Image"
     info:
       path: TV/Info.plist
       properties:
