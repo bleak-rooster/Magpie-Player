@@ -15,7 +15,8 @@ struct NowPlayingView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var scrubbing: TimeInterval?
+    /// Round 31 (D428): one drag seeks on its end or once the finger rests, never needing a second tap.
+    @State private var scrub = ScrubSession()
     @State private var showsQueue = false
     /// Lyrics in the art's place; stays on across songs.
     @State private var showsLyrics = false
@@ -305,13 +306,11 @@ struct NowPlayingView: View {
 
     private func scrubber(_ song: Song, _ player: Player) -> some View {
         let duration = max(player.duration ?? song.duration, 1)
-        let elapsed = min(scrubbing ?? player.position, duration)
+        let elapsed = min(scrub.value ?? player.position, duration)
         return VStack(spacing: Tokens.Spacing.xs) {
-            Slider(value: Binding(get: { elapsed }, set: { scrubbing = $0 }), in: 0...duration) { editing in
-                if !editing, let t = scrubbing {
-                    player.seek(t)
-                    scrubbing = nil
-                }
+            Slider(value: Binding(get: { elapsed }, set: { scrub.move(to: $0) { player.seek($0) } }),
+                   in: 0...duration) { editing in
+                if editing { scrub.begin() } else { scrub.end { player.seek($0) } }
             }
             .accessibilityLabel("Playback position")
             .accessibilityValue("\(DurationText.spoken(elapsed)) of \(DurationText.spoken(duration))")

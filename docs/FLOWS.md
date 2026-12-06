@@ -192,6 +192,10 @@ engine holds a seek until the song is ready to play, then applies it (a file exa
 (the song stopped, the queue ended) is where the song starts when you press Play. Previous still starts the song again
 from the top.
 
+Round 31, one drag seeks (D428): the phone's scrubber seeks when the finger lets go, or once it rests 0.35 s without
+moving, whichever comes first, so a drag never needs a second tap (iOS doesn't always report the end of a drag in the
+Now Playing sheet). Moving again after a rest seeks again.
+
 Round 30, the queue's Edit (D400): Edit shows the delete and reorder controls on Up Next and the rest of the queue, and
 the tick takes them all away. The edit state reaches every row and section, so a song moving from Up Next mid-edit, or
 Up Next emptying, leaves the rest of the queue in Edit; Up Next's placeholder row holds still while editing.
