@@ -155,6 +155,6 @@ struct AccentSwatch: View {
 
 /// Round 32 I2 (D450): the page's two lines that name the device.
 enum AppearanceCopy {
-    static let confirmsIcon = "Your iPhone confirms the change."
-    static let followsAccessibility = "Magpie follows your iPhone's accessibility settings."
+    static let confirmsIcon = "\(DeviceCopy.capitalised(DeviceCopy.yourIPhone)) confirms the change."
+    static let followsAccessibility = "Magpie follows \(DeviceCopy.yourIPhone)'s accessibility settings."
 }

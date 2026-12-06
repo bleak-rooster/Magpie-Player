@@ -161,6 +161,6 @@ struct DownloadingNowLink: View {
 
 /// Round 32 I2 (D450): Downloading now's words that name the device, and the banner's device symbol.
 extension DownloadActivityCopy {
-    static let alreadyStay = "Songs already downloaded stay on this phone."
-    static let keepOpenSymbol = "iphone"
+    static let alreadyStay = "Songs already downloaded stay on \(DeviceCopy.thisPhone)."
+    static var keepOpenSymbol: String { DeviceCopy.symbol }
 }

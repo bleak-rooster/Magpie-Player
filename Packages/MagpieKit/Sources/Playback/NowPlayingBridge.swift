@@ -36,7 +36,13 @@ public final class NowPlayingBridge {
 
     /// Round 28 O4 fix round 1 (owner, 2026-11-15; design H3): the artist line while the player waits on a song it
     /// can't play right now; the song's own artist comes back when it plays.
-    public static let heldArtistLine = "Not on this iPhone \u{00B7} You're offline"
+    /// Round 32 I2 (PD7, D450): on an iPad the lock screen names the iPad (the package can't see the app's
+    /// `DeviceCopy`, so the idiom is asked here, on the main actor like the rest of the bridge).
+    public static var heldArtistLine: String { heldArtistLine(onPad: UIDevice.current.userInterfaceIdiom == .pad) }
+
+    public static func heldArtistLine(onPad: Bool) -> String {
+        "Not on this \(onPad ? "iPad" : "iPhone") \u{00B7} You're offline"
+    }
 
     /// Values that, when changed, republish Now Playing info. Elapsed time is sent at whole seconds;
     /// the system extrapolates in between from the rate.

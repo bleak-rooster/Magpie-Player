@@ -167,7 +167,7 @@ enum SlskdCopy {
     static let badKey = "That API key didn't work. Copy it again from slskd's settings."
     static let notSlskd = "That address answered, but it doesn't look like slskd."
     static let plainHTTPMessage = "Your slskd API key will be sent in the clear. Use an https:// address when you can."
-    static let disconnectFooter = "Forgets the address and key on this iPhone. Nothing in slskd changes."
+    static let disconnectFooter = "Forgets the address and key on \(DeviceCopy.thisIPhone). Nothing in slskd changes."
 
     static func message(for error: Error, url: URL) -> String {
         switch error {

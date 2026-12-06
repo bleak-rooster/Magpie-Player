@@ -629,5 +629,5 @@ private struct SearchRowProbe: ViewModifier {
 
 /// Round 32 I2 (D450): an empty search offline names the device.
 extension SearchCopy {
-    static func nothingOffline(_ query: String) -> String { "Nothing on this phone for \u{201C}\(query)\u{201D}" }
+    static func nothingOffline(_ query: String) -> String { "Nothing on \(DeviceCopy.thisPhone) for \u{201C}\(query)\u{201D}" }
 }

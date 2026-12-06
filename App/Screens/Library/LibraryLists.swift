@@ -517,9 +517,9 @@ enum OfflineLists {
     static func empty(_ kind: Kind, phoneEmpty: Bool) -> (title: String, detail: String?) {
         if phoneEmpty { return (OfflinePageCopy.nothingDownloaded, OfflinePageCopy.nothingDownloadedDetail) }
         switch kind {
-        case .playlists: return ("No playlists on this phone", "Download a playlist and it plays here without a connection.")
-        case .flows: return ("No flows on this phone", nil)
-        case .albumArtists: return ("No album artists on this phone. Turn off Album artists only to see everyone.", nil)
+        case .playlists: return ("No playlists on \(DeviceCopy.thisPhone)", "Download a playlist and it plays here without a connection.")
+        case .flows: return ("No flows on \(DeviceCopy.thisPhone)", nil)
+        case .albumArtists: return ("No album artists on \(DeviceCopy.thisPhone). Turn off Album artists only to see everyone.", nil)
         }
     }
 }

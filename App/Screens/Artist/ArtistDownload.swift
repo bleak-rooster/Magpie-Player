@@ -6,13 +6,13 @@ import SwiftUI
 /// The copy and size estimate for an artist's download (R4, as ruled by R20: the appraisal's ⋯ → "Download to this
 /// iPhone…", which says where the songs go; §5 voice and the glossary's "Download" / "Remove download").
 enum ArtistDownloadCopy {
-    static let action = "Download to this iPhone\u{2026}"
+    static let action = "Download to \(DeviceCopy.thisIPhone)\u{2026}"
     static let confirm = "Download"
     static let remove = "Remove download"
 
     /// "Download 143 songs to this iPhone?"
     static func title(count: Int) -> String {
-        "Download \(count) \(count == 1 ? "song" : "songs") to this iPhone?"
+        "Download \(count) \(count == 1 ? "song" : "songs") to \(DeviceCopy.thisIPhone)?"
     }
 
     /// "About 1.2 GB."; nil when the size isn't known.

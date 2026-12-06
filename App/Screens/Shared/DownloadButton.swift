@@ -182,5 +182,5 @@ private struct SongRemovalDialog: ViewModifier {
 
 /// Round 32 I2 (D450): the song's Remove download question names the device (the song's title is never rewritten).
 enum SongRemovalCopy {
-    static func title(_ song: String) -> String { "Remove \(song) from this iPhone?" }
+    static func title(_ song: String) -> String { "Remove \(song) from \(DeviceCopy.thisIPhone)?" }
 }

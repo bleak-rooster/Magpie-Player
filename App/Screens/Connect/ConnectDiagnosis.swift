@@ -42,11 +42,11 @@ enum ConnectDiagnosis: Equatable {
         case .localNetworkDenied:
             "Magpie needs local network access to reach your server. Turn it on in Settings › Privacy & Security › Local Network."
         case .localhostOnDevice:
-            "localhost means this iPhone itself. Use your server's name or address, like http://homeserver:4533."
+            "localhost means \(DeviceCopy.thisIPhone) itself. Use your server's name or address, like http://homeserver:4533."
         case .nameNotFound(let host):
-            "This iPhone can't find \(host); check the name, or use the server's address instead."
+            "\(DeviceCopy.capitalised(DeviceCopy.thisIPhone)) can't find \(host); check the name, or use the server's address instead."
         case .timedOut(let host):
-            "\(host) didn't answer in time; check the server is on and reachable from this iPhone."
+            "\(host) didn't answer in time; check the server is on and reachable from \(DeviceCopy.thisIPhone)."
         case .atsBlocked: ConnectErrorCopy.needsHTTPS
         case .loginFailed: ConnectErrorCopy.badCredentials
         case .unreachable(let host): ConnectErrorCopy.unreachable(host)

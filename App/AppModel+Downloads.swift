@@ -186,7 +186,7 @@ extension AppModel {
         case .none, .partial: break
         default: return nil
         }
-        return "\(count) of \(songIds.count) songs are already on this phone"
+        return "\(count) of \(songIds.count) songs are already on \(DeviceCopy.thisPhone)"
     }
 
     /// What "Remove download" confirms about a song kept for more than itself; nil when nothing to add.
@@ -198,13 +198,13 @@ extension AppModel {
         // "also" only when the song was downloaded on its own too.
         let also = reasons.contains(.song) ? "also " : ""
         if reasons.contains(where: { if case .album = $0 { true } else { false } }) {
-            return "It's \(also)part of a downloaded album; removing it here takes it off this phone."
+            return "It's \(also)part of a downloaded album; removing it here takes it off \(DeviceCopy.thisPhone)."
         }
         if reasons.contains(where: { if case .playlist = $0 { true } else { false } }) {
-            return "It's \(also)part of a downloaded playlist; removing it here takes it off this phone."
+            return "It's \(also)part of a downloaded playlist; removing it here takes it off \(DeviceCopy.thisPhone)."
         }
         if reasons.contains(where: { if case .artist = $0 { true } else { false } }) {
-            return "It's \(also)part of an artist's downloaded songs; removing it here takes it off this phone."
+            return "It's \(also)part of an artist's downloaded songs; removing it here takes it off \(DeviceCopy.thisPhone)."
         }
         return nil
     }

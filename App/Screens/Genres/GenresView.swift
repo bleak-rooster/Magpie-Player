@@ -317,5 +317,5 @@ struct GenreLabel: View {
 
 /// Round 32 I2 (D450): the empty Genres page offline names the device.
 enum GenresCopy {
-    static let offlineEmpty = "Genres of the songs on this phone show here."
+    static let offlineEmpty = "Genres of the songs on \(DeviceCopy.thisPhone) show here."
 }
