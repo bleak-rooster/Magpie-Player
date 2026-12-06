@@ -13,8 +13,6 @@ struct AccountSettingsView: View {
     @State private var libraries: [NavidromeLibrary]?
     /// Round 32 K1 (D441): sign-out on a device that shares its sign-ins asks everywhere or only here.
     @State private var confirmsSharedSignOut = false
-    /// Round 32 K1: the switch's move failed (nothing changed).
-    @State private var sharingError: String?
     /// Closes the Settings sheet (this page's own `dismiss` would only go back).
     let dismissSettings: () -> Void
 
@@ -48,7 +46,7 @@ struct AccountSettingsView: View {
                 }
             }
             if model.session != nil {
-                sharingSection   // Round 32 K1 (D436)
+                SignInSharingSection()   // Round 32 K1 (D436)
                 Section {
                     Button("Sign out", role: .destructive) {
                         if model.sharesSignIns { confirmsSharedSignOut = true } else { confirmsSignOut = true }   // K1 (D441)
@@ -86,25 +84,7 @@ struct AccountSettingsView: View {
             .accessibilityIdentifier("settings-sign-out-only-here")
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text(SignInSharingCopy.signOutMessage)
-        }
-        .onAppear { model.refreshSharesSignIns() }   // Round 32 K1
-    }
-
-    /// Round 32 K1 (owner, 2026-12-06, Q3; D436): this device shares its sign-ins through iCloud Keychain, or keeps them
-    /// (the default). The switch moves them at once; a move that fails leaves it as it was and says so.
-    private var sharingSection: some View {
-        Section {
-            Toggle(SignInSharingCopy.toggle, isOn: Binding(
-                get: { model.sharesSignIns },
-                set: { sharingError = model.setSharesSignIns($0) }))
-                .accessibilityIdentifier("settings-share-sign-ins")
-            if let sharingError {
-                Label(sharingError, systemImage: "exclamationmark.triangle.fill")
-                    .accessibilityIdentifier("settings-share-sign-ins-error")
-            }
-        } footer: {
-            Text(SignInSharingCopy.footer)
+            Text(SignInSharingCopy.signOutMessage())
         }
     }
 

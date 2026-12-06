@@ -51,10 +51,10 @@ extension AppModel {
         signOut()
     }
 
-    /// Connect's offer: this device shares, nothing is signed in here, and iCloud Keychain holds a music server
-    /// sign-in. Reads the Keychain: ask once per appearance, not per frame.
+    /// Connect's offer: nothing is signed in here and iCloud Keychain holds a music server sign-in, whether or not this
+    /// device shares yet (ruling c1: a new iPad; reading writes nothing). Reads the Keychain: ask once per appearance.
     func sharedSignInOffer() -> SharedSignInOffer? {
-        guard session == nil, sharesSignIns, let saved = signInSharing.sharedSession() else { return nil }
+        guard session == nil, let saved = signInSharing.sharedSession() else { return nil }
         return SharedSignInOffer(username: saved.credentials.username)
     }
 
@@ -62,10 +62,24 @@ extension AppModel {
     /// plain-http public address without it), then the bare `/rest/ping` check (no password) on each address, then the
     /// login. Then the other shared sign-ins (Lidarr, slskd, Aurral) are read in; this device's Allow changes and set-up
     /// stay its own.
+    ///
+    /// Ruling c1: on a device that doesn't share yet, sharing is turned on here first (`SignInSharing.join`); if the
+    /// sign-in then fails (unreachable, refused, or waiting for this device's consent), it goes back off and nothing is
+    /// left behind (`undo`).
     func useSharedSignIns() async throws {
         guard let saved = signInSharing.sharedSession() else { throw SignInError.noAddress }
-        try await signIn(urls: saved.endpoint.bases, username: saved.credentials.username,
-                         password: saved.credentials.password)
+        let joined = try signInSharing.join()
+        sharesSignIns = signInSharing.isOn
+        do {
+            try await signIn(urls: saved.endpoint.bases, username: saved.credentials.username,
+                             password: saved.credentials.password)
+        } catch {
+            if let joined {
+                signInSharing.undo(joined)
+                sharesSignIns = signInSharing.isOn
+            }
+            throw error
+        }
         adoptSharedSignIns()
     }
 

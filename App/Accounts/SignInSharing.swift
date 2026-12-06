@@ -63,6 +63,45 @@ struct SignInSharing: @unchecked Sendable {   // immutable; `UserDefaults` is th
         if !result.moved.contains(AurralConnectionStore.key) { try? local.remove(AurralConnectionStore.sessionKey) }
     }
 
+    /// Ruling c1 (controller, 2026-12-06): what `join` changed, so a failed sign-in can put it all back.
+    struct Join {
+        /// This device's own items before (the keys it held, and whether it kept an Aurral session apart).
+        fileprivate var local: [String: Data]
+        fileprivate var hadKeptSession: Bool
+        /// Keys copied to iCloud that it didn't hold.
+        fileprivate var added: [String]
+    }
+
+    /// Ruling c1: Connect's "Use sign-ins from your iPhone" on a device that doesn't share yet. Unlike `turnOn`, the
+    /// shared sign-ins stay as iCloud holds them (they are what is being used): only a sign-in iCloud lacks is copied
+    /// there (persist first), then the flag, then this device's own copies go. Nil when sharing was already on.
+    func join() throws -> Join? {
+        guard !isOn else { return nil }
+        let local = keychain.pinned(to: .local), shared = keychain.pinned(to: .shared)
+        var mine: [String: Data] = [:]
+        var missing: [String] = []
+        for key in Self.signInKeys {
+            if let data = try local.get(key) { mine[key] = data }
+            if try shared.get(key) == nil { missing.append(key) }
+        }
+        let hadKeptSession = try local.get(AurralConnectionStore.sessionKey) != nil
+        try AurralConnectionStore(keychain: local).keepSessionLocally()
+        let result = try keychain.move(missing, from: .local, to: .shared, removingSource: false, transform: Self.shareable,
+                                       between: { defaults.set(true, forKey: Self.defaultsKey) })
+        for key in mine.keys { try? local.remove(key) }
+        return Join(local: mine, hadKeptSession: hadKeptSession, added: result.moved)
+    }
+
+    /// Ruling c1: the sign-in after `join` failed: this device's own items are written back first, then sharing goes
+    /// off here, then what `join` added to iCloud is removed, so nothing is left behind.
+    func undo(_ join: Join) {
+        let local = keychain.pinned(to: .local), shared = keychain.pinned(to: .shared)
+        for (key, data) in join.local { try? local.set(data, for: key) }
+        defaults.set(false, forKey: Self.defaultsKey)
+        for key in join.added { try? shared.remove(key) }
+        if !join.hadKeptSession { try? local.remove(AurralConnectionStore.sessionKey) }
+    }
+
     /// "Only This iPhone/iPad" at sign-out: this device stops sharing (nothing copied back: it is signing out) and the
     /// shared sign-ins stay for the others.
     func stopSharingHere() {
@@ -125,7 +164,17 @@ enum SignInSharingCopy {
     /// Not in the plan: the switch's move failed (a locked or full Keychain), so nothing changed.
     static let couldNotChange = "Your sign-ins stayed where they were. Try again in a moment."
     static let signOutTitle = "Sign out everywhere?"
-    static let signOutMessage = "Your iPhone and iPad share these sign-ins."
+    /// Ruling c3 (controller, 2026-12-06): today's downloads warning is kept after the plan's line.
+    static func signOutMessage(on device: DeviceCopy.Device = DeviceCopy.current) -> String {
+        "Your iPhone and iPad share these sign-ins. Songs downloaded to \(DeviceCopy.words(for: device).thisPhone) "
+            + "will be removed."
+    }
+    /// Ruling c1: under Connect's row on a device that doesn't share yet ("This iPad will then share its sign-ins with
+    /// your iPhone too.").
+    static func willShare(on device: DeviceCopy.Device = DeviceCopy.current) -> String {
+        DeviceCopy.capitalised(DeviceCopy.words(for: device).thisIPhone) + " will then share its sign-ins with "
+            + DeviceCopy.words(for: device == .pad ? .phone : .pad).yourIPhone + " too."
+    }
     static let signOutEverywhere = "Sign Out Everywhere"
     /// "Only This iPhone" / "Only This iPad".
     static func onlyThisDevice(on device: DeviceCopy.Device = DeviceCopy.current) -> String {

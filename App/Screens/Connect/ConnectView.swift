@@ -302,7 +302,8 @@ struct ConnectView: View {
     }
 
     /// Round 32 K1 (owner, 2026-12-06, Q3; D440): "Use sign-ins from your iPhone (Signed in as jordan)" above the form,
-    /// when this device shares its sign-ins and iCloud Keychain holds one. Tapping it checks the server, then signs in.
+    /// when iCloud Keychain holds one (ruling c1: even where this device doesn't share yet, which tapping turns on).
+    /// Tapping it checks the server, then signs in.
     private func sharedSignInRow(_ offer: SharedSignInOffer) -> some View {
         let p = themed.palette
         let title = SignInSharingCopy.useSignIns()
@@ -318,6 +319,10 @@ struct ConnectView: View {
                     Text(title).font(.body.weight(.semibold))
                     Text(SignInSharingCopy.signedInAs(offer.username))
                         .font(.footnote).foregroundStyle(p.ink2Color)
+                    if !model.sharesSignIns {   // ruling c1: tapping turns sharing on here
+                        Text(SignInSharingCopy.willShare())
+                            .font(.footnote).foregroundStyle(p.ink2Color)
+                    }
                 }
                 Spacer(minLength: 0)
                 if isConnecting { ProgressView() }
@@ -331,7 +336,8 @@ struct ConnectView: View {
         .disabled(isConnecting)
         .padding(.bottom, Tokens.Spacing.m)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(title), \(SignInSharingCopy.signedInAs(offer.username))")
+        .accessibilityLabel("\(title), \(SignInSharingCopy.signedInAs(offer.username))"
+                            + (model.sharesSignIns ? "" : ", \(SignInSharingCopy.willShare())"))
         .accessibilityIdentifier("connect-use-shared-sign-ins")
     }
 

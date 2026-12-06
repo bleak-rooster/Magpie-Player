@@ -218,7 +218,12 @@ import Testing
                 + "are kept in your iCloud Keychain, so your iPhone and iPad can use the same ones. Each device still asks "
                 + "before sending a password unencrypted, and still needs its own OK to change your library.")
         #expect(SignInSharingCopy.signOutTitle == "Sign out everywhere?")
-        #expect(SignInSharingCopy.signOutMessage == "Your iPhone and iPad share these sign-ins.")
+        #expect(SignInSharingCopy.signOutMessage(on: .phone)
+                == "Your iPhone and iPad share these sign-ins. Songs downloaded to this phone will be removed.")
+        #expect(SignInSharingCopy.signOutMessage(on: .pad)
+                == "Your iPhone and iPad share these sign-ins. Songs downloaded to this iPad will be removed.")
+        #expect(SignInSharingCopy.willShare(on: .pad) == "This iPad will then share its sign-ins with your iPhone too.")
+        #expect(SignInSharingCopy.willShare(on: .phone) == "This iPhone will then share its sign-ins with your iPad too.")
         #expect(SignInSharingCopy.signOutEverywhere == "Sign Out Everywhere")
         #expect(SignInSharingCopy.onlyThisDevice(on: .pad) == "Only This iPad")
         #expect(SignInSharingCopy.onlyThisDevice(on: .phone) == "Only This iPhone")

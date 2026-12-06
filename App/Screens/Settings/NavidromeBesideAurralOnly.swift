@@ -25,6 +25,7 @@ struct NavidromeBesideAurralOnly: View {
                 Label(LibrarySourceCopy.navidromeNotInUse, systemImage: "info.circle")
                     .accessibilityIdentifier("navidrome-not-in-use")
             }
+            SignInSharingSection()   // Round 32 K1 ruling c4 (D436): the Aurral sign-in is shared too
             if let saved = model.librarySource.navidromeBeside {
                 Section {
                     ForEach(Array(saved.endpoint.bases.enumerated()), id: \.offset) { index, base in

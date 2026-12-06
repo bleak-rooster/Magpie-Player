@@ -63,12 +63,51 @@ import Testing
         #expect(navidromeAsked.isEmpty)
     }
 
-    @Test func noOfferWhenSharingIsOffHereOrNothingIsShared() throws {
+    /// Ruling c1: a new iPad (sharing off here) is offered the shared sign-in; nothing is offered with nothing shared.
+    @Test func offerShownWithSharingOffWhenSomethingIsShared() throws {
         let cloud = InMemoryKeychain.Cloud()
         let phone = try phoneShared(cloud)
-        let separate = SharingDevice(cloud: cloud), empty = SharingDevice(sharing: true)
-        defer { phone.clean(); separate.clean(); empty.clean() }
-        #expect(separate.makeModel().sharedSignInOffer() == nil, "this device keeps its own sign-ins")
+        let fresh = SharingDevice(cloud: cloud), empty = SharingDevice(sharing: true), emptyOff = SharingDevice()
+        defer { phone.clean(); fresh.clean(); empty.clean(); emptyOff.clean() }
+        #expect(fresh.makeModel().sharedSignInOffer() == SharedSignInOffer(username: "jordan"))
+        #expect(!fresh.sharing.isOn, "reading the offer turns nothing on")
+        #expect(fresh.backend.localAccounts.isEmpty, "and writes nothing")
         #expect(empty.makeModel().sharedSignInOffer() == nil, "nothing in iCloud Keychain")
+        #expect(emptyOff.makeModel().sharedSignInOffer() == nil)
+    }
+
+    /// Ruling c1: tapping it on a device that doesn't share yet turns sharing on here, then signs in.
+    @Test func tapTurnsSharingOnAndSignsIn() async throws {
+        let cloud = InMemoryKeychain.Cloud()
+        let phone = try phoneShared(cloud), pad = SharingDevice(cloud: cloud)
+        defer { phone.clean(); pad.clean() }
+        let model = pad.makeModel()
+        try await model.useSharedSignIns()
+        #expect(pad.sharing.isOn)
+        #expect(model.sharesSignIns)
+        #expect(model.session?.username == "jordan")
+        #expect(model.lidarr?.apiKey == "test-key-lidarr")
+        #expect(phone.lidarr.load()?.apiKey == "test-key-lidarr", "the phone's shared sign-ins are untouched")
+    }
+
+    /// Ruling c1: a failed sign-in turns sharing back off here and leaves nothing behind: this device's own items are
+    /// as they were, and iCloud holds only what it held.
+    @Test func failureLeavesSharingOff() async throws {
+        let cloud = InMemoryKeychain.Cloud()
+        let phone = SharingDevice(cloud: cloud, sharing: true), pad = SharingDevice(cloud: cloud)
+        defer { phone.clean(); pad.clean() }
+        try phone.session.save(endpoint: ServerEndpoint(bases: [SharingDevice.home]),
+                               credentials: NavidromeCredentials(username: "jordan", password: "navidrome-pw"))
+        try pad.token.save("test-key-pad-listenbrainz")   // kept here across a sign-out, as today
+        let before = cloud.accounts
+        let model = pad.makeModel()
+        pad.serverUp.isUp = false
+        await #expect(throws: SignInError.self) { try await model.useSharedSignIns() }
+        #expect(!pad.sharing.isOn)
+        #expect(!model.sharesSignIns)
+        #expect(model.session == nil)
+        #expect(cloud.accounts == before, "nothing added to iCloud")
+        #expect(pad.backend.localAccounts == ["listenbrainz.token"])
+        #expect(pad.token.load() == "test-key-pad-listenbrainz")
     }
 }
