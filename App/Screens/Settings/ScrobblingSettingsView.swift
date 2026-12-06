@@ -111,6 +111,9 @@ struct ScrobblingSettingsView: View {
                         .accessibilityIdentifier("scrobbling-token-rejected")
                 }
                 Button("Remove token", role: .destructive) { try? model.setListenBrainzToken(nil) }
+                if model.sharesSignIns {   // Round 32 K1 fix round 1 (KM6)
+                    Text(SignInSharingCopy.disconnectsOthers).font(.footnote)
+                }
             } else {
                 SecureField("ListenBrainz token (optional)", text: $token)
                     .textInputAutocapitalization(.never)

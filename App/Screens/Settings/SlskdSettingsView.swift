@@ -161,7 +161,7 @@ struct SlskdSettingsView: View {
                 .frame(minHeight: 44)
                 .accessibilityIdentifier("slskd-disconnect")
         } footer: {
-            Text(SlskdCopy.disconnectFooter)
+            Text(SlskdCopy.disconnectFooter + (model.sharesSignIns ? " " + SignInSharingCopy.disconnectsOthers : ""))   // Round 32 K1 fix round 1 (KM6)
         }
     }
 }

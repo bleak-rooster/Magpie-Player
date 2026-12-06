@@ -168,10 +168,6 @@ import Testing
         "App/CarPlay/", "Packages/MagpieKit/Sources/CarPlayUI/", "App/Screens/Settings/CarPlaySettingsView.swift",
         // The words themselves.
         "App/Screens/Shared/DeviceCopy.swift",
-        // K1 (shared or separate sign-ins).
-        "Packages/MagpieKit/Sources/MagpieCore/Keychain.swift", "App/SessionStore.swift", "App/LidarrConnectionStore.swift",
-        "App/AurralConnectionStore.swift", "App/SlskdConnectionStore.swift", "App/Accounts/",
-        "App/Screens/Settings/AccountSettingsView.swift", "App/Screens/Connect/ConnectView.swift",
         // I1 (iPad layout; its RootView unlock line now takes `DeviceCopy`, so RootView is scanned).
         "App/Screens/NowPlaying/NowPlayingLayout.swift",
         "App/Screens/NowPlaying/NowPlayingView.swift", "App/Screens/Shared/StackSwipe.swift",
@@ -222,7 +218,9 @@ import Testing
         for file in files where !Self.excluded.contains(where: { file.hasPrefix($0) }) {
             let text = try String(contentsOf: Self.root.appending(path: file), encoding: .utf8)
             for (n, line) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated()
-            where Self.code(line).range(of: phoneWord, options: [.regularExpression, .caseInsensitive]) != nil {
+            where Self.code(line).range(of: phoneWord, options: [.regularExpression, .caseInsensitive]) != nil
+                // K1 fix round 1 (TR-M8): a line marked as naming both devices on purpose ("your iPhone and iPad").
+                && !line.contains("// DeviceCopy: both devices") {
                 found.append("\(file):\(n + 1)")
             }
         }
