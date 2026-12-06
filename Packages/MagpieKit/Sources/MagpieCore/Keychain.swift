@@ -24,7 +24,7 @@ public struct KeychainStore: Sendable {
     }
 
     public let service: String
-    private let modeSource: @Sendable () -> Mode
+    private let modeSource: @Sendable () -> Mode?
     private let backend: any KeychainBackend
 
     /// A store whose items always live in `mode`.
@@ -35,15 +35,21 @@ public struct KeychainStore: Sendable {
     }
 
     /// Round 32 K1 (D436): a store whose mode is read at every call (the device's "Share sign-ins" choice), so the
-    /// stores built once at launch follow a switch made later.
-    public init(service: String, backend: any KeychainBackend = SystemKeychain(), mode: @escaping @Sendable () -> Mode) {
+    /// stores built once at launch follow a switch made later. Fix round 1 (KL5): nil when the mode can't be known yet
+    /// (the settings are unreadable before first unlock): every call then fails as locked, never reads "local".
+    public init(service: String, backend: any KeychainBackend = SystemKeychain(), mode: @escaping @Sendable () -> Mode?) {
         self.service = service
         self.modeSource = mode
         self.backend = backend
     }
 
-    /// The mode the next call uses.
-    public var mode: Mode { modeSource() }
+    /// The mode the next call uses (nil: not known yet, calls fail as locked).
+    public var mode: Mode? { modeSource() }
+
+    private func knownMode() throws -> Mode {
+        guard let mode = modeSource() else { throw KeychainError(status: errSecInteractionNotAllowed) }
+        return mode
+    }
 
     /// The same service and keychain, always in `mode` (the move reads one side and writes the other).
     public func pinned(to mode: Mode) -> KeychainStore {
@@ -64,7 +70,7 @@ public struct KeychainStore: Sendable {
     }
 
     public func set(_ data: Data, for key: String) throws {
-        let mode = mode
+        let mode = try knownMode()
         // V-fix: an update sets the class too, so an item saved earlier with another class can't keep it.
         let update: [String: Any] = [kSecValueData as String: data,
                                      kSecAttrAccessible as String: Self.accessible(mode)]
@@ -79,7 +85,7 @@ public struct KeychainStore: Sendable {
     }
 
     public func get(_ key: String) throws -> Data? {
-        var query = baseQuery(key, mode)
+        var query = baseQuery(key, try knownMode())
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         let (status, data) = backend.copyMatching(query)
@@ -89,7 +95,7 @@ public struct KeychainStore: Sendable {
     }
 
     public func remove(_ key: String) throws {
-        let status = backend.delete(baseQuery(key, mode))
+        let status = backend.delete(baseQuery(key, try knownMode()))
         guard status == errSecSuccess || status == errSecItemNotFound else { throw KeychainError(status: status) }
     }
 
@@ -106,25 +112,39 @@ public struct KeychainStore: Sendable {
     /// only then, with `removingSource`, are the originals removed. A failure (or a kill) anywhere before the removal
     /// leaves every original in place, so both sides are readable and nothing is lost. A read that fails (a locked
     /// keychain) throws before anything is written. `transform` may rewrite what is copied, or drop a key (nil: neither
-    /// copied nor removed). Missing keys are skipped.
+    /// copied nor removed). Missing keys are skipped. Fix round 1: a failed copy is rolled back (KM2), and an original is
+    /// removed only if it still holds what was copied (TR-M1).
     @discardableResult
     public func move(_ keys: [String], from source: Mode, to target: Mode, removingSource: Bool = true,
                      transform: (String, Data) -> Data? = { $1 },
                      between: () throws -> Void = {}) throws -> MoveResult {
         let from = pinned(to: source), to = pinned(to: target)
-        var copies: [(key: String, data: Data)] = []
+        var copies: [(key: String, original: Data, data: Data, before: Data?)] = []
         for key in keys {
             guard let data = try from.get(key), let copy = transform(key, data) else { continue }
-            copies.append((key, copy))
+            copies.append((key, data, copy, try to.get(key)))
         }
-        for copy in copies {
-            try to.set(copy.data, for: copy.key)
-            guard try to.get(copy.key) == copy.data else { throw KeychainError(status: errSecDecode) }
+        var written: [(key: String, data: Data, before: Data?)] = []
+        do {
+            for copy in copies {
+                written.append((copy.key, copy.data, copy.before))
+                try to.set(copy.data, for: copy.key)
+                guard try to.get(copy.key) == copy.data else { throw KeychainError(status: errSecDecode) }
+            }
+        } catch {
+            // Fix round 1 (KM2): what was written goes back as it was (put back, or removed if there was none), only
+            // where the target still holds what this wrote.
+            for write in written.reversed() where (try? to.get(write.key)) == write.data {
+                if let before = write.before { try? to.set(before, for: write.key) } else { try? to.remove(write.key) }
+            }
+            throw error
         }
         try between()
         var leftovers: [String] = []
         if removingSource, source != target {
             for copy in copies {
+                // Fix round 1 (TR-M1): an original changed meanwhile is kept.
+                guard (try? from.get(copy.key)) == copy.original else { leftovers.append(copy.key); continue }
                 do { try from.remove(copy.key) } catch { leftovers.append(copy.key) }
             }
         }
@@ -158,147 +178,4 @@ public struct SystemKeychain: KeychainBackend {
     }
 
     public func delete(_ query: [String: Any]) -> OSStatus { SecItemDelete(query as CFDictionary) }
-}
-
-/// Round 32 K1 (D436): a keychain in memory, for tests. Local items belong to this instance (one device); shared
-/// (synchronizable) items live in its `Cloud`, which several instances (several devices on one Apple ID) may share.
-/// A query without `kSecAttrSynchronizable` sees only local items, as the real Keychain does.
-public final class InMemoryKeychain: KeychainBackend, @unchecked Sendable {
-    public struct Item: Equatable, Sendable {
-        public var data: Data
-        public var accessible: String
-        public var synchronizable: Bool
-    }
-
-    fileprivate struct ItemKey: Hashable {
-        var service: String
-        var account: String
-    }
-
-    /// The iCloud Keychain several in-memory devices share.
-    public final class Cloud: @unchecked Sendable {
-        fileprivate let lock = NSLock()
-        fileprivate var items: [ItemKey: Item] = [:]
-        public init() {}
-        /// Every shared item's key (tests: what went to iCloud).
-        public var accounts: [String] { lock.withLock { items.keys.map(\.account).sorted() } }
-        /// Every shared item's data.
-        public var contents: [Data] { lock.withLock { items.values.map(\.data) } }
-    }
-
-    public let cloud: Cloud
-    private let lock = NSLock()
-    private var local: [ItemKey: Item] = [:]
-    private var _queries: [[String: String]] = []
-    private var _failsDeletes = false
-    private var _isLocked = false
-    private var _writeFailure: (synchronizable: Bool, after: Int)?
-
-    public init(cloud: Cloud = Cloud()) { self.cloud = cloud }
-
-    /// Every query's service, account and synchronizable attribute (if named), as strings.
-    public var queries: [[String: String]] { lock.withLock { _queries } }
-    /// Deletes fail (`errSecIO`).
-    public var failsDeletes: Bool {
-        get { lock.withLock { _failsDeletes } }
-        set { lock.withLock { _failsDeletes = newValue } }
-    }
-    /// Every call fails as before first unlock.
-    public var isLocked: Bool {
-        get { lock.withLock { _isLocked } }
-        set { lock.withLock { _isLocked = newValue } }
-    }
-    /// Writes to the shared (or local) side fail after `after` more succeed.
-    public func failsWrites(synchronizable: Bool, after: Int) { lock.withLock { _writeFailure = (synchronizable, after) } }
-
-    /// The stored item, if any.
-    public func item(service: String, account: String, synchronizable: Bool) -> Item? {
-        let key = ItemKey(service: service, account: account)
-        return synchronizable ? cloud.lock.withLock { cloud.items[key] } : lock.withLock { local[key] }
-    }
-
-    /// Every local item's key (tests: what stayed on this device).
-    public var localAccounts: [String] { lock.withLock { local.keys.map(\.account).sorted() } }
-
-    private enum Side { case local, shared, any }
-
-    private func parse(_ query: [String: Any]) -> (ItemKey, Side) {
-        let service = query[kSecAttrService as String] as? String ?? ""
-        let account = query[kSecAttrAccount as String] as? String ?? ""
-        let raw = query[kSecAttrSynchronizable as String]
-        let side: Side
-        if let flag = raw as? Bool { side = flag ? .shared : .local }
-        else if let text = raw as? String, text == kSecAttrSynchronizableAny as String { side = .any }
-        else { side = .local }
-        var record = ["service": service, "account": account]
-        if let raw { record[kSecAttrSynchronizable as String] = "\(raw)" }
-        lock.withLock { _queries.append(record) }
-        return (ItemKey(service: service, account: account), side)
-    }
-
-    private func read(_ key: ItemKey, _ shared: Bool) -> Item? {
-        shared ? cloud.lock.withLock { cloud.items[key] } : lock.withLock { local[key] }
-    }
-
-    private func write(_ key: ItemKey, _ shared: Bool, _ item: Item?) {
-        if shared { cloud.lock.withLock { cloud.items[key] = item } } else { lock.withLock { local[key] = item } }
-    }
-
-    /// Counts a write against `failsWrites`; true when this one fails.
-    private func writeFails(_ shared: Bool) -> Bool {
-        lock.withLock {
-            guard let failure = _writeFailure, failure.synchronizable == shared else { return false }
-            if failure.after <= 0 { return true }
-            _writeFailure = (failure.synchronizable, failure.after - 1)
-            return false
-        }
-    }
-
-    public func add(_ attributes: [String: Any]) -> OSStatus {
-        let (key, side) = parse(attributes)
-        if isLocked { return errSecInteractionNotAllowed }
-        let shared = side == .shared
-        if writeFails(shared) { return errSecIO }
-        guard read(key, shared) == nil else { return errSecDuplicateItem }
-        guard let data = attributes[kSecValueData as String] as? Data else { return errSecParam }
-        let accessible = attributes[kSecAttrAccessible as String] as? String ?? (kSecAttrAccessibleWhenUnlocked as String)
-        write(key, shared, Item(data: data, accessible: accessible, synchronizable: shared))
-        return errSecSuccess
-    }
-
-    public func update(_ query: [String: Any], with attributes: [String: Any]) -> OSStatus {
-        let (key, side) = parse(query)
-        if isLocked { return errSecInteractionNotAllowed }
-        let shared = side == .shared
-        guard var item = read(key, shared) else { return errSecItemNotFound }
-        if writeFails(shared) { return errSecIO }
-        if let data = attributes[kSecValueData as String] as? Data { item.data = data }
-        if let accessible = attributes[kSecAttrAccessible as String] as? String { item.accessible = accessible }
-        write(key, shared, item)
-        return errSecSuccess
-    }
-
-    public func copyMatching(_ query: [String: Any]) -> (status: OSStatus, data: Data?) {
-        let (key, side) = parse(query)
-        if isLocked { return (errSecInteractionNotAllowed, nil) }
-        let item: Item? = switch side {
-        case .local: read(key, false)
-        case .shared: read(key, true)
-        case .any: read(key, false) ?? read(key, true)
-        }
-        guard let item else { return (errSecItemNotFound, nil) }
-        return (errSecSuccess, item.data)
-    }
-
-    public func delete(_ query: [String: Any]) -> OSStatus {
-        let (key, side) = parse(query)
-        if isLocked { return errSecInteractionNotAllowed }
-        if failsDeletes { return errSecIO }
-        var found = false
-        for shared in side == .any ? [false, true] : [side == .shared] where read(key, shared) != nil {
-            write(key, shared, nil)
-            found = true
-        }
-        return found ? errSecSuccess : errSecItemNotFound
-    }
 }

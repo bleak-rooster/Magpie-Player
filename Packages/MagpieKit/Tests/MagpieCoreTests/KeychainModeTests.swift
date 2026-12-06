@@ -1,5 +1,6 @@
 import Foundation
 import Security
+import MagpieTestSupport
 import Testing
 @testable import MagpieCore
 
@@ -116,6 +117,49 @@ import Testing
         #expect(!stepRan)
         #expect(try store.pinned(to: .local).get("endpoint") == Data("e".utf8))
         #expect(try store.pinned(to: .local).get("credentials") == Data("c".utf8))
+    }
+
+    /// K1 fix round 1 (KM2): a copy that fails part-way puts back what it overwrote and removes what it added, only
+    /// where the target still holds what it wrote.
+    @Test func aFailedCopyRollsBackWhatItWrote() throws {
+        let backend = InMemoryKeychain()
+        let store = KeychainStore(service: service, mode: .local, backend: backend)
+        let shared = store.pinned(to: .shared)
+        try store.set(Data("e2".utf8), for: "endpoint")
+        try store.set(Data("c2".utf8), for: "credentials")
+        try store.set(Data("t2".utf8), for: "token")
+        try shared.set(Data("e1".utf8), for: "endpoint")   // another device's, overwritten then put back
+        backend.failsWrites(synchronizable: true, after: 2)   // the third shared write fails
+        #expect(throws: KeychainError.self) {
+            try store.move(["endpoint", "credentials", "token"], from: .local, to: .shared)
+        }
+        #expect(try shared.get("endpoint") == Data("e1".utf8))
+        #expect(try shared.get("credentials") == nil)
+        #expect(try shared.get("token") == nil)
+    }
+
+    /// K1 fix round 1 (TR-M1): an original that changed between the copy and the removal is kept.
+    @Test func moveKeepsAnOriginalThatChangedMeanwhile() throws {
+        let backend = InMemoryKeychain()
+        let store = KeychainStore(service: service, mode: .local, backend: backend)
+        try store.set(Data("old".utf8), for: "k")
+        let result = try store.move(["k"], from: .local, to: .shared, between: {
+            try store.pinned(to: .local).set(Data("new".utf8), for: "k")
+        })
+        #expect(result.leftovers == ["k"])
+        #expect(try store.pinned(to: .local).get("k") == Data("new".utf8))
+    }
+
+    /// K1 fix round 1 (KL5): a mode that can't be known yet (settings unreadable before first unlock) reads as locked,
+    /// never as "this device only".
+    @Test func anUnknownModeReadsAsLocked() throws {
+        let backend = InMemoryKeychain()
+        try KeychainStore(service: service, mode: .local, backend: backend).set(Data("a".utf8), for: "k")
+        let store = KeychainStore(service: service, backend: backend) { nil }
+        #expect(store.mode == nil)
+        #expect(throws: KeychainError(status: errSecInteractionNotAllowed)) { try store.get("k") }
+        #expect(throws: KeychainError(status: errSecInteractionNotAllowed)) { try store.set(Data("b".utf8), for: "k") }
+        #expect(throws: KeychainError(status: errSecInteractionNotAllowed)) { try store.remove("k") }
     }
 
     @Test func aLockedSourceMovesNothing() throws {
