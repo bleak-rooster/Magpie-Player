@@ -42,6 +42,14 @@ ipad_smoke=(
   MagpieUITests/AppLaunchTests
   MagpieUITests/BrowseFlowTests/testSignInBrowsePlay
   MagpieUITests/BrowseFlowTests/testAccountsAndServersPages
+  # R32 I1 fix round 3: the swipe's and A–Z bar's iPad tests extend these suites (not declared in IPad/ files); the
+  # A–Z bar's UI tests find the tabs in either bar and tap at the bar's own slot (fix round 3b). Small covers' jump
+  # to R lands low on the iPad (R's first row at y 855 of 1210; open, R32I1 report), so that test is iPhone-only.
+  MagpieTests/StackSwipeTests
+  MagpieTests/LetterIndexBarTests
+  MagpieUITests/LetterIndexUITests/testTapMLandsOnM
+  MagpieUITests/LetterIndexUITests/testSlowLibraryTapLandsOnLetter
+  MagpieUITests/LetterIndexUITests/testScrollIndicatorSitsBesideTheBar
 )
 
 # The suites (struct or class names ending in Tests) declared in the iPad test files, as -only-testing: identifiers.

@@ -41,6 +41,7 @@ public struct ArtistCircle: View {
         }
         .frame(width: side)
         .foregroundStyle(themed.palette.inkColor)
+        .tileHover()   // Round 32 I1 (PD6, D448)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([title, subtitle].compactMap { $0 }.joined(separator: ", "))
     }
@@ -89,6 +90,7 @@ public struct CompactTile: View {
         .clipShape(RoundedRectangle(cornerRadius: Tokens.Radius.art, style: .continuous))
         .foregroundStyle(themed.palette.inkColor)
         .contentShape(Rectangle())
+        .tileHover(highlight: true, cornerRadius: Tokens.Radius.art)   // Round 32 I1 (PD6, D448)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([title, subtitle].compactMap { $0 }.joined(separator: ", "))
     }
@@ -122,6 +124,7 @@ public struct LargeCard: View {
         }
         .frame(width: width, alignment: .leading)
         .foregroundStyle(themed.palette.inkColor)
+        .tileHover()   // Round 32 I1 (PD6, D448)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([title, subtitle].compactMap { $0 }.joined(separator: ", "))
     }
