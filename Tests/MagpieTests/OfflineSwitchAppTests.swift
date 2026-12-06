@@ -85,12 +85,16 @@ final class Hold: Sendable {
     func song(_ id: String) -> Song { PlayerTests.song(id) }
 
     /// Unreachable from t = 0, offline at 30 s.
+    /// Round 32 gate: sign-in's background work (the match index's `/api/song` pages and the like) finishes first, so
+    /// no answer to it is handled after the verdict below (an answer is the library answering, D325).
     func goAutomaticallyOffline(_ model: AppModel, _ clock: ManualReachabilityClock, from start: Double = 0) async {
+        await model.matchIndexSettled()
+        #expect(await eventually { self.transport.inFlight == 0 })
         transport.setDown(["192.168.1.2"])
         #expect(await model.advanceReachability(clock, to: start))
         model.noteUnreachable()
         #expect(await model.advanceReachability(clock, to: start + 30))
-        #expect(model.offlineState == .automatic)
+        #expect(model.offlineState == .automatic, "answered after down: \(transport.answeredAfterDown.withLock { $0 })")
     }
 
     /// No network path from `time`: offline 2 s later (Q1).
