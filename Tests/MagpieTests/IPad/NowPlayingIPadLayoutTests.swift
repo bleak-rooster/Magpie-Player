@@ -137,6 +137,45 @@ import UIKit
         #expect(frames.byPart["upNextList"] == nil)
     }
 
+    /// Fix round 1 (M6): a short, wide window at the largest standard text size, with the hint and the error showing:
+    /// the right column can't hold its parts, so rather than run off the window with nothing to scroll, the page falls
+    /// back to the centred single column, which scrolls (as accessibility sizes do, D15). Nothing is cut off.
+    @Test func shortWideWindowAtLargestTextFallsBackToScrolling() async throws {
+        let size = CGSize(width: 1000, height: 480)
+        #expect(NowPlayingLayout.arrangement(for: size) == .columns)
+        let (model, cleanup) = makeFixture("short-wide")
+        defer { cleanup() }
+        model.playbackHint = AppModel.transcodeHint
+        let entry = try #require(model.player.queue.current?.id)
+        model.player.handle(.failed(entry, "The server stopped answering."))
+        let frames = Frames()
+        let (window, host) = try await Self.host(model, frames, size: size, typeSize: .xxxLarge)
+        defer { window.isHidden = true }
+        #expect(Self.containsScrollView(host.view), "the overflowing page must scroll")
+        // The single column's own Up next row (the probes keep the first, still hidden, two-column pass's frames, so
+        // "upNextList" may linger there); the order below rules the two columns out: there the art sits beside the title.
+        #expect(frames.byPart["upNext"] != nil, "the single column's Up next: \(frames.byPart.keys.sorted())")
+        // The single column, top to bottom, without overlap; inside the window's width.
+        var previous: (String, CGRect)?
+        for key in ["top", "art", "meta", "scrubber", "hint", "error", "transport", "bottom"] {
+            guard let frame = frames.byPart[key] else { Issue.record("\(key) never laid out"); continue }
+            #expect(frame.minX >= -0.5 && frame.maxX <= size.width + 0.5, "\(key) \(frame)")
+            if let (prevKey, prev) = previous { #expect(frame.minY >= prev.maxY - 0.5, "\(key) overlaps \(prevKey)") }
+            previous = (key, frame)
+        }
+        try Self.render(window, "now-playing-ipad-1000x480-xxxl.png")
+    }
+
+    @Test func columnsPlanSaysWhenTheRightColumnCannotFit() {
+        let roomy = NowPlayingLayout.columnsPlan(available: CGSize(width: 1328, height: 1000), top: 44, rightParts: 230,
+                                                 rightGaps: 4, rowHeight: 52, headerHeight: 18, upcoming: 7)
+        #expect(roomy.fits)
+        let tight = NowPlayingLayout.columnsPlan(available: CGSize(width: 952, height: 448), top: 56, rightParts: 420,
+                                                 rightGaps: 6, rowHeight: 52, headerHeight: 18, upcoming: 7)
+        #expect(!tight.fits)
+        #expect(tight.fillerHeight == 0 && tight.upNextRows == 0)
+    }
+
     // MARK: - Helpers
 
     private func makeFixture(_ name: String) -> (AppModel, () -> Void) {
@@ -176,13 +215,13 @@ import UIKit
     }
 
     /// A window of `size`, laid out until its parts' frames stop changing (polled, with a deadline).
-    private static func host(_ model: AppModel, _ frames: Frames, size: CGSize,
-                             lyrics: Bool = false) async throws -> (UIWindow, UIViewController) {
+    private static func host(_ model: AppModel, _ frames: Frames, size: CGSize, lyrics: Bool = false,
+                             typeSize: DynamicTypeSize = .large) async throws -> (UIWindow, UIViewController) {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(origin: .zero, size: size)
         let view = NowPlayingView(showingLyrics: lyrics).environment(model).magpieTheme(model.theme)
-            .environment(\.dynamicTypeSize, .large)
+            .environment(\.dynamicTypeSize, typeSize)
             .environment(\.nowPlayingFrameProbe) { key, frame in frames.byPart[key] = frame }
         let host = UIHostingController(rootView: view)
         window.rootViewController = host

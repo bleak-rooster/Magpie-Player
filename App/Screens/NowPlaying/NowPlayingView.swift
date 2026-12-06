@@ -63,7 +63,9 @@ struct NowPlayingView: View {
                     let column = arrangement == .phone ? geo.size.width : min(geo.size.width, NowPlayingLayout.centredMaxWidth)
                     let maxSide = arrangement == .phone ? 360 : NowPlayingLayout.regularMaxSide
                     let width = column - 2 * Tokens.Spacing.xxl
-                    if typeSize.isAccessibilitySize {
+                    // Fix round 1 (M6): a wide window whose right column can't hold its parts scrolls in one column.
+                    let overflows = arrangement == .columns && !columnsPlan(player, available: geo.size).fits
+                    if typeSize.isAccessibilitySize || overflows {
                         let side = NowPlayingLayout.artSide(available: CGSize(width: width, height: geo.size.height), reserved: 0,
                                                             maxSide: maxSide)
                         ScrollView {
@@ -156,8 +158,7 @@ struct NowPlayingView: View {
     /// in for the title, and the hint stays out.
     private func stack(_ song: Song, _ player: Player, side: CGFloat, lyricsHeight: CGFloat? = nil, spacing: CGFloat,
                        showsUpNext: Bool, centresVertically: Bool = false) -> some View {
-        let p = themed.palette
-        return VStack(spacing: 0) {
+        VStack(spacing: 0) {
             topRow(song)
                 .nowPlayingPart("top", into: $partHeights)
                 .padding(.bottom, spacing)
@@ -170,24 +171,7 @@ struct NowPlayingView: View {
                     meta(song).nowPlayingPart("meta", into: $partHeights)
                 }
                 scrubber(song, player).nowPlayingPart("scrubber", into: $partHeights)
-                if lyricsHeight == nil, let hint = model.playbackHint {
-                    HStack(alignment: .firstTextBaseline) {
-                        Label(hint, systemImage: "info.circle")
-                            .font(.footnote).foregroundStyle(p.ink2Color)
-                        Spacer(minLength: Tokens.Spacing.s)
-                        Button { model.dismissPlaybackHint() } label: { Image(systemName: "xmark") }
-                            .accessibilityLabel("Dismiss")
-                            .frame(minWidth: 44, minHeight: 44)
-                    }
-                    .nowPlayingPart("hint", into: $partHeights)
-                }
-                if let error = player.lastError {
-                    Label("This song didn't play. Try it again, or skip to the next one.",
-                          systemImage: "exclamationmark.triangle")
-                        .font(.footnote).foregroundStyle(p.ink2Color)
-                        .accessibilityHint(error)
-                        .nowPlayingPart("error", into: $partHeights)
-                }
+                notices(player, showsHint: lyricsHeight == nil)
                 transport(player).nowPlayingPart("transport", into: $partHeights)
                 if showsUpNext, let next = player.queue.nextUp?.song {
                     upNext(next)
@@ -208,16 +192,7 @@ struct NowPlayingView: View {
     /// or error, the transport, then Up next (as many songs as fit) or the lyrics filling the rest, then the bottom row.
     /// Nothing scrolls but the lyrics (D43/D47 per column); the page shows once its parts have measured.
     private func columns(_ song: Song, _ player: Player, available size: CGSize) -> some View {
-        let p = themed.palette
-        let shown = partHeights.filter { key, _ in
-            ["meta", "scrubber", "transport", "bottom"].contains(key)
-                || (key == "hint" && model.playbackHint != nil) || (key == "error" && player.lastError != nil)
-        }
-        let content = CGSize(width: size.width - 2 * Tokens.Spacing.xxl, height: size.height - 2 * Tokens.Spacing.l)
-        let plan = NowPlayingLayout.columnsPlan(available: content, top: partHeights["top"] ?? Tokens.minHitSize,
-                                                rightParts: shown.values.reduce(0, +), rightGaps: shown.count,
-                                                rowHeight: upNextHeight, headerHeight: upNextHeadingHeight,
-                                                upcoming: player.queue.upcomingCount)
+        let plan = columnsPlan(player, available: size)
         let measured = ["top", "meta", "scrubber", "transport", "bottom"].allSatisfy { partHeights[$0] != nil }
         return VStack(spacing: 0) {
             topRow(song)
@@ -231,24 +206,7 @@ struct NowPlayingView: View {
                 VStack(spacing: plan.spacing) {
                     meta(song).nowPlayingPart("meta", into: $partHeights)
                     scrubber(song, player).nowPlayingPart("scrubber", into: $partHeights)
-                    if let hint = model.playbackHint {
-                        HStack(alignment: .firstTextBaseline) {
-                            Label(hint, systemImage: "info.circle")
-                                .font(.footnote).foregroundStyle(p.ink2Color)
-                            Spacer(minLength: Tokens.Spacing.s)
-                            Button { model.dismissPlaybackHint() } label: { Image(systemName: "xmark") }
-                                .accessibilityLabel("Dismiss")
-                                .frame(minWidth: 44, minHeight: 44)
-                        }
-                        .nowPlayingPart("hint", into: $partHeights)
-                    }
-                    if let error = player.lastError {
-                        Label("This song didn't play. Try it again, or skip to the next one.",
-                              systemImage: "exclamationmark.triangle")
-                            .font(.footnote).foregroundStyle(p.ink2Color)
-                            .accessibilityHint(error)
-                            .nowPlayingPart("error", into: $partHeights)
-                    }
+                    notices(player, showsHint: true)
                     transport(player).nowPlayingPart("transport", into: $partHeights)
                     columnFiller(player, plan: plan)
                     bottomBar.nowPlayingPart("bottom", into: $partHeights)
@@ -260,6 +218,45 @@ struct NowPlayingView: View {
         .padding(.horizontal, Tokens.Spacing.xxl)
         .padding(.vertical, Tokens.Spacing.l)
         .opacity(measured ? 1 : 0)
+    }
+
+    /// The two columns' plan for a window of `size`, from the right column's measured parts (D444).
+    private func columnsPlan(_ player: Player, available size: CGSize) -> NowPlayingLayout.ColumnsPlan {
+        let shown = partHeights.filter { key, _ in
+            ["meta", "scrubber", "transport", "bottom"].contains(key)
+                || (key == "hint" && model.playbackHint != nil) || (key == "error" && player.lastError != nil)
+        }
+        let content = CGSize(width: size.width - 2 * Tokens.Spacing.xxl, height: size.height - 2 * Tokens.Spacing.l)
+        return NowPlayingLayout.columnsPlan(available: content, top: partHeights["top"] ?? Tokens.minHitSize,
+                                            rightParts: shown.values.reduce(0, +), rightGaps: shown.count,
+                                            rowHeight: upNextHeight, headerHeight: upNextHeadingHeight,
+                                            upcoming: player.queue.upcomingCount)
+    }
+
+    /// The playback hint (with Dismiss) and the "didn't play" line, each measured for the plan; one builder for the
+    /// phone stack and the right column (fix round 1, M4). Lyrics mode leaves the hint out on the phone (P6).
+    private func notices(_ player: Player, showsHint: Bool) -> some View {
+        let p = themed.palette
+        return Group {
+            if showsHint, let hint = model.playbackHint {
+                HStack(alignment: .firstTextBaseline) {
+                    Label(hint, systemImage: "info.circle")
+                        .font(.footnote).foregroundStyle(p.ink2Color)
+                    Spacer(minLength: Tokens.Spacing.s)
+                    Button { model.dismissPlaybackHint() } label: { Image(systemName: "xmark") }
+                        .accessibilityLabel("Dismiss")
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                .nowPlayingPart("hint", into: $partHeights)
+            }
+            if let error = player.lastError {
+                Label("This song didn't play. Try it again, or skip to the next one.",
+                      systemImage: "exclamationmark.triangle")
+                    .font(.footnote).foregroundStyle(p.ink2Color)
+                    .accessibilityHint(error)
+                    .nowPlayingPart("error", into: $partHeights)
+            }
+        }
     }
 
     /// The right column's room below the transport: the lyrics in lyrics mode (P6), otherwise Up next. A cross-fade,

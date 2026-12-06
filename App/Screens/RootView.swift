@@ -104,12 +104,15 @@ struct MainTabs: View {
         TabView(selection: $navigator.tab) {
             Tab("Home", systemImage: "house", value: AppTab.home) {
                 NavigationStack(path: $navigator.home) { HomeView().magpieRoutes() }
+                    .stackSwipeColumn()   // Round 32 I1 fix round 1 (M3): the swipe's edge is this column's
             }
             Tab("Library", systemImage: "square.stack", value: AppTab.library) {
                 NavigationStack(path: $navigator.library) { LibraryView().magpieRoutes() }
+                    .stackSwipeColumn()
             }
             Tab(value: AppTab.search, role: .search) {
                 SearchView()
+                    .stackSwipeColumn()
             }
         }
         .tabViewStyle(.sidebarAdaptable)   // Round 32 I1 (PD2): iPadOS 26's top bar; the phone's tab bar is unchanged
@@ -119,8 +122,9 @@ struct MainTabs: View {
         .sheet(isPresented: nowPlayingShown(fullScreen: false)) { nowPlaying }
         .fullScreenCover(isPresented: nowPlayingShown(fullScreen: true)) { nowPlaying }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { windowSize = $0 }
-        .environment(\.windowWidth, windowSize.width)   // Round 32 I1 (D447): the row swipe's leading edge
-        .iPadKeyCommands(navigator: navigator)   // Round 32 I1 (PD6, D448): Space, ⌘→, ⌘←, ⌘F
+        .stackSwipeColumn()   // Round 32 I1 (D447): what's presented over the tabs measures from the window
+        // Round 32 I1 (PD6, D448): Space, ⌘→, ⌘←, ⌘F; Now Playing carries its own while it shows (fix round 1, M5).
+        .iPadKeyCommands(navigator: navigator, isActive: !showNowPlaying)
         .environment(navigator)
         .queueActionsPresenter()   // R12
         .findsKeepFlow(host: FindsLibraryMenuItem.main)   // R18/R20: Keep from a song's long-press menu

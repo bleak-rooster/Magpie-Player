@@ -81,6 +81,9 @@ enum NowPlayingLayout {
         var spacing: CGFloat
         var fillerHeight: CGFloat
         var upNextRows: Int
+        /// Fix round 1 (M6): the right column's parts fit even at the tight spacing. When they don't (a short window at a
+        /// large standard text size), Now Playing falls back to the centred column, which scrolls.
+        var fits: Bool
     }
 
     /// `available`: the page less its padding. `top`: the top bar's measured height (it spans both columns).
@@ -97,6 +100,7 @@ enum NowPlayingLayout {
             available.height - top - spacing - rightParts - CGFloat(max(0, rightGaps)) * spacing
         }
         let spacing = filler(Tokens.Spacing.xl) >= 0 ? Tokens.Spacing.xl : Tokens.Spacing.m
+        let fits = filler(Tokens.Spacing.m) >= 0
         let below = available.height - top - spacing
         let side = max(120, min(left, below, regularMaxSide))
         let room = max(0, filler(spacing))
@@ -104,7 +108,7 @@ enum NowPlayingLayout {
         let fit = ((room - headerHeight) / max(1, rowHeight + upNextGap)).rounded(.down)
         let rows = fit.isFinite ? min(max(0, upcoming), Int(min(max(fit, 0), 1000))) : 0
         return ColumnsPlan(side: side, leftWidth: left, rightWidth: right, spacing: spacing, fillerHeight: room,
-                           upNextRows: rows)
+                           upNextRows: rows, fits: fits)
     }
 }
 

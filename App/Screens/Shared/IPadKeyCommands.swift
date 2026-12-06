@@ -56,20 +56,23 @@ extension View {
     /// shortcuts, so SwiftUI registers them with the window and lists them in the ⌘ overlay; VoiceOver never meets them
     /// (the same actions are on screen and in Magic Tap). A page presented over the tabs (Now Playing) carries them too,
     /// since the tabs' keys don't reach past it; there ⌘F also closes the page (`closing`), so Search shows.
-    func iPadKeyCommands(navigator: TabNavigator, closing: (() -> Void)? = nil) -> some View {
-        modifier(IPadKeyCommandsModifier(navigator: navigator, closing: closing))
+    /// `isActive` false registers nothing (fix round 1, M5: the tabs' copy steps aside while Now Playing carries its
+    /// own, so the ⌘ overlay lists each key once).
+    func iPadKeyCommands(navigator: TabNavigator, isActive: Bool = true, closing: (() -> Void)? = nil) -> some View {
+        modifier(IPadKeyCommandsModifier(navigator: navigator, isActive: isActive, closing: closing))
     }
 }
 
 private struct IPadKeyCommandsModifier: ViewModifier {
     @Environment(AppModel.self) private var model
     let navigator: TabNavigator
+    let isActive: Bool
     let closing: (() -> Void)?
 
     func body(content: Content) -> some View {
         content.background {
             ZStack {
-                ForEach(IPadKeyCommand.allCases, id: \.self) { command in
+                ForEach(isActive ? IPadKeyCommand.allCases : [], id: \.self) { command in
                     Button(command.title(isPlaying: model.player.isPlaying)) {
                         command.perform(model, navigator: navigator)
                         if command == .search { closing?() }

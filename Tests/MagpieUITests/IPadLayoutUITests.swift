@@ -137,6 +137,10 @@ final class IPadLayoutUITests: XCTestCase {
         field.tap()
         field.typeText("a b")
         XCTAssertEqual(field.value as? String, "a b")
+        // Fix round 1 (M2): the hardware Space key itself (typeText may take another path) goes into the field too.
+        field.typeKey(" ", modifierFlags: [])
+        field.typeKey("c", modifierFlags: [])
+        XCTAssertEqual(field.value as? String, "a b c", "the hardware Space typed a space")
         XCTAssertTrue(valueBecomes(mini, "Playing"), "typing a space kept playing: \(String(describing: mini.value))")
     }
 

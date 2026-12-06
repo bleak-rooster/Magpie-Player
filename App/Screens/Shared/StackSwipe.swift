@@ -35,15 +35,19 @@ struct StackSwipeRules: Equatable {
         return dx >= minimumDistance && dx > dy * dominance
     }
 
-    /// Round 32 I1 (owner, 2026-12-06; PD4, D447): how far a touch at window x `x` is from the leading edge of the
-    /// window it is in (not the screen: in Split View, Slide Over or a Stage Manager window the screen is wider). Right
-    /// to left, the leading edge is the window's right one. Before the window's width is known (0), a right-to-left
-    /// touch counts as clear of the edge rather than mistaken for the back swipe.
-    static func distanceFromLeadingEdge(x: CGFloat, windowWidth: CGFloat, rightToLeft: Bool) -> CGFloat {
+    /// Round 32 I1 (owner, 2026-12-06; PD4, D447): how far a touch at `x` (in the column's own space, see
+    /// `stackSwipeColumn`) is from the leading edge of the column the row is in: the navigation column whose back swipe
+    /// the guard protects, not the screen (Split View, Slide Over, Stage Manager) nor the window (the iPad's sidebar
+    /// pushes the column in; fix round 1, M3). On an iPhone the column is the window, as before. Right to left, the
+    /// leading edge is the column's right one; before its width is known (0), a touch counts as clear of the edge.
+    static func distanceFromLeadingEdge(x: CGFloat, columnWidth: CGFloat, rightToLeft: Bool) -> CGFloat {
         guard rightToLeft else { return x }
-        guard windowWidth > 0, windowWidth.isFinite else { return leadingEdgeInset }
-        return windowWidth - x
+        guard columnWidth > 0, columnWidth.isFinite else { return leadingEdgeInset }
+        return columnWidth - x
     }
+
+    /// Round 32 I1 fix round 1 (M3): the coordinate space a navigation column names for its rows' swipes.
+    static let columnSpace = "magpie.stack-swipe.column"
 
     /// The offset while dragging: never towards an edge without buttons.
     func clamp(_ x: CGFloat) -> CGFloat {
@@ -71,9 +75,29 @@ struct StackSwipeRules: Equatable {
 }
 
 extension EnvironmentValues {
-    /// Round 32 I1 (owner, 2026-12-06; PD4, D447): the width of the window the view is in (0 until measured). Set by the
-    /// tabs from their own size; the row swipe measures its leading edge against it.
-    @Entry var windowWidth: CGFloat = 0
+    /// Round 32 I1 (owner, 2026-12-06; PD4, D447): the width of the column the row is in (0 until measured), set by
+    /// `stackSwipeColumn`; the row swipe measures its leading edge against it.
+    @Entry var stackSwipeColumnWidth: CGFloat = 0
+}
+
+extension View {
+    /// Round 32 I1 fix round 1 (M3, D447): marks a navigation column (each tab's stack; the tabs as a whole for what's
+    /// presented over them). Rows inside measure their swipe's leading edge from this column's edge, in its own
+    /// coordinate space, with its width. Where no column is named (a sheet), SwiftUI falls back to window coordinates.
+    func stackSwipeColumn() -> some View {
+        modifier(StackSwipeColumn())
+    }
+}
+
+private struct StackSwipeColumn: ViewModifier {
+    @State private var width: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.stackSwipeColumnWidth, width)
+            .coordinateSpace(.named(StackSwipeRules.columnSpace))
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    }
 }
 
 /// Only one row rests open at a time (M5): opening one closes the others.
@@ -100,8 +124,8 @@ struct StackSwipe: ViewModifier {
     @GestureState private var dragging = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.layoutDirection) private var layoutDirection
-    /// Round 32 I1 (D447): the width of the window this row is in, set by the tabs.
-    @Environment(\.windowWidth) private var windowWidth
+    /// Round 32 I1 (D447): the width of the column this row is in (`stackSwipeColumn`).
+    @Environment(\.stackSwipeColumnWidth) private var columnWidth
 
     private var rules: StackSwipeRules {
         StackSwipeRules(width: width, leadingCount: leading.count, trailingCount: trailing.count,
@@ -138,12 +162,13 @@ struct StackSwipe: ViewModifier {
     }
 
     private var drag: some Gesture {
-        DragGesture(minimumDistance: StackSwipeRules.minimumDistance, coordinateSpace: .global)
+        // Round 32 I1 fix round 1 (M3): in the column's space, so its leading edge is 0 even beside the iPad's sidebar.
+        DragGesture(minimumDistance: StackSwipeRules.minimumDistance, coordinateSpace: .named(StackSwipeRules.columnSpace))
             .updating($dragging) { _, state, _ in state = true }
             .onChanged { value in
                 if !decided {
                     decided = true
-                    let startX = StackSwipeRules.distanceFromLeadingEdge(x: value.startLocation.x, windowWidth: windowWidth,
+                    let startX = StackSwipeRules.distanceFromLeadingEdge(x: value.startLocation.x, columnWidth: columnWidth,
                                                                          rightToLeft: layoutDirection == .rightToLeft)
                     tracking = StackSwipeRules.shouldBegin(translation: value.translation, startX: startX)
                 }
