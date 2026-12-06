@@ -30,7 +30,9 @@ struct RootView: View {
                     .immersiveArt(coverArtId: model.player.queue.current?.song.coverArtId)   // R13: what's playing colours the app
             }
         }
-        .appWindow(window)   // Round 32 I3 (D493): what this window asks for shows here
+        // Round 32 I3 (D493): what this window asks for shows here. Fix round 2 (N1): the window leaves the app's
+        // phases only when it really closes, never when a full-screen cover (iPad Now Playing) hides its tabs.
+        .appWindow(window) { if let phase = WindowPhases.shared.remove(window) { appPhaseChanged(phase) } }
         .magpieTheme(theme)
         .tint(theme.colors(for: scheme).accentInkColor)
         .preferredColorScheme(theme.character == .immersive ? .dark : nil)
@@ -41,9 +43,6 @@ struct RootView: View {
             // Round 32 I1 (D449): the app's phase across its windows; with one window (every iPhone), this window's.
             guard let phase = WindowPhases.shared.set(phase, for: window) else { return }
             appPhaseChanged(phase)
-        }
-        .onDisappear {
-            if let phase = WindowPhases.shared.remove(window) { appPhaseChanged(phase) }
         }
         // T3 (spec §8): once per install, whatever the first screen is, so Magpie is listed under Local Network.
         .task { await model.localNetwork.requestAtFirstLaunch() }

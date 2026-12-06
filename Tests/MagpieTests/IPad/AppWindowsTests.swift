@@ -121,6 +121,75 @@ import UIKit
         model.queueActions.pendingCollection = nil
     }
 
+    /// Fix round 2 (N1): a full-screen cover over the tabs (iPad Now Playing) is not a closed window. The window stays
+    /// open and active, its close isn't reported (`WindowPhases`), and a sheet or question asked while the cover shows,
+    /// once dismissed, is cleared and doesn't come back.
+    @Test func aFullScreenCoverIsNotAClosedWindow() async throws {
+        let name = "app-windows-cover-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let model = makeModel(defaults)
+        let cover = CoverFlag()
+        var closes = 0
+        let id = UUID()
+
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKey = scene.keyWindow
+        let window = UIWindow(windowScene: scene)
+        window.frame = scene.screen.bounds
+        let host = UIHostingController(rootView: ZStack {
+            MainTabs().libraryEditsPresenter()
+                .fullScreenCover(isPresented: Binding(get: { cover.shown }, set: { cover.shown = $0 })) {
+                    Text("Now Playing")
+                }
+        }
+        .appWindow(id, onClose: { closes += 1 })
+        .environment(model))
+        window.rootViewController = host
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            previousKey?.makeKey()
+        }
+        window.makeKey()
+        #expect(await eventually { model.windows.active == id })
+
+        cover.shown = true
+        #expect(await eventually { host.presentedViewController != nil }, "the cover")
+        let page = try #require(host.presentedViewController)
+        #expect(await eventually(0.5) { !model.windows.open.contains(id) || closes > 0 } == false,
+                "the cover closed the window: open \(model.windows.open), closes \(closes)")
+        #expect(model.windows.active == id)
+
+        // A sheet and a question dismissed while the cover shows (SwiftUI's own dismissal sets the presenter's binding
+        // to nil / false, as here): cleared, and never shown again. (MainTabs' presenters can't present over a cover:
+        // SwiftUI holds what they're asked for until it closes; that predates this round.)
+        let edits = model.libraryEdits
+        model.libraryEdits.addToPlaylist = AddToPlaylistRequest(songIds: ["s1"])
+        let sheet = model.windows.binding("addToPlaylist", Binding(get: { edits.addToPlaylist },
+                                                                   set: { edits.addToPlaylist = $0 }), in: id)
+        #expect(sheet.wrappedValue != nil, "the sheet is this window's")
+        sheet.wrappedValue = nil
+        #expect(sheet.wrappedValue == nil, "hidden at once")
+        #expect(await eventually { model.libraryEdits.addToPlaylist == nil }, "the dismissed sheet's request cleared")
+        #expect(sheet.wrappedValue == nil, "not back")
+
+        let actions = model.queueActions
+        actions.pendingCollection = .init(collection: .album("al1"), placement: .end)
+        let question = model.windows.isPresented("pendingCollection", { actions.pendingCollection },
+                                                 identity: { AnyHashable($0.id) }, in: id) { actions.pendingCollection = nil }
+        #expect(question.wrappedValue, "the question is this window's")
+        question.wrappedValue = false
+        #expect(await eventually { actions.pendingCollection == nil }, "the dismissed question cleared")
+        #expect(!model.windows.isPresented("pendingCollection", { actions.pendingCollection },
+                                           identity: { AnyHashable($0.id) }, in: id) {}.wrappedValue, "not back")
+        #expect(page.presentedViewController == nil)
+
+        cover.shown = false
+        #expect(await eventually { host.presentedViewController == nil })
+        #expect(model.windows.open.contains(id) && closes == 0, "open \(model.windows.open), closes \(closes)")
+    }
+
     /// Fix round 1 (I1): a window's screen changing (Connect, then "Unlock to continue", then Connect again) is the
     /// same window: it stays open and key-window routing still follows it.
     @Test func aWindowStaysOpenWhileItsScreenChanges() async throws {
@@ -182,3 +251,6 @@ private final class SwitchableLockStore: SessionStoring {
     func load() -> SessionLoad { locked ? .unavailable : .none }
     func clear() {}
 }
+
+/// Whether the test's full-screen cover shows (fix round 2, N1).
+@MainActor @Observable private final class CoverFlag { var shown = false }

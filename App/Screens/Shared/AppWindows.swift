@@ -26,8 +26,9 @@ import UIKit
     /// Tests: what VoiceOver is told (the library's notices announce through here, once per notice).
     @ObservationIgnored var announce: @MainActor (String) -> Void = { AccessibilityNotification.Announcement($0).post() }
 
-    /// The most recently active window (nil before any window appeared).
-    var active: UUID? { order.last }
+    /// The most recently active window (nil before any window appeared). Fix round 2 (N1): never one whose UIKit
+    /// window has gone.
+    var active: UUID? { order.last { !isClosing($0) } ?? order.last }
 
     /// The windows open now, least recently active first (tests).
     var open: [UUID] { order }
@@ -64,11 +65,32 @@ import UIKit
         order.append(window)
     }
 
-    /// `window` closed: what it showed goes to the most recently active of the others.
-    func closed(_ window: UUID) {
+    /// `window` closed: what it showed goes to the most recently active of the others. True if it was open.
+    @discardableResult func closed(_ window: UUID) -> Bool {
+        guard order.contains(window) else { return false }
         order.removeAll { $0 == window }
         owners = owners.filter { $0.value.window != window }
         revision += 1
+        return true
+    }
+
+    /// Fix round 2 (N1): the window's view disappeared or left its UIKit window. That is a close only if the UIKit
+    /// window itself is going away (or none was ever seen); a full-screen cover over the tabs (iPad Now Playing) leaves
+    /// it visible and in its scene, so nothing changes. True if the window closed now.
+    func closeIfGone(_ window: UUID) -> Bool {
+        #if os(iOS)
+        if uiWindows[window] != nil, !isClosing(window) { return false }
+        #endif
+        return closed(window)
+    }
+
+    /// Fix round 2 (N1): whether a sheet's or question's window is closing, from its UIKit window alone (order
+    /// membership only when no UIKit window was ever seen for it).
+    private func isGoing(_ window: UUID) -> Bool {
+        #if os(iOS)
+        if uiWindows[window] != nil { return isClosing(window) }
+        #endif
+        return !order.contains(window)
     }
 
     /// Whether the presenter in `window` shows the request of `kind` identified by `request` (nil: none is waiting,
@@ -130,7 +152,7 @@ import UIKit
         dismissing[kind] = request
         Task { @MainActor [self] in
             if dismissing[kind] == request { dismissing[kind] = nil }
-            if order.contains(window), !isClosing(window) {
+            if !isGoing(window) {
                 if current() == request { clear() }
             } else {
                 revision += 1   // its window closed: another window shows it now
@@ -146,24 +168,31 @@ extension EnvironmentValues {
 
 extension View {
     /// Round 32 I3 (D493): this view is the window `id`: requests asked for here show here (`AppWindows`).
-    func appWindow(_ id: UUID) -> some View { modifier(AppWindowModifier(id: id)) }
+    /// Fix round 2 (N1): `onClose` runs once, when the window really closes (I1's `WindowPhases` follows it).
+    func appWindow(_ id: UUID, onClose: @escaping @MainActor () -> Void = {}) -> some View {
+        modifier(AppWindowModifier(id: id, onClose: onClose))
+    }
 }
 
 private struct AppWindowModifier: ViewModifier {
     @Environment(AppModel.self) private var model
     let id: UUID
+    let onClose: @MainActor () -> Void
 
     func body(content: Content) -> some View {
         content
             .environment(\.appWindow, id)
             #if os(iOS)
             .background {
-                KeyWindowProbe(became: { model.windows.activated(id) }, moved: { model.windows.attach(id, to: $0) })
+                KeyWindowProbe(became: { model.windows.activated(id) }, moved: { ui in
+                    model.windows.attach(id, to: ui)
+                    if ui == nil, model.windows.closeIfGone(id) { onClose() }   // fix round 2 (N1): torn down
+                })
                     .accessibilityHidden(true)
             }
             #endif
             .onAppear { model.windows.opened(id) }
-            .onDisappear { model.windows.closed(id) }
+            .onDisappear { if model.windows.closeIfGone(id) { onClose() } }
     }
 }
 
@@ -193,7 +222,7 @@ private struct KeyWindowProbe: UIViewRepresentable {
         override func didMoveToWindow() {
             super.didMoveToWindow()
             NotificationCenter.default.removeObserver(self, name: UIWindow.didBecomeKeyNotification, object: nil)
-            if let window { moved?(window) }   // fix round 1 (M5); a detached view keeps its window's last word
+            moved?(window)   // fix round 1 (M5); fix round 2 (N1): nil when the window is torn down
             guard let window else { return }
             NotificationCenter.default.addObserver(self, selector: #selector(becameKey),
                                                    name: UIWindow.didBecomeKeyNotification, object: window)
