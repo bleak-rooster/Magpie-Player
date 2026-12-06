@@ -7,6 +7,8 @@ let package = Package(
     platforms: [.iOS(.v26), .macOS(.v27), .tvOS(.v26)],
     products: [
         .library(name: "MagpieCore", targets: ["MagpieCore"]),
+        // Round 32 C1 (owner, 2026-12-06): the settings transfer; the app and its hosted tests link it (D429).
+        .library(name: "MagpieTransfer", targets: ["MagpieTransfer"]),
         .library(name: "NavidromeKit", targets: ["NavidromeKit"]),
         .library(name: "ListenBrainzKit", targets: ["ListenBrainzKit"]),
         .library(name: "LidarrKit", targets: ["LidarrKit"]),
@@ -43,11 +45,15 @@ let package = Package(
         .target(name: "Playback", dependencies: ["MagpieCore"]),
         .target(name: "DesignSystem", dependencies: ["MagpieCore"]),
         .target(name: "CarPlayUI", dependencies: ["MagpieCore", "Playback", "DesignSystem", "Search"]),
-        .target(name: "MagpieTestSupport", dependencies: ["MagpieCore", "AurralKit"]),
+        // Round 32 C1 (owner, 2026-12-06): the settings transfer (a versioned, bounded snapshot of choices kept in iCloud's
+        // key-value store). MagpieCore only: the TV links it and never a write-capable module (D429).
+        .target(name: "MagpieTransfer", dependencies: ["MagpieCore"]),
+        .target(name: "MagpieTestSupport", dependencies: ["MagpieCore", "AurralKit", "MagpieTransfer"]),
         // Round 32 T0 (D456): the TV's pure rules (sign-in, and what later TV workstreams add). Never a writer:
         // no Lidarr, Aurral, slskd, ListenBrainz, Requests, MatchIndex or Search (PD10, scripts/check-writes.sh).
         .target(name: "TVCore", dependencies: ["MagpieCore", "NavidromeKit", "Browse"]),
         .testTarget(name: "MagpieCoreTests", dependencies: ["MagpieCore", "MagpieTestSupport"]),
+        .testTarget(name: "MagpieTransferTests", dependencies: ["MagpieTransfer", "MagpieCore", "MagpieTestSupport"]),
         .testTarget(name: "NavidromeKitTests",
                     dependencies: ["NavidromeKit", "MagpieCore", "MagpieTestSupport"],
                     resources: [.copy("../Fixtures/navidrome")]),

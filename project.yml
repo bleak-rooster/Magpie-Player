@@ -52,6 +52,9 @@ targets:
         product: DesignSystem
       - package: MagpieKit
         product: CarPlayUI
+      # Round 32 C1 (D429): the settings transfer.
+      - package: MagpieKit
+        product: MagpieTransfer
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.bleak-rooster.magpie
@@ -124,6 +127,8 @@ targets:
       - target: Magpie
       - package: MagpieKit
         product: MagpieTestSupport
+      - package: MagpieKit
+        product: MagpieTransfer
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.bleak-rooster.magpie.tests

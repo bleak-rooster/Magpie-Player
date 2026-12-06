@@ -822,6 +822,38 @@ for entry in "${e4_inplace[@]}"; do
 done
 planted+=("${e4_inplace[@]}")
 
+# Round 32 C1 (owner, 2026-12-06, Q1; D429): iCloud's key-value store reached outside SettingsCloud.swift (from the app,
+# and by name in a string from another MagpieTransfer file), and the one store taken out of SettingsCloud.swift.
+c1_inplace=(
+  "App/AppModel+Home.swift|append|extension AppModel { func plantedKVS() { _ = NSUbiquitousKeyValueStore.default.synchronize() } }"
+  "Packages/MagpieKit/Sources/MagpieTransfer/SnapshotShelf.swift|append|let plantedKVSClass: AnyClass? = NSClassFromString(\"NSUbiquitousKeyValueStore\")"
+  "Packages/MagpieKit/Sources/MagpieTransfer/SettingsCloud.swift|sed|s/store = NSUbiquitousKeyValueStore.default/store = .default/"
+  # Fix round 1 (security L3): a split string, a second maker of the iCloud store in the app, and one in a test file.
+  "Packages/MagpieKit/Sources/MagpieTransfer/SnapshotShelf.swift|append|let plantedKVSSplit: AnyClass? = NSClassFromString(\"NSUbiquitous\" + \"KeyValueStore\")"
+  "App/Transfer/SettingsTransfer.swift|append|extension SettingsTransfer { static func plantedCloud() -> any SettingsCloud { UbiquitousSettingsCloud() } }"
+  "Tests/MagpieTests/PlantedKVSTests.swift|new|import MagpieTransfer\nlet plantedTestCloud = UbiquitousSettingsCloud()"
+)
+for entry in "${c1_inplace[@]}"; do
+  rel="${entry%%|*}" rest="${entry#*|}"
+  mode="${rest%%|*}" text="${rest#*|}"
+  file="$work/$rel"
+  mkdir -p "$(dirname "$file")"
+  if [ -e "$file" ]; then cp "$file" "$file.orig"; else : > "$file.orig"; fi
+  case "$mode" in
+    append) printf '%s\n' "$text" >> "$file" ;;
+    new) printf '%b\n' "$text" > "$file" ;;
+    *) sed -i '' "$text" "$file" ;;
+  esac
+  if cmp -s "$file.orig" "$file"; then echo "selftest: the plant didn't apply: $entry" >&2; failed=1
+  elif out=$("$work/scripts/check-writes.sh" 2>&1); then
+    echo "selftest: NOT caught: $entry" >&2; failed=1
+  elif ! grep -qE 'G1:' <<< "$out"; then
+    echo "selftest: failed without a G1 reason: $entry" >&2; failed=1
+  fi
+  if [ "$mode" = new ]; then rm -f "$file"; else cp "$file.orig" "$file"; fi
+  rm -f "$file.orig"
+done
+planted+=("${c1_inplace[@]}")
 # Round 32 T0 (PD10; D454): the Apple TV links no write-capable or discovery module. Each spelling of an import in a
 # TV source or a TV package module, a TVCore or Browse dependency in Package.swift, and a product on the MagpieTV
 # target in project.yml must fail.

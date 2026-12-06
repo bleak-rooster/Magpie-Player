@@ -21,6 +21,20 @@ d410_groups() {
   return 0
 }
 
+# Round 32 C1 (owner, 2026-12-06, Q1; D429): $2, an entitlements file, keeps the settings snapshot in iCloud's
+# key-value store under the app's own identifier, and names no iCloud container or service beyond it (settings only).
+kvs_want='$(TeamIdentifierPrefix)$(CFBundleIdentifier)'
+kvs_ok() {
+  [ "$(pb com.apple.developer.ubiquity-kvstore-identifier "$2")" = "$kvs_want" ] \
+    || fail "$1 lacks com.apple.developer.ubiquity-kvstore-identifier = $kvs_want (D429)"
+  local key
+  for key in com.apple.developer.icloud-container-identifiers com.apple.developer.icloud-services \
+             com.apple.developer.ubiquity-container-identifiers; do
+    pb "$key" "$2" >/dev/null && fail "$1 gains $key (D429: iCloud holds the settings snapshot only)"
+  done
+  return 0
+}
+
 # The one place the version literal lives is project.yml; the archive must carry exactly that.
 want_version="$(awk -F'"' '/^ *MARKETING_VERSION:/ {print $2; exit}' project.yml)"
 [ -n "$want_version" ] || fail "MARKETING_VERSION not found in project.yml"
@@ -87,7 +101,9 @@ check_variant() {
     [ "$has" = no ] || fail "$variant: entitlements carry carplay-audio"
     [ "$scene" = no ] || fail "$variant: CarPlay scene still declared without the entitlement"
   fi
-  echo "   entitlements: $ent (carplay-audio: $has), CarPlay scene: $scene"
+  # Round 32 C1 (D429): both variants keep the settings snapshot in iCloud's key-value store, under the app's own id.
+  kvs_ok "$variant: $ent" "$ent"
+  echo "   entitlements: $ent (carplay-audio: $has), CarPlay scene: $scene, iCloud key-value store: yes"
 }
 
 scripts/archive.sh --unsigned --build 7 --no-carplay --out "$out/testflight"
@@ -107,7 +123,7 @@ done
 # only while the app stays the same app: bundle id com.bleak-rooster.magpie (checked above), no App Group and no
 # keychain access group (either would move where the data or the Keychain items live), and the same Keychain service
 # and background download session names. A change to any of these must be a conscious one with a migration.
-for ent in App/Magpie.entitlements App/MagpieNoCarPlay.entitlements; do d410_groups "$ent"; done
+for ent in App/Magpie.entitlements App/MagpieNoCarPlay.entitlements; do d410_groups "$ent"; kvs_ok "$ent" "$ent"; done
 if grep -nE 'application-groups|keychain-access-groups' project.yml >/dev/null; then
   fail "project.yml names an App Group or keychain access group (D410)"
 fi

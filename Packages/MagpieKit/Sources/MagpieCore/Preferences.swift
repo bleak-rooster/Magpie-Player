@@ -263,6 +263,13 @@ public protocol PreferenceArea: Codable, Hashable, Sendable {
     static var key: String { get }
     static var defaultValue: Self { get }
     func normalised() -> Self
+    /// Round 32 C1 fix round 1 (security H1, D430): the stored keys `decode` reads beyond those the default encodes (an
+    /// optional field the default leaves out). Every other stored key is ignored.
+    static var optionalKeys: Set<String> { get }
+}
+
+extension PreferenceArea {
+    public static var optionalKeys: Set<String> { [] }
 }
 
 extension PreferenceArea {
@@ -274,7 +281,10 @@ extension PreferenceArea {
               let defaults = try? JSONSerialization.jsonObject(with: JSONEncoder().encode(defaultValue)) as? [String: Any]
         else { return defaultValue }
         var merged = defaults
-        for (key, value) in stored where key != "version" {
+        // Round 32 C1 fix round 1 (security H1): only the area's own keys. Each one re-decodes the merge, so thousands
+        // of unknown keys (a hostile snapshot) would take quadratic time.
+        let known = Set(defaults.keys).union(optionalKeys)
+        for (key, value) in stored where key != "version" && known.contains(key) {
             let before = merged[key]
             merged[key] = value
             if decoded(merged) == nil { merged[key] = before }
