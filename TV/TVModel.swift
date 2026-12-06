@@ -40,9 +40,11 @@ final class TVModel {
         self.defaults = defaults
         consent = PlainHTTPConsent(defaults: defaults)
         settings = TVSettingsModel(defaults: defaults)
-        library = TVLibraryModel()
-        nowPlaying = TVNowPlayingModel(quality: settings.streamingQuality)
+        library = TVLibraryModel(defaults: defaults)
+        nowPlaying = TVNowPlayingModel(quality: settings.streamingQuality, scrobbler: settings.scrobbling,   // Round 32 T4
+                                       scrobbleRule: { [settings] in settings.scrobbleRule })
         settings.onQualityChange = { [nowPlaying] in nowPlaying.qualityChanged($0) }
+        settings.onFindsLibraryChange = { [nowPlaying] in nowPlaying.findsLibraryId = $0 }   // Round 32 T4 (D29, D480)
         restore()
     }
 
@@ -80,6 +82,7 @@ final class TVModel {
         phase = .signedOut
         library.sessionChanged(client: nil, source: nil)
         nowPlaying.sessionChanged(client: nil)
+        settings.sessionChanged(nil, client: nil)   // Round 32 T4 hook: nothing of the account is counted or offered
     }
 
     private func apply(_ saved: TVSavedSession, client: NavidromeClient) {
@@ -88,6 +91,6 @@ final class TVModel {
         phase = .signedIn
         library.sessionChanged(client: client, source: saved.source)
         nowPlaying.sessionChanged(client: client)
-        // Round 32 T4 hook: the settings offer after a sign-in ("Use settings from your iPhone?", C1's snapshot).
+        settings.sessionChanged(saved, client: client, library: library)   // Round 32 T4 hook: libraries, plays, offer, browsing
     }
 }

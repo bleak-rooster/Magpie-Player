@@ -52,13 +52,15 @@ final class TVNowPlayingModel {
     /// takes the system's play and pause commands and puts the Play/Pause recogniser on each window; all of it goes
     /// when the model is released. Hosted tests that build this model alone pass false, so nothing system-wide is
     /// touched.
+    /// `scrobbleRule`: Round 32 T4 fix round 1 (I2): when a play counts, the rule copied from the iPhone (D478).
     init(quality: StreamQuality, engine: (any PlaybackEngine)? = nil, scrobbler: any Scrobbler = TVNoScrobbles(),
-         publishesToSystem: Bool = true) {
+         scrobbleRule: @escaping () -> ScrobbleRule = { .standard }, publishesToSystem: Bool = true) {
         let qualityBox = QualityBox(quality)
         self.quality = qualityBox
         player = Player(engine: engine ?? AVQueueEngine(),
                         scrobbler: scrobbler,
-                        urls: NavidromeStreamURLs(box: clients, quality: qualityBox))
+                        urls: NavidromeStreamURLs(box: clients, quality: qualityBox),
+                        scrobbleRule: scrobbleRule)
         // Fix round 1 (M1): a scrub marker seeks only the song it was placed on.
         scrub.currentEntry = { [weak player] in player?.queue.current?.id }
         if publishesToSystem { publish() }

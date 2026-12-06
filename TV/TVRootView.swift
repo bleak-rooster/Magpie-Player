@@ -43,6 +43,7 @@ private struct TVTabs: View {
         .onChange(of: model.nowPlaying.hasQueue) { _, queued in
             if !queued, selection == .nowPlaying { selection = .home }
         }
+        .tvSettingsOffer()   // Round 32 T4 (D481): "Use settings from your iPhone?" once after signing in
     }
 }
 
