@@ -59,7 +59,7 @@ public final class AVQueueEngine: PlaybackEngine {
     private var wantsToPlay = false
     private var playerObservers: [Any] = []
     private var notificationTokens: [NSObjectProtocol] = []
-    #if os(iOS)
+    #if os(iOS) || os(tvOS)
     private enum SessionState { case inactive, activating, active }
     private var session = SessionState.inactive
     /// Bumped by each activation and by anything that drops the session (interruption, media-services reset):
@@ -118,7 +118,7 @@ public final class AVQueueEngine: PlaybackEngine {
     public init(activateSession: @escaping @Sendable () throws -> Void = AVQueueEngine.activateSharedSession) {
         activate = activateSession
         (events, continuation) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(64))
-        #if os(iOS)
+        #if os(iOS) || os(tvOS)
         configureSession()
         observeSession()
         #endif
@@ -268,7 +268,7 @@ public final class AVQueueEngine: PlaybackEngine {
     /// playback starts when it is done.
     private func startIfWanted() {
         guard wantsToPlay else { return }
-        #if os(iOS)
+        #if os(iOS) || os(tvOS)
         switch session {
         case .active: player.play()
         case .activating: break
@@ -515,12 +515,12 @@ public final class AVQueueEngine: PlaybackEngine {
     // MARK: - Audio session (iOS)
 
     public nonisolated static let activateSharedSession: @Sendable () throws -> Void = {
-        #if os(iOS)
+        #if os(iOS) || os(tvOS)
         try AVAudioSession.sharedInstance().setActive(true)
         #endif
     }
 
-    #if os(iOS)
+    #if os(iOS) || os(tvOS)
     private func configureSession() {
         do {
             try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, policy: .longFormAudio)
