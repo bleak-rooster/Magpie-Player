@@ -27,6 +27,7 @@ struct RootView: View {
                     .immersiveArt(coverArtId: model.player.queue.current?.song.coverArtId)   // R13: what's playing colours the app
             }
         }
+        .appWindow(window)   // Round 32 I3 (D493): what this window asks for shows here
         .magpieTheme(theme)
         .tint(theme.colors(for: scheme).accentInkColor)
         .preferredColorScheme(theme.character == .immersive ? .dark : nil)

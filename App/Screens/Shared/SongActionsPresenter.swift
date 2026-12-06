@@ -6,19 +6,23 @@ import SwiftUI
 /// Round 14 A3: presents what an outside song's ⋯ menu asks for, once, inside the tabs: the Try sheet (Listen to the
 /// full song), the Add (Add artist; Whole artist), the Just this song / Whole artist question, the playlist picker, and
 /// "Couldn't match this song" with Search instead.
+/// Round 32 I3 (D493): each of them in the window that asked for it only (`AppWindows`; one window: as before).
 struct SongActionsPresenter: ViewModifier {
     @Environment(AppModel.self) private var model
+    @Environment(\.appWindow) private var window
     let navigator: TabNavigator?
 
     func body(content: Content) -> some View {
         @Bindable var actions = model.songActions
         @Bindable var adder = model.songActions.adder
+        let windows = model.windows
         content
-            .sheet(item: $actions.trying) { TrySheet(target: $0) }
+            .sheet(item: windows.binding("trying", $actions.trying, in: window)) { TrySheet(target: $0) }
             // Fix round 1: Whole artist's Add is presented once the picker has finished closing.
-            .sheet(item: $actions.picking, onDismiss: { actions.presentQueuedAdd() }) { SaveToPlaylistSheet(pick: $0) }
-            .addFlow($adder.addFlow) { adder.finished($0); notify($0) }
-            .addFlow($actions.wholeArtistAdd) { notify($0) }
+            .sheet(item: windows.binding("picking", $actions.picking, in: window),
+                   onDismiss: { actions.presentQueuedAdd() }) { SaveToPlaylistSheet(pick: $0) }
+            .addFlow(windows.binding("addFlow", $adder.addFlow, in: window)) { adder.finished($0); notify($0) }
+            .addFlow(windows.binding("wholeArtistAdd", $actions.wholeArtistAdd, in: window)) { notify($0) }
             .onChange(of: adder.message) {
                 if let text = adder.message {
                     model.libraryEdits.notify(text, symbol: "info.circle")
@@ -26,7 +30,8 @@ struct SongActionsPresenter: ViewModifier {
                 }
             }
             .confirmationDialog(SongActionsCopy.choiceTitle,
-                                isPresented: Binding(get: { actions.choosing != nil }, set: { if !$0 { actions.choosing = nil } }),
+                                isPresented: windows.isPresented("choosing", actions.choosing, identity: { AnyHashable($0) },
+                                                                 in: window) { actions.choosing = nil },
                                 titleVisibility: .visible, presenting: actions.choosing) { song in
                 if model.justThisSongAvailable {
                     Button(SongActionsCopy.justThisSong) { model.choose(.justThisSong, for: song) }
@@ -40,7 +45,8 @@ struct SongActionsPresenter: ViewModifier {
                                                  : SongActionsCopy.choiceMessage + " " + SongActionsCopy.noJustThisSong)
             }
             .alert(SongActionsCopy.unmatchedTitle,
-                   isPresented: Binding(get: { actions.unmatched != nil }, set: { if !$0 { actions.unmatched = nil } }),
+                   isPresented: windows.isPresented("unmatched", actions.unmatched, identity: { AnyHashable($0) },
+                                                    in: window) { actions.unmatched = nil },
                    presenting: actions.unmatched) { song in
                 Button(SongActionsCopy.searchInstead) {
                     actions.searchQuery = "\(song.artist) \(song.title)"
@@ -53,7 +59,8 @@ struct SongActionsPresenter: ViewModifier {
             }
             // Round 15 C3: an outside album whose MusicBrainz ids couldn't be found.
             .alert(LibraryFindsCopy.unmatchedAlbumTitle,
-                   isPresented: Binding(get: { actions.unmatchedAlbum != nil }, set: { if !$0 { actions.unmatchedAlbum = nil } }),
+                   isPresented: windows.isPresented("unmatchedAlbum", actions.unmatchedAlbum, identity: { AnyHashable($0) },
+                                                    in: window) { actions.unmatchedAlbum = nil },
                    presenting: actions.unmatchedAlbum) { album in
                 Button(SongActionsCopy.searchInstead) {
                     actions.searchQuery = "\(album.artist) \(album.title)"
@@ -65,7 +72,8 @@ struct SongActionsPresenter: ViewModifier {
             }
             // Round 15 C3 (D135, D146): Add to library says first what comes (an album, or singles listed).
             .alert(actions.libraryConfirm?.title ?? LibraryFindsCopy.confirmTitle,
-                   isPresented: Binding(get: { actions.libraryConfirm != nil }, set: { if !$0 { actions.libraryConfirm = nil } }),
+                   isPresented: windows.isPresented("libraryConfirm", actions.libraryConfirm, identity: { AnyHashable($0.id) },
+                                                    in: window) { actions.libraryConfirm = nil },
                    presenting: actions.libraryConfirm) { confirm in
                 Button(confirm.isSingles ? LibraryFindsCopy.includeSingles : LibraryFindsCopy.add) {
                     Task { await model.confirmLibrary(confirm) }
