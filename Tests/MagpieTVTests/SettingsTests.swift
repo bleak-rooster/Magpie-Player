@@ -80,6 +80,7 @@ private final class ChangingSnapshots: TVSnapshotSource, @unchecked Sendable {
         let name = "tv-settings-tests-\(UUID().uuidString)"
         let d = UserDefaults(suiteName: name)!
         d.removePersistentDomain(forName: name)
+        d.set(true, forKey: TVModel.installedKey)   // TV security H2: this TV was installed before (no reinstall clear)
         return d
     }
 
