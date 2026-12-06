@@ -3,10 +3,12 @@
 # to xcodebuild. A -destination (a second simulator, maybe one signed in to real servers) or anything else is refused
 # with exit 2 before a simulator, the project or the dev stack is touched. The accepted forms are checked with
 # MAGPIE_TEST_APP_DRY_RUN=1, which prints the xcodebuild command and creates no simulator.
-# TEST_APP=<path> checks another copy of the script (used to show the check fails on the round 31 script).
+# TEST_APP=<path> checks another copy of the script (used to show the check fails on the round 31 script). Round 32
+# re-review N2: a copy without dry-run support would run the real suite on the destinations below, so it is refused.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 script="${TEST_APP:-scripts/test-app.sh}"
+grep -q MAGPIE_TEST_APP_DRY_RUN "$script" || { echo "test-app selftest: $script has no dry run; refusing to run it" >&2; exit 2; }
 failures=0
 
 fail() { echo "FAIL: $*" >&2; failures=$((failures + 1)); }
@@ -22,10 +24,10 @@ dry() {
   env -u MAGPIE_IT MAGPIE_TEST_APP_DRY_RUN=1 bash "$script" "$@" 2>&1
 }
 
-refused -destination "platform=iOS Simulator,name=iPhone 18 Pro"
+refused -destination "platform=iOS Simulator,id=00000000-0000-0000-0000-000000000000"
 refused -destination=platform=iOS
 refused --ipad -destination "platform=iOS Simulator,id=00000000-0000-0000-0000-000000000000"
-refused -only-testing:MagpieTests/DeviceCopyTests -destination "platform=iOS Simulator,name=Other"
+refused -only-testing:MagpieTests/DeviceCopyTests -destination "platform=iOS Simulator,id=00000000-0000-0000-0000-000000000001"
 refused -only-testing MagpieTests/DeviceCopyTests
 refused -skip-testing:
 refused -derivedDataPath /tmp/elsewhere

@@ -60,7 +60,8 @@ ipad_suites() {
 # MAGPIE_IT=1: hand the dev-stack address and credentials to the UI tests (xcodebuild passes
 # TEST_RUNNER_-prefixed variables to the test runner without the prefix). Guard G0: the file must
 # carry the dev-stack marker and point at localhost. Credentials stay in dev/.env.local (git-ignored).
-if [ "${MAGPIE_IT:-}" = "1" ]; then
+# Round 32 re-review N1: a dry run starts nothing, so the dev-stack block (stubs included) is skipped.
+if [ "${MAGPIE_IT:-}" = "1" ] && [ "$dry_run" != 1 ]; then
   envfile=dev/.env.local
   [ -f "$envfile" ] || { echo "MAGPIE_IT=1 needs $envfile (run dev/bootstrap.sh)" >&2; exit 1; }
   grep -q "Magpie dev stack" "$envfile" || { echo "$envfile lacks the dev-stack marker; refusing" >&2; exit 1; }
