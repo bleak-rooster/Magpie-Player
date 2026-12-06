@@ -24,7 +24,9 @@ struct TVSessionStore: TVSessionStoring {
         return session
     }
 
-    func clear() {
-        try? keychain.remove(Self.sessionKey)
+    /// R32T01 fix round 1 (M5): a failed delete is reported, not swallowed; `TVSessionClear` keeps the sign-out and
+    /// finishes it at the next launch. A missing item is already cleared (`KeychainStore.remove`).
+    func clear() throws {
+        try keychain.remove(Self.sessionKey)
     }
 }

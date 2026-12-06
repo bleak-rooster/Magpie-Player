@@ -832,6 +832,8 @@ c1_inplace=(
   "Packages/MagpieKit/Sources/MagpieTransfer/SnapshotShelf.swift|append|let plantedKVSSplit: AnyClass? = NSClassFromString(\"NSUbiquitous\" + \"KeyValueStore\")"
   "App/Transfer/SettingsTransfer.swift|append|extension SettingsTransfer { static func plantedCloud() -> any SettingsCloud { UbiquitousSettingsCloud() } }"
   "Tests/MagpieTests/PlantedKVSTests.swift|new|import MagpieTransfer\nlet plantedTestCloud = UbiquitousSettingsCloud()"
+  # R32T01 fix round 1 (controller): the Apple TV's sources are read too.
+  "TV/PlantedKVS.swift|new|import Foundation\nlet plantedTVStore = NSUbiquitousKeyValueStore.default"
 )
 for entry in "${c1_inplace[@]}"; do
   rel="${entry%%|*}" rest="${entry#*|}"
@@ -872,6 +874,17 @@ pd10_inplace=(
   "Packages/MagpieKit/Package.swift|sed|s/\.target(name: \"TVCore\", dependencies: \[\"MagpieCore\"/.target(name: \"TVCore\", dependencies: [\"Requests\", \"MagpieCore\"/"
   "Packages/MagpieKit/Package.swift|sed|s/\.target(name: \"Browse\", dependencies: \[\"MagpieCore\"\]/.target(name: \"Browse\", dependencies: [\"MagpieCore\", \"Search\"]/"
   "project.yml|sed|/^  MagpieTV:$/,/^  [A-Za-z]/s/^\(        product: \)TVCore$/\1LidarrKit/"
+  # R32T01 fix round 1 (I1, M8, M9): every module the TV links (not just TVCore and Browse) and every App file the
+  # MagpieTV target compiles; a dependency list with a `.product(…)` before the forbidden name; a trailing comment on
+  # the project.yml line; a MagpieTV product that isn't on the TV's module list.
+  "Packages/MagpieKit/Package.swift|sed|s/\.target(name: \"Playback\", dependencies: \[\"MagpieCore\"\]/.target(name: \"Playback\", dependencies: [\"MagpieCore\", \"LidarrKit\"]/"
+  "Packages/MagpieKit/Sources/Playback/Player.swift|append|import LidarrKit"
+  "App/ServerAddress.swift|append|import AurralKit"
+  "Packages/MagpieKit/Package.swift|sed|s/\.target(name: \"TVCore\", dependencies: \[\"MagpieCore\", \"NavidromeKit\", \"Browse\"\]/.target(name: \"TVCore\", dependencies: [.product(name: \"X\", package: \"y\"), \"LidarrKit\"]/"
+  "Packages/MagpieKit/Package.swift|sed|s/\.target(name: \"TVCore\", dependencies: \[\"MagpieCore\", \"NavidromeKit\", \"Browse\"\]/.target(name: \"TVCore\", dependencies: [.product(name: \"MagpieCore\", package: \"MagpieKit\"), \"LidarrKit\"]/"
+  "project.yml|sed|/^  MagpieTV:$/,/^  [A-Za-z]/s/^\(        product: \)TVCore$/\1LidarrKit # planted/"
+  "project.yml|sed|/^  MagpieTV:$/,/^  [A-Za-z]/s/^      - package: MagpieKit$/      - target: Search # planted/"
+  "project.yml|sed|/^  MagpieTV:$/,/^  [A-Za-z]/s/^\(        product: \)TVCore$/\1MagpieTestSupport/"
 )
 for entry in "${pd10_inplace[@]}"; do
   rel="${entry%%|*}" rest="${entry#*|}"

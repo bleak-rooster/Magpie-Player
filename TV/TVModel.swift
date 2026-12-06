@@ -27,12 +27,17 @@ final class TVModel {
     let store: TVSessionStoring
     let transport: HTTPTransport
     let consent: PlainHTTPConsent
+    /// R32T01 fix round 1 (M5): where a sign-out that couldn't clear the Keychain is remembered (`TVSessionClear`).
+    let defaults: UserDefaults
+    /// R32T01 fix round 1 (M1): the source of the sign-in waiting for "Send Anyway", so the yes goes to its lists.
+    private var consentSource: TVLibrarySource = .navidrome
 
     init(store: TVSessionStoring = TVSessionStore.standard,
          transport: HTTPTransport = URLSessionTransport(),
          defaults: UserDefaults = .standard) {
         self.store = store
         self.transport = transport
+        self.defaults = defaults
         consent = PlainHTTPConsent(defaults: defaults)
         settings = TVSettingsModel(defaults: defaults)
         library = TVLibraryModel()
@@ -42,8 +47,9 @@ final class TVModel {
     }
 
     /// A saved sign-in opens the library at once; reads that fail say so on their own screen (plan §5.11, T2/T4).
+    /// R32T01 fix round 1 (M5): a sign-out the Keychain refused is finished first, and nothing is restored then.
     private func restore() {
-        guard let saved = store.load() else { return }
+        guard let saved = TVSessionClear.restore(store, defaults: defaults) else { return }
         apply(saved, client: saved.makeClient(transport: transport))
     }
 
@@ -52,18 +58,23 @@ final class TVModel {
     /// The typed sign-in (D458): saved only once the server took it. Throws `TVSignInError.consentRequired` for a
     /// public plain-http address the owner hasn't allowed yet; `allowPlainHTTP` then a retry sends it.
     func signIn(_ form: TVSignInForm) async throws {
+        consentSource = form.source
         let result = try await TVSignIn(transport: transport, store: store, rules: .phone(consent: consent)).signIn(form)
+        TVSessionClear.saved(defaults: defaults)
         apply(result.session, client: result.client)
     }
 
-    /// "Send Anyway": the owner allows these plain-http addresses on this TV (security H2).
+    /// "Send Anyway": the owner allows these plain-http addresses on this TV (security H2), for the secret the
+    /// sign-in that asked would send (R32T01 fix round 1, M1: the Aurral library's yes covers the Aurral password too).
     func allowPlainHTTP(_ urls: [URL]) {
-        consent.grant(urls)
+        consent.grant(urls, for: consentSource)
     }
 
     /// Forgets the sign-in on this TV and stops the music. Round 32 T4 hook: Settings' Sign Out (plan §5.10) calls this.
+    /// R32T01 fix round 1 (M5): signed out on screen even when the Keychain refuses the delete; the next launch
+    /// finishes it (`TVSessionClear`).
     func signOut() {
-        store.clear()
+        TVSessionClear.clear(store, defaults: defaults)
         session = nil
         client = nil
         phase = .signedOut
