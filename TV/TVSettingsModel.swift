@@ -1,14 +1,16 @@
 import Foundation
 import MagpieCore
+import NavidromeKit
 import Observation
 import TVCore
 
-/// Round 32 T1 (owner, 2026-12-06): the TV's settings (plan §5.10). A stub here; Round 32 T4 owns this file and fills
-/// it in: libraries (Main / Finds / Not shown), Count plays (PD17), "Use settings from your iPhone" (C1's snapshot) and
-/// About (D478–D482).
+/// Round 32 T1 (owner, 2026-12-06): the TV's settings (plan §5.10). Round 32 T4 (owner, 2026-12-06): filled in:
+/// Libraries (Main / Finds / Not shown, on this TV only), Streaming quality, Count plays (PD17), "Use settings from your
+/// iPhone" (the offer once after signing in, and Settings › Your settings) and the refused-sign-in state (§5.11;
+/// D478–D482). Everything is kept in the TV's own UserDefaults; nothing here writes to a server.
 @MainActor @Observable
 final class TVSettingsModel {
-    static let qualityKey = "magpie.tv.streamingQuality"
+    static let qualityKey = TVSettingsKeys.streamingQuality
 
     let defaults: UserDefaults
 
@@ -21,10 +23,185 @@ final class TVSettingsModel {
     /// Set by `TVModel`: the player picks a changed quality up for the next stream.
     var onQualityChange: ((StreamQuality) -> Void)?
 
-    init(defaults: UserDefaults) {
-        self.defaults = defaults
-        streamingQuality = defaults.string(forKey: Self.qualityKey).flatMap(StreamQuality.init(rawValue:)) ?? .original
+    // MARK: Round 32 T4
+
+    /// Counts plays (PD17); handed to the player as its scrobbler.
+    let plays: TVPlays
+    let scrobbling: TVScrobbling
+    /// Where snapshots are read from (C1's iCloud store in the app; a fake in tests).
+    let snapshots: any TVSnapshotSource
+
+    /// Settings › Count plays (on unless turned off or copied off).
+    var countPlays: Bool {
+        didSet { defaults.set(countPlays, forKey: TVSettingsKeys.countPlays); updatePlaysRule() }
     }
 
-    // Round 32 T4 hook: libraries, Count plays, settings from your iPhone, About.
+    /// The copied rule for when a play counts (the phone's default until copied); the player reads it (T3's hook).
+    private(set) var scrobbleRule: ScrobbleRule
+    /// Home's shelves and Library's rows on this TV (T2 reads them).
+    private(set) var layout: TVLayout
+
+    /// The signed-in account's libraries; nil when signed out.
+    private(set) var libraries: TVLibraries?
+    private(set) var session: TVSavedSession?
+    /// The Finds library's songs as last read (complete reads only); nil: not known.
+    private var findsSongIds: Set<String>?
+    private var client: NavidromeClient?
+    /// Bumped on every session change: a read finishing after it changes nothing.
+    private var generation = 0
+
+    /// §5.11: the server refused the saved sign-in ("Sign In Again").
+    private(set) var signInRefused = false
+
+    /// "Use settings from your iPhone?" waiting to be answered (shown once after signing in when a snapshot exists).
+    var offer: TVSnapshotOffer?
+    /// Settings › Your settings: what the last read found.
+    private(set) var copyRow = TVCopySettingsRow(lookup: .none)
+    /// "Settings copied." after a copy, until the row is read again.
+    private(set) var copied = false
+
+    init(defaults: UserDefaults, snapshots: any TVSnapshotSource = TVSettingsModel.standardSnapshots()) {
+        self.defaults = defaults
+        self.snapshots = snapshots
+        streamingQuality = defaults.string(forKey: Self.qualityKey).flatMap(StreamQuality.init(rawValue:)) ?? .original
+        countPlays = defaults.object(forKey: TVSettingsKeys.countPlays) as? Bool ?? true
+        scrobbleRule = defaults.data(forKey: TVSettingsKeys.scrobbleRule)
+            .flatMap { try? JSONDecoder().decode(ScrobbleRule.self, from: $0) }?.normalised() ?? .standard
+        layout = TVLayout.read(defaults) ?? .standard
+        plays = TVPlays(pending: TVPendingPlays(defaults: defaults))
+        scrobbling = TVScrobbling(plays: plays)
+    }
+
+    // MARK: - Session
+
+    /// Round 32 T4 hook target (`TVModel.apply` and `signOut`): the account's libraries, counting plays on its server,
+    /// and the settings offer once after signing in.
+    func sessionChanged(_ saved: TVSavedSession?, client: NavidromeClient?) {
+        generation += 1
+        session = saved
+        self.client = client
+        findsSongIds = nil
+        signInRefused = false
+        offer = nil
+        guard let saved, let client, let scope = TVAccountScope.scope(saved) else {
+            libraries = nil
+            plays.setSender(nil, account: nil)
+            plays.update(.none)
+            defaults.removeObject(forKey: TVSettingsKeys.offerAnswered)   // the next sign-in offers again
+            return
+        }
+        libraries = TVLibraries(defaults: defaults, accountScope: scope)
+        plays.setSender(client, account: scope)
+        updatePlaysRule()
+        let generation = generation
+        Task { await self.readLibraries(generation: generation) }
+        if !defaults.bool(forKey: TVSettingsKeys.offerAnswered) {
+            Task { await self.offerOnce(generation: generation) }
+        }
+    }
+
+    var accountScope: String? { session.flatMap(TVAccountScope.scope) }
+
+    /// Reads the libraries, then the Finds library's songs, then sends what was waiting.
+    func readLibraries(generation: Int) async {
+        guard let libraries, let client else { return }
+        do {
+            try await libraries.load(from: client)
+        } catch NavidromeError.badCredentials {
+            if generation == self.generation { signInRefused = true }
+            return
+        } catch {
+            // Offline or refused: the count kept from the last read stands.
+        }
+        guard generation == self.generation else { return }
+        updatePlaysRule()
+        await readFindsSongs(generation: generation)
+        await plays.drain()
+    }
+
+    /// The Finds library's songs, so a song without a library id can be told apart (D29). A partial or failed read
+    /// leaves them unknown: such songs aren't counted.
+    private func readFindsSongs(generation: Int) async {
+        guard let client, let finds = libraries?.roles.findsLibrary, session?.source == .navidrome else { return }
+        let read = try? await client.songs(inLibrary: finds)
+        guard generation == self.generation, libraries?.roles.findsLibrary == finds else { return }
+        findsSongIds = read.flatMap { $0.complete ? Set($0.songs.map(\.id)) : nil }
+        updatePlaysRule()
+    }
+
+    // MARK: - Libraries and Count plays
+
+    var countPlaysRow: TVCountPlaysRow { TVCountPlaysRow(rule: plays.rule) }
+
+    /// Settings › Libraries: kept on this TV only (D480).
+    func choose(_ role: TVLibraryRole, for library: Int) {
+        guard let libraries else { return }
+        let findsBefore = libraries.roles.findsLibrary
+        libraries.choose(role, for: library)
+        if libraries.roles.findsLibrary != findsBefore {
+            findsSongIds = nil
+            updatePlaysRule()
+            let generation = generation
+            Task { await self.readFindsSongs(generation: generation) }
+        }
+    }
+
+    func updatePlaysRule() {
+        guard let roles = libraries?.roles else { plays.update(.none); return }
+        plays.update(TVPlaysRule(countPlays: countPlays, libraryCount: roles.libraryCount,
+                                 findsLibrary: roles.findsLibrary, findsSongIds: findsSongIds))
+    }
+
+    // MARK: - Settings from your iPhone
+
+    /// Once after signing in: offered only when a snapshot exists; the question is never asked again for this sign-in.
+    private func offerOnce(generation: Int) async {
+        let lookup = await snapshots.newest()
+        guard generation == self.generation, session != nil else { return }
+        copyRow = TVCopySettingsRow(lookup: lookup)
+        defaults.set(true, forKey: TVSettingsKeys.offerAnswered)
+        if case .offer(let found) = lookup { offer = found }
+    }
+
+    /// Settings › Your settings reads the snapshots again.
+    func refreshCopyRow() async {
+        let generation = generation
+        let lookup = await snapshots.newest()
+        guard generation == self.generation else { return }
+        copyRow = TVCopySettingsRow(lookup: lookup)
+        copied = false
+    }
+
+    /// "Use Settings": the snapshot replaces the TV's copies of those settings (PD20). The account check derives a key
+    /// (slow by design), so the mapping runs off the main actor.
+    func use(_ found: TVSnapshotOffer) async {
+        offer = nil
+        let scope = accountScope
+        let values = found.values
+        let mapped = await Task.detached { TVSettingsMapping.map(values, accountScope: scope) }.value
+        guard scope == accountScope else { return }   // signed out or switched meanwhile
+        TVSettingsMapping.apply(mapped, to: defaults, accountScope: scope)
+        reloadFromDefaults()
+        copied = true
+        let generation = generation
+        Task { await self.readFindsSongs(generation: generation) }
+    }
+
+    /// "Not Now".
+    func declineOffer() {
+        offer = nil
+    }
+
+    private func reloadFromDefaults() {
+        streamingQuality = defaults.string(forKey: Self.qualityKey).flatMap(StreamQuality.init(rawValue:)) ?? .original
+        countPlays = defaults.object(forKey: TVSettingsKeys.countPlays) as? Bool ?? true
+        scrobbleRule = defaults.data(forKey: TVSettingsKeys.scrobbleRule)
+            .flatMap { try? JSONDecoder().decode(ScrobbleRule.self, from: $0) }?.normalised() ?? .standard
+        layout = TVLayout.read(defaults) ?? .standard
+        if let scope = accountScope {
+            libraries = TVLibraries(defaults: defaults, accountScope: scope)
+        }
+        findsSongIds = nil
+        updatePlaysRule()
+    }
 }

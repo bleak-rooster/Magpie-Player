@@ -69,6 +69,7 @@ final class TVModel {
         phase = .signedOut
         library.sessionChanged(client: nil, source: nil)
         nowPlaying.sessionChanged(client: nil)
+        settings.sessionChanged(nil, client: nil)   // Round 32 T4 hook: nothing of the account is counted or offered
     }
 
     private func apply(_ saved: TVSavedSession, client: NavidromeClient) {
@@ -77,6 +78,6 @@ final class TVModel {
         phase = .signedIn
         library.sessionChanged(client: client, source: saved.source)
         nowPlaying.sessionChanged(client: client)
-        // Round 32 T4 hook: the settings offer after a sign-in ("Use settings from your iPhone?", C1's snapshot).
+        settings.sessionChanged(saved, client: client)   // Round 32 T4 hook: libraries, counting plays, the settings offer
     }
 }
