@@ -14,7 +14,10 @@ struct RootView: View {
 
     var body: some View {
         let theme = model.theme
-        Group {
+        // Round 32 I3 fix round 1 (I1): one container whatever the screen, so the window's appear and disappear (its
+        // place in `AppWindows` and `WindowPhases`) run once per window, not again each time the screen inside swaps
+        // (unlock, Connect, the tabs); a Group would hand them to each screen in turn.
+        ZStack {
             if model.session == nil, model.isWaitingForUnlock {
                 ContentUnavailableView("Unlock to continue", systemImage: "lock",
                                        description: Text("Magpie will pick up where you left off once \(DeviceCopy.yourIPhone) is unlocked."))   // R32 I1/I2: "your iPad" on an iPad

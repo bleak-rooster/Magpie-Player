@@ -397,7 +397,7 @@ private struct QueueActionsPresenter: ViewModifier {
         let windows = model.windows
         content
             .confirmationDialog(QueueCopy.replaceTitle,
-                                isPresented: windows.isPresented("pendingReplace", actions.pendingReplace,
+                                isPresented: windows.isPresented("pendingReplace", { actions.pendingReplace },
                                                                  identity: { AnyHashable($0.id) }, in: window) {
                                     actions.pendingReplace = nil
                                 },
@@ -409,7 +409,7 @@ private struct QueueActionsPresenter: ViewModifier {
                 Text(QueueCopy.replaceMessage(pending.queueCount))
             }
             .confirmationDialog(actions.pendingCollection.map { QueueCopy.collectionTitle($0.placement) } ?? "",
-                                isPresented: windows.isPresented("pendingCollection", actions.pendingCollection,
+                                isPresented: windows.isPresented("pendingCollection", { actions.pendingCollection },
                                                                  identity: { AnyHashable($0.id) }, in: window) {
                                     actions.pendingCollection = nil
                                 },

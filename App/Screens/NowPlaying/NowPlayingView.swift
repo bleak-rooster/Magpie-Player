@@ -80,6 +80,7 @@ struct NowPlayingView: View {
                                 stack(song, player, side: side, spacing: Tokens.Spacing.xl, showsUpNext: true)
                                     .centredColumn(arrangement == .phone ? nil : column)
                             }
+                            .environment(\.nowPlayingPageScrolls, true)   // R32 I3 fix round 1 (I2): drags scroll, never close
                         } else if arrangement == .columns {
                             columns(song, player, available: geo.size)
                         } else {
@@ -347,7 +348,7 @@ struct NowPlayingView: View {
                 HStack { closeButton; Spacer(); moreMenu(song) }
             }
         }
-        .closesOnSwipeDown(fullScreen, reduceMotion: reduceMotion) { dismiss() }   // Round 32 I3 (D497)
+        .closesOnSwipeDown { dismiss() }   // Round 32 I3 (D497)
     }
 
     /// The art, or the lyrics in its place: at the art's size where the page scrolls (accessibility sizes), otherwise
@@ -376,7 +377,7 @@ struct NowPlayingView: View {
         .shadow(color: .black.opacity(0.22), radius: 24, y: 12)
         .scaleEffect(player.isPlaying ? 1 : 0.92)
         .animation(.spring(duration: 0.4), value: player.isPlaying)
-        .closesOnSwipeDown(fullScreen, reduceMotion: reduceMotion) { dismiss() }   // Round 32 I3 (D497)
+        .closesOnSwipeDown { dismiss() }   // Round 32 I3 (D497)
     }
 
     /// Lyrics mode (P6): the title and artist on one line. The star comes back with the art.

@@ -21,16 +21,41 @@ import UIKit
     private(set) var revision = 0
     /// Each kind of request's window, with the request it was fixed for.
     @ObservationIgnored private var owners: [String: (request: AnyHashable, window: UUID)] = [:]
+    /// Fix round 1 (M5): requests whose sheet or question just went away, until it is known why (`dismissed`).
+    @ObservationIgnored private var dismissing: [String: AnyHashable] = [:]
     /// Tests: what VoiceOver is told (the library's notices announce through here, once per notice).
     @ObservationIgnored var announce: @MainActor (String) -> Void = { AccessibilityNotification.Announcement($0).post() }
 
     /// The most recently active window (nil before any window appeared).
     var active: UUID? { order.last }
 
+    /// The windows open now, least recently active first (tests).
+    var open: [UUID] { order }
+
     /// A window appeared. It is the active one only if it's the first (it becomes key on its own afterwards).
     func opened(_ window: UUID) {
         guard !order.contains(window) else { return }
         order.insert(window, at: 0)
+    }
+
+    #if os(iOS)
+    /// Fix round 1 (M5): each window's UIKit window, to tell a sheet the user closed from one whose window is closing.
+    @ObservationIgnored private var uiWindows: [UUID: WeakWindow] = [:]
+    private final class WeakWindow { weak var window: UIWindow?; init(_ window: UIWindow?) { self.window = window } }
+
+    /// The view standing for `window` moved into `ui` (nil: out of any).
+    func attach(_ window: UUID, to ui: UIWindow?) { uiWindows[window] = WeakWindow(ui) }
+    #endif
+
+    /// Whether `window` is going away: its UIKit window is gone, hidden or out of its scene.
+    private func isClosing(_ window: UUID) -> Bool {
+        #if os(iOS)
+        guard let box = uiWindows[window] else { return false }
+        guard let ui = box.window else { return true }
+        return ui.isHidden || ui.windowScene == nil || ui.rootViewController == nil
+        #else
+        return false
+        #endif
     }
 
     /// `window` became the key window.
@@ -55,6 +80,7 @@ import UIKit
             return false
         }
         guard let window else { return true }
+        if dismissing[kind] == request { return false }   // fix round 1 (M5): closed, being cleared
         if let owner = owners[kind], owner.request == request, order.contains(owner.window) {
             return owner.window == window
         }
@@ -71,7 +97,11 @@ import UIKit
                     let value = source.wrappedValue
                     return shows(kind, value.map(identity), in: window) ? value : nil
                 },
-                set: { source.wrappedValue = $0 })
+                set: { [self] new in
+                    guard new == nil else { return source.wrappedValue = new }
+                    dismissed(kind, source.wrappedValue.map(identity), in: window,
+                              current: { source.wrappedValue.map(identity) }) { source.wrappedValue = nil }
+                })
     }
 
     /// The same for an `Identifiable` request (its `id` names it).
@@ -79,11 +109,33 @@ import UIKit
         binding(kind, source, identity: { AnyHashable($0.id) }, in: window)
     }
 
-    /// Whether a question (an alert or a dialog) for `value` is up in `window`; setting false clears it.
-    func isPresented<T>(_ kind: String, _ value: T?, identity: (T) -> AnyHashable, in window: UUID?,
-                        clear: @escaping () -> Void) -> Binding<Bool> {
-        let shown = shows(kind, value.map(identity), in: window)
-        return Binding(get: { shown }, set: { if !$0 { clear() } })
+    /// Whether a question (an alert or a dialog) for `current()` is up in `window`; setting false clears it.
+    func isPresented<T>(_ kind: String, _ current: @escaping () -> T?, identity: @escaping (T) -> AnyHashable,
+                        in window: UUID?, clear: @escaping () -> Void) -> Binding<Bool> {
+        let shown = shows(kind, current().map(identity), in: window)
+        return Binding(get: { shown }, set: { [self] presented in
+            guard !presented else { return }
+            dismissed(kind, current().map(identity), in: window, current: { current().map(identity) }, clear: clear)
+        })
+    }
+
+    /// Fix round 1 (M5): a sheet or question went away in `window`. It is hidden at once; on the next turn of the main
+    /// actor, if `window` is still open (the user closed it), the request is cleared, unless another one replaced it
+    /// meanwhile. If it went away because its window closed, it stays asked for and the most recently active of the
+    /// other windows shows it. Outside any window it is cleared at once, as before.
+    private func dismissed(_ kind: String, _ request: AnyHashable?, in window: UUID?, current: @escaping () -> AnyHashable?,
+                           clear: @escaping () -> Void) {
+        guard let window else { return clear() }
+        guard let request else { return }
+        dismissing[kind] = request
+        Task { @MainActor [self] in
+            if dismissing[kind] == request { dismissing[kind] = nil }
+            if order.contains(window), !isClosing(window) {
+                if current() == request { clear() }
+            } else {
+                revision += 1   // its window closed: another window shows it now
+            }
+        }
     }
 }
 
@@ -105,7 +157,10 @@ private struct AppWindowModifier: ViewModifier {
         content
             .environment(\.appWindow, id)
             #if os(iOS)
-            .background { KeyWindowProbe { model.windows.activated(id) }.accessibilityHidden(true) }
+            .background {
+                KeyWindowProbe(became: { model.windows.activated(id) }, moved: { model.windows.attach(id, to: $0) })
+                    .accessibilityHidden(true)
+            }
             #endif
             .onAppear { model.windows.opened(id) }
             .onDisappear { model.windows.closed(id) }
@@ -116,22 +171,29 @@ private struct AppWindowModifier: ViewModifier {
 /// Tells `became` each time the window this view is in becomes the key window (and at once if it already is).
 private struct KeyWindowProbe: UIViewRepresentable {
     let became: @MainActor () -> Void
+    let moved: @MainActor (UIWindow?) -> Void
 
     func makeUIView(context: Context) -> ProbeView {
         let view = ProbeView()
         view.became = became
+        view.moved = moved
         view.isUserInteractionEnabled = false
         return view
     }
 
-    func updateUIView(_ view: ProbeView, context: Context) { view.became = became }
+    func updateUIView(_ view: ProbeView, context: Context) {
+        view.became = became
+        view.moved = moved
+    }
 
     final class ProbeView: UIView {
         var became: (@MainActor () -> Void)?
+        var moved: (@MainActor (UIWindow?) -> Void)?
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
             NotificationCenter.default.removeObserver(self, name: UIWindow.didBecomeKeyNotification, object: nil)
+            if let window { moved?(window) }   // fix round 1 (M5); a detached view keeps its window's last word
             guard let window else { return }
             NotificationCenter.default.addObserver(self, selector: #selector(becameKey),
                                                    name: UIWindow.didBecomeKeyNotification, object: window)

@@ -30,7 +30,7 @@ struct SongActionsPresenter: ViewModifier {
                 }
             }
             .confirmationDialog(SongActionsCopy.choiceTitle,
-                                isPresented: windows.isPresented("choosing", actions.choosing, identity: { AnyHashable($0) },
+                                isPresented: windows.isPresented("choosing", { actions.choosing }, identity: { AnyHashable($0) },
                                                                  in: window) { actions.choosing = nil },
                                 titleVisibility: .visible, presenting: actions.choosing) { song in
                 if model.justThisSongAvailable {
@@ -45,7 +45,7 @@ struct SongActionsPresenter: ViewModifier {
                                                  : SongActionsCopy.choiceMessage + " " + SongActionsCopy.noJustThisSong)
             }
             .alert(SongActionsCopy.unmatchedTitle,
-                   isPresented: windows.isPresented("unmatched", actions.unmatched, identity: { AnyHashable($0) },
+                   isPresented: windows.isPresented("unmatched", { actions.unmatched }, identity: { AnyHashable($0) },
                                                     in: window) { actions.unmatched = nil },
                    presenting: actions.unmatched) { song in
                 Button(SongActionsCopy.searchInstead) {
@@ -59,7 +59,7 @@ struct SongActionsPresenter: ViewModifier {
             }
             // Round 15 C3: an outside album whose MusicBrainz ids couldn't be found.
             .alert(LibraryFindsCopy.unmatchedAlbumTitle,
-                   isPresented: windows.isPresented("unmatchedAlbum", actions.unmatchedAlbum, identity: { AnyHashable($0) },
+                   isPresented: windows.isPresented("unmatchedAlbum", { actions.unmatchedAlbum }, identity: { AnyHashable($0) },
                                                     in: window) { actions.unmatchedAlbum = nil },
                    presenting: actions.unmatchedAlbum) { album in
                 Button(SongActionsCopy.searchInstead) {
@@ -72,7 +72,7 @@ struct SongActionsPresenter: ViewModifier {
             }
             // Round 15 C3 (D135, D146): Add to library says first what comes (an album, or singles listed).
             .alert(actions.libraryConfirm?.title ?? LibraryFindsCopy.confirmTitle,
-                   isPresented: windows.isPresented("libraryConfirm", actions.libraryConfirm, identity: { AnyHashable($0.id) },
+                   isPresented: windows.isPresented("libraryConfirm", { actions.libraryConfirm }, identity: { AnyHashable($0.id) },
                                                     in: window) { actions.libraryConfirm = nil },
                    presenting: actions.libraryConfirm) { confirm in
                 Button(confirm.isSingles ? LibraryFindsCopy.includeSingles : LibraryFindsCopy.add) {

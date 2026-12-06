@@ -18,16 +18,21 @@ private struct FindsKeepFlowModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: model.newMusic.keeping, initial: true) {
-                guard let asked = model.newMusic.keeping, asked.host == host,
-                      model.windows.shows("keep:\(host)", asked.id, in: window) else { return }
-                model.newMusic.keeping = nil
-                Task { await run(asked) }
-            }
+            .onChange(of: model.newMusic.keeping, initial: true) { take() }
+            // Round 32 I3 fix round 1 (M1): a Keep fixed to a window that closed is taken by the next one.
+            .onChange(of: model.windows.revision) { take() }
             .addFlow($addRequest) { outcome in message = outcome.message }
             .alert(message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
                 Button("OK", role: .cancel) {}
             }
+    }
+
+    /// Runs the Keep asked for, if it is this screen's and this window's.
+    private func take() {
+        guard let asked = model.newMusic.keeping, asked.host == host,
+              model.windows.shows("keep:\(host)", asked.id, in: window) else { return }
+        model.newMusic.keeping = nil
+        Task { await run(asked) }
     }
 
     private func run(_ asked: KeepFlowRequest) async {

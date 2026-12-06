@@ -1,5 +1,7 @@
 import Foundation
+import os
 import MagpieCore
+import NavidromeKit
 import SwiftUI
 import Testing
 import UIKit
@@ -109,6 +111,74 @@ import UIKit
         model.queueActions.pendingCollection = .init(collection: .album("al1"), placement: .next)
         #expect(await eventually { hosts[1].presentedViewController != nil }, "the question in the second window")
         #expect(await eventually(0.5) { hosts[0].presentedViewController != nil } == false, "not in the first")
+
+        // Fix round 1 (M5): the window showing it closes; the question moves to the other window.
+        windows[1].rootViewController = nil
+        windows[1].isHidden = true
+        #expect(await eventually { !model.windows.open.contains(ids[1]) }, "the closed window is gone")
+        #expect(await eventually { hosts[0].presentedViewController != nil },
+                "the question moved to the open window (still asked: \(model.queueActions.pendingCollection != nil))")
         model.queueActions.pendingCollection = nil
     }
+
+    /// Fix round 1 (I1): a window's screen changing (Connect, then "Unlock to continue", then Connect again) is the
+    /// same window: it stays open and key-window routing still follows it.
+    @Test func aWindowStaysOpenWhileItsScreenChanges() async throws {
+        let name = "app-windows-swap-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = SwitchableLockStore()
+        let model = AppModel(store: store, matchIndexDirectory: nil, dataDirectory: nil, engine: FakeEngine(),
+                             defaults: defaults, systemNowPlaying: false, notifications: false)
+
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKey = scene.keyWindow
+        var windows: [UIWindow] = []
+        for index in 0..<2 {
+            let window = UIWindow(windowScene: scene)
+            window.frame = CGRect(x: CGFloat(index) * 500, y: 0, width: 500, height: 900)
+            window.rootViewController = UIHostingController(rootView: RootView().environment(model))
+            window.isHidden = false
+            windows.append(window)
+        }
+        defer {
+            for window in windows { window.isHidden = true }
+            previousKey?.makeKey()
+        }
+        windows[1].makeKey()
+        windows[0].makeKey()
+        #expect(await eventually { model.windows.open.count == 2 }, "both windows: \(model.windows.open)")
+        let first = try #require(model.windows.active)
+        let revision = model.windows.revision
+
+        // Locked: each window's screen swaps to "Unlock to continue"; unlocked with nothing saved: back to Connect.
+        let unlock = { model.windows.open.count }
+        store.locked = true
+        model.resumeSavedSession()
+        #expect(model.isWaitingForUnlock)
+        #expect(await eventually(1) { unlock() != 2 } == false, "a window was dropped on the swap: \(model.windows.open)")
+        store.locked = false
+        model.resumeSavedSession()
+        #expect(!model.isWaitingForUnlock)
+        #expect(await eventually(1) { unlock() != 2 } == false, "a window was dropped on the swap back: \(model.windows.open)")
+        #expect(model.windows.active == first)
+        #expect(model.windows.revision == revision, "no window closed while its screen changed")
+
+        // The other window becomes key: it is the active one, and a request shows there.
+        windows[1].makeKey()
+        #expect(await eventually { model.windows.active != first && model.windows.open.count == 2 },
+                "routing follows the key window: \(model.windows.open)")
+    }
+}
+
+/// A session store with nothing saved whose Keychain can be locked and unlocked again (fix round 1, I1).
+private final class SwitchableLockStore: SessionStoring {
+    private let state = OSAllocatedUnfairLock(initialState: false)
+    var locked: Bool {
+        get { state.withLock { $0 } }
+        set { state.withLock { $0 = newValue } }
+    }
+    func save(endpoint: ServerEndpoint, credentials: NavidromeCredentials) throws {}
+    func load() -> SessionLoad { locked ? .unavailable : .none }
+    func clear() {}
 }
