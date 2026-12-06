@@ -52,6 +52,51 @@ final class NowPlayingUITests: XCTestCase {
                       "the same song: nothing else was started")
     }
 
+    /// Plan §5.9: with the scrubber focused, a click on the right edge goes forward 10 s; Back from Now Playing goes
+    /// to the tab bar and the music plays on (never trapped).
+    @MainActor
+    func testEdgeClickSkipsTenAndBackLeaves() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-MagpieTVUITest", "-MagpieTVUITestQueue"]
+        app.launch()
+        let remote = XCUIRemote.shared
+        signIn(app, remote)
+        let nowPlayingTab = app.tabBars.buttons["Now Playing"]
+        XCTAssertTrue(nowPlayingTab.waitForExistence(timeout: 20))
+        selectTab(nowPlayingTab, remote)
+        let playPause = app.buttons["tv-now-playing-play-pause"]
+        XCTAssertTrue(playPause.waitForExistence(timeout: 10))
+        XCTAssertTrue(wait(for: playPause, label: "Pause"))
+        remote.press(.playPause)   // paused, so the time holds still while it is read
+        XCTAssertTrue(wait(for: playPause, label: "Play"))
+
+        let scrubber = app.otherElements["tv-now-playing-scrubber"]
+        XCTAssertTrue(scrubber.waitForExistence(timeout: 10))
+        let before = seconds(scrubber)
+        remote.press(.down)   // from the transport row to the scrubber
+        remote.press(.right)  // the right edge: forward 10 s
+        let moved = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            self.seconds(scrubber) >= before + 9
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter().wait(for: [moved], timeout: 10), .completed,
+                       "forward 10 s from \(before) (now \(scrubber.value as? String ?? "?"))")
+
+        remote.press(.menu)   // Back: to the tab bar, not trapped
+        let tabFocused = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            app.tabBars.buttons.allElementsBoundByIndex.contains { $0.hasFocus }
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter().wait(for: [tabFocused], timeout: 10), .completed)
+        XCTAssertTrue(nowPlayingTab.exists, "the music is still queued")
+    }
+
+    /// The elapsed seconds in the scrubber's value ("0:12 of 0:30").
+    @MainActor
+    private func seconds(_ scrubber: XCUIElement) -> Int {
+        let value = (scrubber.value as? String) ?? ""
+        let elapsed = value.components(separatedBy: " of ").first ?? ""
+        return elapsed.split(separator: ":").reduce(0) { $0 * 60 + (Int($1) ?? 0) }
+    }
+
     // MARK: - Helpers
 
     @MainActor
