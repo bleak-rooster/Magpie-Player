@@ -20,13 +20,23 @@ public final class FakeSettingsCloud: SettingsCloud {
         var writes: [Write] = []
         var synchronizes = 0
         var handlers: [@Sendable () -> Void] = []
+        var mainThreadReads = 0
     }
 
     private let state: Mutex<State>
 
     public init(_ values: [String: Data] = [:]) { state = Mutex(State(values: values)) }
 
-    public func data(forKey key: String) -> Data? { state.withLock { $0.values[key] } }
+    public func data(forKey key: String) -> Data? {
+        let onMain = Thread.isMainThread
+        return state.withLock { s in
+            if onMain { s.mainThreadReads += 1 }
+            return s.values[key]
+        }
+    }
+
+    /// Round 32 C1 fix round 2 (N1): reads made on the main thread (the offer's look-up must make none).
+    public var mainThreadReads: Int { state.withLock { $0.mainThreadReads } }
 
     public func setData(_ data: Data?, forKey key: String) {
         state.withLock {

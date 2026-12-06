@@ -71,17 +71,34 @@ import Testing
         #expect(cloud.keys() == ["v1.settings.\(Self.phone)"])
     }
 
-    /// Bounded: every snapshot key is read (the store itself holds at most 1,024 keys, 1 MB), at most `maxEntries` are
-    /// listed, newest first.
+    /// Fix round 2 (N1): a crowded store is bounded: every key's time is peeked from the record's first bytes (written
+    /// with sorted keys, so `"at"` comes first), only the newest `4 × maxEntries` are decoded, at most `maxEntries` are
+    /// listed, newest first, and the newest is never missed (keys stored in an order unrelated to time).
     @Test func manyKeysAreBounded() {
         let cloud = FakeSettingsCloud()
         for i in 0..<100 {
-            cloud.put(Self.record(TimeInterval(i), .iPhone), installId: String(format: "00000000-0000-4000-8000-%012d", i))
+            // Ids in reverse of time, so key order can't stand in for the newest.
+            cloud.put(Self.record(TimeInterval(i), .iPhone), installId: String(format: "00000000-0000-4000-8000-%012d", 999 - i))
         }
-        let entries = SnapshotShelf(cloud: cloud).entries(excluding: Self.me)
-        #expect(entries.count <= SnapshotShelf.maxEntries)
+        let (entries, decoded) = SnapshotShelf(cloud: cloud).listing(excluding: Self.me)
+        #expect(decoded == SnapshotShelf.maxDecoded && SnapshotShelf.maxDecoded == 4 * SnapshotShelf.maxEntries)
+        #expect(entries.count == SnapshotShelf.maxEntries)
         let times = entries.compactMap(\.at)
-        #expect(times.count == entries.count && times == times.sorted(by: >))
-        #expect(times.first == Date(timeIntervalSince1970: 99), "the newest is among those read")
+        #expect(times == (84...99).reversed().map { Date(timeIntervalSince1970: TimeInterval($0)) }, "the newest, newest first")
+    }
+
+    /// Fix round 2 (N1): the time a record was written, read from its first bytes without decoding it; nil when the
+    /// record doesn't start that way (then it is decoded only if there's room).
+    @Test func peekedTimes() throws {
+        let data = try #require(Self.record(1_765_000_123.456, .iPad).encoded())
+        #expect(SnapshotRecord.peekAt(data) == Date(timeIntervalSince1970: 1_765_000_123.456))
+        #expect(SnapshotRecord.peekAt(Data(#"{"body":{},"at":5}"#.utf8)) == nil)
+        #expect(SnapshotRecord.peekAt(Data(#"{"at":-5,"#.utf8)) == nil)
+        #expect(SnapshotRecord.peekAt(Data(#"{"at":99999999999999999999999,"#.utf8)) == nil)
+        #expect(SnapshotRecord.peekAt(Data("garbage".utf8)) == nil)
+        // A record that can't be peeked still lists when there is room.
+        let cloud = FakeSettingsCloud()
+        cloud.setData(Data(#"{"device":"iPad","v":1,"at":7000,"body":{}}"#.utf8), forKey: "v1.settings.\(Self.pad)")
+        #expect(SnapshotShelf(cloud: cloud).entries(excluding: Self.me).first?.device == .iPad)
     }
 }

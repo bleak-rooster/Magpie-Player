@@ -39,6 +39,22 @@ public struct SnapshotRecord: Hashable, Sendable {
         return data
     }
 
+    /// Fix round 2 (N1): the time a record was written, from its first bytes alone: records are written with sorted
+    /// keys, so they start `{"at":<ms>,`. nil when the record doesn't start that way, or the time isn't one.
+    public static func peekAt(_ data: Data) -> Date? {
+        let prefix = Array("{\"at\":".utf8)
+        guard data.count > prefix.count, data.prefix(prefix.count).elementsEqual(prefix) else { return nil }
+        var ms: Int64 = 0, digits = 0
+        for byte in data.dropFirst(prefix.count).prefix(20) {
+            if byte == UInt8(ascii: ",") { break }
+            guard (48...57).contains(byte), digits < 16 else { return nil }
+            ms = ms * 10 + Int64(byte - 48)
+            digits += 1
+        }
+        guard digits > 0, atRange.contains(ms) else { return nil }
+        return Date(timeIntervalSince1970: Double(ms) / 1000)
+    }
+
     /// Reads a kept record: refused over `maxBytes` or past the nesting limit, unreadable without a version, a time and
     /// a known device, newer (with its device and time, for the list) when its version is above this build's.
     public static func read(_ data: Data) -> SnapshotReading {

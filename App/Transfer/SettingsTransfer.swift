@@ -223,8 +223,13 @@ import UIKit
     private func deriveAccountKey(for scope: String) {
         guard deriving != scope else { return }
         deriving = scope
+        // Fix round 2 (re-review m2): the key last published is reused when it is this account's (same salt, no new
+        // record just for a new salt), checked off the main actor like a fresh derivation.
+        let previous = lastPublished?.account?.key
         Task { [weak self] in
-            let key = await Task.detached(priority: .utility) { SnapshotAccountKey(accountScope: scope) }.value
+            let key = await Task.detached(priority: .utility) {
+                previous.flatMap { $0.matches(accountScope: scope) ? $0 : nil } ?? SnapshotAccountKey(accountScope: scope)
+            }.value
             guard let self, self.deriving == scope else { return }
             self.deriving = nil
             guard self.model.navidromeScope == scope else { return }
@@ -257,20 +262,25 @@ import UIKit
     private func considerOffer() {
         guard !defaults.bool(forKey: Self.offerConsideredKey), offerOpen == nil else { return }
         cloud.synchronize()
-        if offerNewest() { return }
         offerOpen = Task { [weak self, offerSleep] in
             try? await offerSleep(Self.offerWait)
             self?.closeOfferWindow(considered: true)
         }
+        offerNewest()
     }
 
-    /// Offers the newest usable snapshot, if there is one, and counts this install as offered.
-    @discardableResult
-    private func offerNewest() -> Bool {
-        guard let entry = shelf.newest(excluding: installId) else { return false }
-        defaults.set(true, forKey: Self.offerConsideredKey)
-        offer = SettingsOffer(entry: entry)
-        return true
+    /// Looks for the newest usable snapshot off the main actor (fix round 2, N1: decoding a crowded store takes a
+    /// while), then, back here, offers it only while the first sign-in's offer is still open, the device is still
+    /// signed in and this install hasn't been offered yet; offering closes the window and counts this install as offered.
+    private func offerNewest() {
+        let shelf = self.shelf, installId = self.installId
+        Task { [weak self] in
+            let entry = await Task.detached(priority: .userInitiated) { shelf.newest(excluding: installId) }.value
+            guard let self, let entry, self.offerOpen != nil, self.model.session != nil,
+                  !self.defaults.bool(forKey: Self.offerConsideredKey) else { return }
+            self.offer = SettingsOffer(entry: entry)
+            self.closeOfferWindow(considered: true)
+        }
     }
 
     private func closeOfferWindow(considered: Bool) {
@@ -283,7 +293,7 @@ import UIKit
     private func externalChange() {
         externalChangesSeen += 1
         guard offerOpen != nil, model.session != nil, !defaults.bool(forKey: Self.offerConsideredKey) else { return }
-        if offerNewest() { closeOfferWindow(considered: true) }
+        offerNewest()
     }
 
     func dismissOffer() {

@@ -598,4 +598,34 @@ final class TransferSleeper: Sendable {
         #expect(cloud.writes.last == FakeSettingsCloud.Write(key: "v1.settings.\(transfer.installId)", data: nil))
         #expect(ownRecord(transfer) == nil)
     }
+
+    // MARK: - Fix round 2
+
+    /// N1 (finishes security H1): the first sign-in's look-up, and the one on a change notice, decode off the main
+    /// actor: the store is never read on the main thread on the way to the offer.
+    @Test func offerLookUpIsOffTheMainActor() async throws {
+        let model = makeModel()
+        let transfer = makeTransfer(model)
+        transfer.start()
+        try await signIn(model)
+        #expect(await eventually { self.offerSleeper.pending == 1 }, "nothing yet: the offer waits")
+        putPhone(phoneSnapshot(accountScope: nil))
+        cloud.simulateExternalChange()
+        #expect(await eventually { transfer.offer != nil })
+        #expect(cloud.mainThreadReads == 0, "the store was read on the main thread \(cloud.mainThreadReads) times")
+        // And at sign-in with the snapshot already there.
+        let other = FakeSettingsCloud()
+        other.put(SnapshotRecord(at: Date(), device: .iPhone, body: phoneSnapshot(accountScope: nil)), installId: otherInstall)
+        let model2 = makeModel()
+        model.signOut()
+        store.clear()
+        defaults.removeObject(forKey: SettingsTransfer.offerConsideredKey)
+        let transfer2 = SettingsTransfer(model: model2, cloud: other, sleep: { _ in try await Task.sleep(for: .seconds(3600)) },
+                                         offerSleep: { _ in try await Task.sleep(for: .seconds(3600)) }, device: .iPad,
+                                         appliesCarPlay: false, vendor: "vendor-b")
+        transfer2.start()
+        try await signIn(model2)
+        #expect(await eventually { transfer2.offer != nil })
+        #expect(other.mainThreadReads == 0, "the store was read on the main thread \(other.mainThreadReads) times")
+    }
 }

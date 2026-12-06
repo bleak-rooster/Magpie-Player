@@ -45,20 +45,34 @@ public struct SnapshotShelf: Sendable {
     }
 
     /// The other installs' snapshots that read (or are newer), newest first; unreadable ones aren't listed.
-    public func entries(excluding installId: String) -> [SnapshotEntry] {
+    public func entries(excluding installId: String) -> [SnapshotEntry] { listing(excluding: installId).entries }
+
+    /// Fix round 2 (N1): at most this many records are decoded for a list (the newest by their peeked time).
+    public static let maxDecoded = 4 * maxEntries
+
+    /// The other installs' snapshots and how many records were decoded. Every key's time is peeked from the record's
+    /// first bytes (`SnapshotRecord.peekAt`); only the newest `maxDecoded` are decoded (those that can't be peeked
+    /// last), so a crowded store costs little more than reading its bytes.
+    func listing(excluding installId: String) -> (entries: [SnapshotEntry], decoded: Int) {
         let own = Self.key(installId: installId)
         let keys = cloud.keys().filter { $0 != own && Self.schemeVersion(of: $0) != nil }.sorted().prefix(Self.maxKeysRead)
+        let peeked: [(key: String, data: Data, at: Date?)] = keys.compactMap { key in
+            guard let data = cloud.data(forKey: key) else { return nil }
+            return (key, data, SnapshotRecord.peekAt(data))
+        }
+        let chosen = peeked.sorted { ($0.at ?? .distantPast, $0.key) > ($1.at ?? .distantPast, $1.key) }.prefix(Self.maxDecoded)
         var entries: [SnapshotEntry] = []
-        for key in keys {
-            guard let data = cloud.data(forKey: key), let version = Self.schemeVersion(of: key) else { continue }
-            var reading = SnapshotRecord.read(data)
+        for item in chosen {
+            guard let version = Self.schemeVersion(of: item.key) else { continue }
+            var reading = SnapshotRecord.read(item.data)
             if version > 1, case .ready(let record) = reading { reading = .newer(device: record.device, at: record.at) }
             switch reading {
-            case .ready, .newer: entries.append(SnapshotEntry(id: key, reading: reading))
+            case .ready, .newer: entries.append(SnapshotEntry(id: item.key, reading: reading))
             case .refused: continue
             }
         }
-        return Array(entries.sorted { ($0.at ?? .distantPast, $0.id) > ($1.at ?? .distantPast, $1.id) }.prefix(Self.maxEntries))
+        let listed = entries.sorted { ($0.at ?? .distantPast, $0.id) > ($1.at ?? .distantPast, $1.id) }.prefix(Self.maxEntries)
+        return (Array(listed), chosen.count)
     }
 
     /// Fix round 1 (security L2): takes one listed snapshot out of iCloud (Settings › Your settings › Remove). Only a
