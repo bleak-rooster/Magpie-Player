@@ -249,10 +249,23 @@ grep -qE '^[[:space:]]*MAGPIE_ENTITLEMENTS_YES:[[:space:]]*App/Magpie\.entitleme
   && grep -qE '^[[:space:]]*MAGPIE_ENTITLEMENTS_NO:[[:space:]]*App/MagpieNoCarPlay\.entitlements[[:space:]]*$' project.yml \
   || fail "MAGPIE_ENTITLEMENTS_YES/NO are not the pinned files (D410)"
 # Fix round 1 (security CL3): every Keychain store is the pinned one, and no Keychain query names an access group.
+# Round 32 K1 (D436, controller at merge): the phone's sign-in stores are made through `SignInSharing.keychain(service:)`
+# (its mode follows this device's sharing choice), whose own three `KeychainStore(service: service, …)` lines and
+# MagpieCore's `pinned(to:)` are the only other calls; the one service named is still the pinned one. The Apple TV's
+# own store (D459) is pinned the same way, with its own service, never the phone's.
 keychain_calls="$(grep -rhoE 'KeychainStore\([^)]*\)' App Packages/*/Sources | sort | uniq -c | sed -E 's/^ +//')"
-[ "$keychain_calls" = '1 KeychainStore(service: "com.bleak-rooster.magpie.session")' ] \
-  || fail "KeychainStore( calls are not exactly the one pinned service (D410): $keychain_calls"
-if grep -rn 'kSecAttrAccessGroup' App Packages/*/Sources >/dev/null; then
+want_calls="$(printf '%s\n' '1 KeychainStore(service: service, backend: backend)' \
+  '1 KeychainStore(service: service, mode: .local, backend: backend)' \
+  '1 KeychainStore(service: service, mode: mode, backend: backend)')"
+[ "$keychain_calls" = "$want_calls" ] \
+  || fail "KeychainStore( calls are not exactly the pinned factory's (D410, D436): $keychain_calls"
+keychain_services="$(grep -rhoE 'keychain\(service: "[^"]*"' App Packages/*/Sources | sort | uniq -c | sed -E 's/^ +//')"
+[ "$keychain_services" = '1 keychain(service: "com.bleak-rooster.magpie.session"' ] \
+  || fail "the sign-in store's service is not exactly the one pinned service (D410): $keychain_services"
+tv_keychain="$(grep -rhoE 'KeychainStore\([^)]*\)' TV | sort | uniq -c | sed -E 's/^ +//')"
+[ "$tv_keychain" = '1 KeychainStore(service: "com.bleak-rooster.magpie.tv.session")' ] \
+  || fail "the Apple TV's Keychain store is not exactly its pinned service (D459): $tv_keychain"
+if grep -rn 'kSecAttrAccessGroup' App TV Packages/*/Sources >/dev/null; then
   fail "a Keychain query names kSecAttrAccessGroup (D410: the sign-in would move)"
 fi
 grep -q 'static let identifier = "com.bleak-rooster.magpie.downloads"' App/Downloads/BackgroundAudioFetcher.swift \
