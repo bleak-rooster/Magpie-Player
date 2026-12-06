@@ -5,6 +5,10 @@ import UIKit
 struct MagpieApp: App {
     @UIApplicationDelegateAdaptor(MagpieAppDelegate.self) private var appDelegate
     @State private var model = AppModel.shared
+    // Round 32 C1 (owner, 2026-12-06, D432, D433): the settings transfer: published while sharing is on, flushed on going
+    // to the background, offered once right after the first sign-in.
+    @State private var transfer = SettingsTransfer.shared
+    @Environment(\.scenePhase) private var scenePhase
 
     init() {
         RequestsBackgroundRefresh.register()   // R16: before launch finishes, as BGTaskScheduler requires
@@ -14,6 +18,11 @@ struct MagpieApp: App {
         WindowGroup {
             RootView()
                 .environment(model)
+                .modifier(SettingsOfferPresenter(transfer: transfer))   // Round 32 C1
+                .task { transfer.start() }   // Round 32 C1: once, whichever window comes first
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { transfer.flush() }   // Round 32 C1 (D432)
         }
     }
 }
