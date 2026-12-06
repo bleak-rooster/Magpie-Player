@@ -53,12 +53,10 @@ struct TVSettingsScreen: View {
     private func countPlaysSection(_ settings: TVSettingsModel) -> some View {
         let row = settings.countPlaysRow
         Section {
-            Toggle(isOn: Binding(get: { row.isOn }, set: { settings.countPlays = $0 })) {
-                TVSettingsRow(title: "Count plays", value: row.value)
-            }
-            .disabled(!row.isEnabled)
-            .accessibilityIdentifier("tv-settings-count-plays")
-            .accessibilityValue(row.value)
+            // tvOS shows a switch's state as "On" / "Off" text beside it (never shape alone).
+            Toggle("Count plays", isOn: Binding(get: { row.isOn }, set: { settings.countPlays = $0 }))
+                .disabled(!row.isEnabled)
+                .accessibilityIdentifier("tv-settings-count-plays")
         } footer: {
             if let line = row.line, let symbol = row.symbol {
                 Label(line, systemImage: symbol)
