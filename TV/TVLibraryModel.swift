@@ -193,14 +193,16 @@ final class TVLibraryModel {
     }
 
     /// A find started on this TV is no longer New here (plan §2.3).
+    /// Fix round 1: "is a find" is T3's one rule (`TVFinds.isFind`, D474), so a find started from any list (an album,
+    /// a search) stops being New too, not only one started from Finds.
     func markPlayed(_ songs: [Song]) {
-        guard case .loaded(let rows) = finds else { return }
-        let ids = Set(rows.map(\.id))
-        let started = songs.filter { ids.contains($0.id) }
-        guard !started.isEmpty else { return }
+        let started = songs.filter { TVFinds.isFind($0, findsLibraryId: findsLibraryId) }
+        guard showsFinds, !started.isEmpty else { return }
         for song in started { played.insert(song.id) }
         defaults.set(played.stored, forKey: Self.findsPlayedKey)
-        finds = .loaded(TVFindsList.rows(rows.map(\.song), played: played.set, now: now()))
+        if case .loaded(let rows) = finds {
+            finds = .loaded(TVFindsList.rows(rows.map(\.song), played: played.set, now: now()))
+        }
     }
 
     // MARK: - Pages and lists (read on demand by each screen)
