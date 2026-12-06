@@ -2,10 +2,15 @@ import DesignSystem
 import SwiftUI
 
 /// Connect when signed out; the tabs when signed in. Magic Tap toggles playback anywhere.
+/// Round 32 I1 (PD5, D449): on iPad there may be several windows, each with its own `RootView` and tabs, all sharing the
+/// one `AppModel` (one player, queue and settings); what the app does on coming to the front or going to the background
+/// follows all of its windows together (`WindowPhases`), so one window going to the background leaves the rest playing.
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var scheme
     @Environment(\.scenePhase) private var scenePhase
+    /// Round 32 I1 (D449): this window, among the app's windows.
+    @State private var window = UUID()
 
     var body: some View {
         let theme = model.theme
@@ -29,24 +34,70 @@ struct RootView: View {
             if model.player.queue.current != nil { model.player.toggle() }
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
-            model.isForeground = phase == .active
-            model.scenePhaseChanged(phase)   // P1: downloads wait while Magpie is in the background
-            model.requestsScenePhaseChanged(phase)   // R16: a background pass while requests are on their way
-            // T3 fix round 2: each activation (cold launches too) while Local Network is off re-checks silently.
-            if phase == .active { Task { await model.localNetwork.recheckIfDenied() } }
-            // Round 14 fix M3: Aurral's capabilities and this user's permissions, fresh at launch and on return.
-            if phase == .active { Task { await model.refreshAurralCapabilities() } }
+            // Round 32 I1 (D449): the app's phase across its windows; with one window (every iPhone), this window's.
+            guard let phase = WindowPhases.shared.set(phase, for: window) else { return }
+            appPhaseChanged(phase)
+        }
+        .onDisappear {
+            if let phase = WindowPhases.shared.remove(window) { appPhaseChanged(phase) }
         }
         // T3 (spec §8): once per install, whatever the first screen is, so Magpie is listed under Local Network.
         .task { await model.localNetwork.requestAtFirstLaunch() }
     }
+
+    private func appPhaseChanged(_ phase: ScenePhase) {
+        model.isForeground = phase == .active
+        model.scenePhaseChanged(phase)   // P1: downloads wait while Magpie is in the background
+        model.requestsScenePhaseChanged(phase)   // R16: a background pass while requests are on their way
+        // T3 fix round 2: each activation (cold launches too) while Local Network is off re-checks silently.
+        if phase == .active { Task { await model.localNetwork.recheckIfDenied() } }
+        // Round 14 fix M3: Aurral's capabilities and this user's permissions, fresh at launch and on return.
+        if phase == .active { Task { await model.refreshAurralCapabilities() } }
+    }
+}
+
+/// Round 32 I1 (owner, 2026-12-06; PD5, D449): the app's scene phase across its windows. In front while any window is
+/// active; in the background only once every window is; otherwise inactive. `set` and `remove` answer the app's phase
+/// only when it changed (nil otherwise), so one window behaves exactly as a single-window app always has.
+struct WindowPhases {
+    @MainActor static var shared = WindowPhases()
+    private var phases: [UUID: ScenePhase] = [:]
+    private var last: ScenePhase?
+
+    static func combined(_ phases: [ScenePhase]) -> ScenePhase? {
+        if phases.isEmpty { return nil }
+        if phases.contains(.active) { return .active }
+        return phases.allSatisfy { $0 == .background } ? .background : .inactive
+    }
+
+    mutating func set(_ phase: ScenePhase, for window: UUID) -> ScenePhase? {
+        phases[window] = phase
+        return settle()
+    }
+
+    mutating func remove(_ window: UUID) -> ScenePhase? {
+        phases[window] = nil
+        return settle()
+    }
+
+    private mutating func settle() -> ScenePhase? {
+        let now = Self.combined(Array(phases.values))
+        defer { last = now }
+        return now == last ? nil : now
+    }
 }
 
 /// Home · Library + Search, with the mini player above the tab bar while something is queued.
+/// Round 32 I1 (owner, 2026-12-06; PD2–PD6): the same three tabs on iPad, in iPadOS 26's top bar (`.sidebarAdaptable`,
+/// no other sections); in a regular-width window Now Playing opens full screen instead of as a sheet (D445).
 struct MainTabs: View {
     @Environment(AppModel.self) private var model
     @State private var navigator = TabNavigator()
     @State private var showNowPlaying = false
+    /// Round 32 I1 (D445): this window's size, and whether Now Playing was opened full screen (decided when it opens,
+    /// so a window resized while it shows keeps its presentation; the page itself re-lays out for the new width).
+    @State private var windowSize = CGSize.zero
+    @State private var nowPlayingFullScreen = false
 
     var body: some View {
         @Bindable var navigator = navigator
@@ -61,14 +112,15 @@ struct MainTabs: View {
                 SearchView()
             }
         }
+        .tabViewStyle(.sidebarAdaptable)   // Round 32 I1 (PD2): iPadOS 26's top bar; the phone's tab bar is unchanged
         .miniPlayerAccessory(isEnabled: model.player.queue.current != nil || model.previewPlayer.isActive) {
-            MiniPlayerAccessory { showNowPlaying = true }
+            MiniPlayerAccessory { openNowPlaying() }
         }
-        .sheet(isPresented: $showNowPlaying) {
-            NowPlayingView().environment(navigator)
-                .immersiveArt(coverArtId: model.player.queue.current?.song.coverArtId)   // R13
-                .findsKeepFlow(host: FindsLibraryMenuItem.nowPlaying)   // R18/R20: Keep from Now Playing's menus
-        }
+        .sheet(isPresented: nowPlayingShown(fullScreen: false)) { nowPlaying }
+        .fullScreenCover(isPresented: nowPlayingShown(fullScreen: true)) { nowPlaying }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { windowSize = $0 }
+        .environment(\.windowWidth, windowSize.width)   // Round 32 I1 (D447): the row swipe's leading edge
+        .iPadKeyCommands(navigator: navigator)   // Round 32 I1 (PD6, D448): Space, ⌘→, ⌘←, ⌘F
         .environment(navigator)
         .queueActionsPresenter()   // R12
         .findsKeepFlow(host: FindsLibraryMenuItem.main)   // R18/R20: Keep from a song's long-press menu
@@ -78,6 +130,25 @@ struct MainTabs: View {
             await model.runUITestLetGoIfAsked()
             await model.seedUITestLibraryTrialIfAsked()
         }
+    }
+
+    private var nowPlaying: some View {
+        NowPlayingView().environment(navigator)
+            .immersiveArt(coverArtId: model.player.queue.current?.song.coverArtId)   // R13
+            .findsKeepFlow(host: FindsLibraryMenuItem.nowPlaying)   // R18/R20: Keep from Now Playing's menus
+            .iPadKeyCommands(navigator: navigator) { showNowPlaying = false }   // Round 32 I1 (D448): keys reach past it
+    }
+
+    /// Round 32 I1 (PD3, PD4, D445): a regular-width window opens Now Playing full screen; a compact one (every iPhone,
+    /// Split View, Slide Over) as the phone's sheet. The width decides, never the device.
+    private func openNowPlaying() {
+        nowPlayingFullScreen = NowPlayingLayout.arrangement(for: windowSize) != .phone
+        showNowPlaying = true
+    }
+
+    private func nowPlayingShown(fullScreen: Bool) -> Binding<Bool> {
+        Binding(get: { showNowPlaying && nowPlayingFullScreen == fullScreen },
+                set: { if !$0, nowPlayingFullScreen == fullScreen { showNowPlaying = false } })
     }
 }
 

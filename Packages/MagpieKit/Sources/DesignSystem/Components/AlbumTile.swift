@@ -46,9 +46,24 @@ public struct AlbumTile: View {
         }
         .frame(width: width, alignment: .leading)
         .foregroundStyle(themed.palette.inkColor)
+        .tileHover()   // Round 32 I1 (PD6): an iPad's pointer lifts the tile
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(title), \(subtitle)")
         .accessibilityValue(mark.joined(to: state.voiceOverValue))
+    }
+}
+
+public extension View {
+    /// Round 32 I1 (owner, 2026-12-06; PD6, D448): a pointer over a tile (an iPad's trackpad or mouse) lifts it, as iPadOS
+    /// does for its own tiles; `highlight` puts the pointer's platter behind a row-shaped tile instead. Nothing changes
+    /// without a pointer (every iPhone), and the layout never moves.
+    func tileHover(highlight: Bool = false, cornerRadius: CGFloat = Tokens.Radius.hero) -> some View {
+        #if os(iOS)
+        contentShape(.hoverEffect, RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .hoverEffect(highlight ? .highlight : .lift)
+        #else
+        self
+        #endif
     }
 }
 

@@ -35,6 +35,16 @@ struct StackSwipeRules: Equatable {
         return dx >= minimumDistance && dx > dy * dominance
     }
 
+    /// Round 32 I1 (owner, 2026-12-06; PD4, D447): how far a touch at window x `x` is from the leading edge of the
+    /// window it is in (not the screen: in Split View, Slide Over or a Stage Manager window the screen is wider). Right
+    /// to left, the leading edge is the window's right one. Before the window's width is known (0), a right-to-left
+    /// touch counts as clear of the edge rather than mistaken for the back swipe.
+    static func distanceFromLeadingEdge(x: CGFloat, windowWidth: CGFloat, rightToLeft: Bool) -> CGFloat {
+        guard rightToLeft else { return x }
+        guard windowWidth > 0, windowWidth.isFinite else { return leadingEdgeInset }
+        return windowWidth - x
+    }
+
     /// The offset while dragging: never towards an edge without buttons.
     func clamp(_ x: CGFloat) -> CGFloat {
         var x = x
@@ -58,6 +68,12 @@ struct StackSwipeRules: Equatable {
         }
         return .rest(0)
     }
+}
+
+extension EnvironmentValues {
+    /// Round 32 I1 (owner, 2026-12-06; PD4, D447): the width of the window the view is in (0 until measured). Set by the
+    /// tabs from their own size; the row swipe measures its leading edge against it.
+    @Entry var windowWidth: CGFloat = 0
 }
 
 /// Only one row rests open at a time (M5): opening one closes the others.
@@ -84,6 +100,8 @@ struct StackSwipe: ViewModifier {
     @GestureState private var dragging = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.layoutDirection) private var layoutDirection
+    /// Round 32 I1 (D447): the width of the window this row is in, set by the tabs.
+    @Environment(\.windowWidth) private var windowWidth
 
     private var rules: StackSwipeRules {
         StackSwipeRules(width: width, leadingCount: leading.count, trailingCount: trailing.count,
@@ -125,8 +143,8 @@ struct StackSwipe: ViewModifier {
             .onChanged { value in
                 if !decided {
                     decided = true
-                    var startX = value.startLocation.x
-                    if layoutDirection == .rightToLeft { startX = screenWidth - startX }
+                    let startX = StackSwipeRules.distanceFromLeadingEdge(x: value.startLocation.x, windowWidth: windowWidth,
+                                                                         rightToLeft: layoutDirection == .rightToLeft)
                     tracking = StackSwipeRules.shouldBegin(translation: value.translation, startX: startX)
                 }
                 guard tracking else { return }
@@ -140,8 +158,6 @@ struct StackSwipe: ViewModifier {
                 ended(value.translation.width, velocity, true)
             }
     }
-
-    private var screenWidth: CGFloat { UIScreen.main.bounds.width }
 
     /// The buttons share the uncovered width; the outermost sits at the row's edge.
     private func buttons(_ models: [SwipeButtonModel], width: CGFloat, outermostLast: Bool) -> some View {

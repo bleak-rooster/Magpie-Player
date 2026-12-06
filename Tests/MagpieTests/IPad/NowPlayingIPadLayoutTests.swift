@@ -1,0 +1,219 @@
+import DesignSystem
+import Foundation
+import MagpieCore
+import SwiftUI
+import Testing
+import UIKit
+@testable import Magpie
+
+/// Round 32 I1 (owner, 2026-12-06: "identical to the ios version without the carplay features"; PD3, PD4): Now Playing
+/// in a regular-width window. Landscape gets two columns (the art left, at most 520 pt; title, scrubber, transport, then
+/// Up next or the lyrics filling the right); portrait gets the phone layout centred, at most 600 pt wide; a compact
+/// window (Split View, Slide Over, a narrow Stage Manager window) keeps the phone layout exactly. The width decides,
+/// never the device. D43/D47 hold per column: no page scroll at the default text size. Hosted in real windows of each
+/// size, like `NowPlayingSmallPhoneTests`, so it runs on an iPhone or an iPad simulator alike.
+@MainActor @Suite(.serialized) struct NowPlayingIPadLayoutTests {
+    @MainActor final class Frames { var byPart: [String: CGRect] = [:] }
+
+    private func makeModel(_ defaults: UserDefaults) -> AppModel {
+        let model = AppModel(store: SessionStore(keychain: KeychainStore(service: "com.bleak-rooster.magpie.tests.\(UUID().uuidString)")),
+                             matchIndexDirectory: nil, dataDirectory: nil, engine: FakeEngine(), defaults: defaults,
+                             systemNowPlaying: false, notifications: false)
+        let titles = ["North by Northwest", "Compass Rose", "Low Tide", "Salt Roads", "Paper Lanterns", "Night Ferry",
+                      "Harbour Lights", "Long Way Round"]
+        model.player.play(titles.enumerated().map { i, title in
+            Song(id: "s\(i + 1)", title: title, artist: "The Midnight Cartographers", album: "Atlas of Small Hours",
+                 duration: 200)
+        }, startAt: 0)
+        return model
+    }
+
+    // MARK: - The arrangement each window gets (pure)
+
+    @Test func arrangementFollowsWidthNotDevice() {
+        #expect(NowPlayingLayout.arrangement(for: CGSize(width: 1376, height: 1032)) == .columns)
+        #expect(NowPlayingLayout.arrangement(for: CGSize(width: 1210, height: 834)) == .columns)
+        #expect(NowPlayingLayout.arrangement(for: CGSize(width: 1032, height: 1376)) == .centred)
+        #expect(NowPlayingLayout.arrangement(for: CGSize(width: 744, height: 1133)) == .centred)
+        // Split View halves, Slide Over and every iPhone: the phone layout.
+        #expect(NowPlayingLayout.arrangement(for: CGSize(width: 375, height: 1000)) == .phone)
+        #expect(NowPlayingLayout.arrangement(for: CGSize(width: 507, height: 834)) == .phone)
+        #expect(NowPlayingLayout.arrangement(for: CGSize(width: 678, height: 1032)) == .phone)
+        #expect(NowPlayingLayout.arrangement(for: CGSize(width: 440, height: 956)) == .phone)
+        #expect(NowPlayingLayout.arrangement(for: CGSize(width: 375, height: 667)) == .phone)
+    }
+
+    @Test func columnsPlanCapsTheArtAndFillsTheRight() {
+        let plan = NowPlayingLayout.columnsPlan(available: CGSize(width: 1376 - 48, height: 1032 - 32), top: 44,
+                                                rightParts: 60 + 50 + 76 + 44, rightGaps: 4, rowHeight: 52,
+                                                headerHeight: 18, upcoming: 7)
+        #expect(plan.side == 520)
+        #expect(plan.leftWidth == 520)
+        #expect(plan.rightWidth <= NowPlayingLayout.columnsRightMaxWidth)
+        #expect(plan.fillerHeight > 300)
+        #expect(plan.upNextRows >= 3 && plan.upNextRows <= 7)
+        // A short window: the art shrinks with the height, never below 120; rows that don't fit go.
+        let short = NowPlayingLayout.columnsPlan(available: CGSize(width: 1000, height: 400), top: 44,
+                                                 rightParts: 60 + 50 + 76 + 44, rightGaps: 4, rowHeight: 52,
+                                                 headerHeight: 18, upcoming: 7)
+        #expect(short.side < 400 && short.side >= 120)
+        #expect(short.upNextRows == 0)
+        // Never more rows than songs to come.
+        let few = NowPlayingLayout.columnsPlan(available: CGSize(width: 1328, height: 1000), top: 44,
+                                               rightParts: 230, rightGaps: 4, rowHeight: 52, headerHeight: 18, upcoming: 1)
+        #expect(few.upNextRows == 1)
+    }
+
+    // MARK: - Hosted, at each review size
+
+    /// iPad Pro 13-inch, landscape: two columns, the art left at 520 pt at most, the right column top to bottom.
+    @Test func landscape1376x1032ArtLeft520Max() async throws {
+        let size = CGSize(width: 1376, height: 1032)
+        let (model, cleanup) = makeFixture("landscape")
+        defer { cleanup() }
+        let frames = Frames()
+        let (window, host) = try await Self.host(model, frames, size: size)
+        defer { window.isHidden = true }
+
+        #expect(!Self.containsScrollView(host.view), "the page scrolls at the default text size")
+        let art = try #require(frames.byPart["art"], "art never laid out: \(frames.byPart.keys.sorted())")
+        #expect(art.width <= 520.5 && art.width >= 400, "art \(art.size)")
+        #expect(abs(art.width - art.height) < 1, "the art is square")
+        // The right column: title, scrubber, transport, Up next filling, then the bottom row; all beside the art.
+        Self.expectFits(frames, in: window.bounds, order: ["top", "meta", "scrubber", "transport", "upNextList", "bottom"])
+        for key in ["meta", "scrubber", "transport", "upNextList", "bottom"] {
+            guard let frame = frames.byPart[key] else { continue }
+            #expect(frame.minX >= art.maxX - 0.5, "\(key) \(frame) isn't right of the art \(art)")
+        }
+        #expect(art.minY >= (frames.byPart["top"]?.maxY ?? 0) - 0.5, "the art sits below the top bar")
+        #expect(window.bounds.contains(art))
+        // Up next fills the room the right column leaves: several songs, not one row.
+        let list = try #require(frames.byPart["upNextList"])
+        #expect(list.height >= 3 * 52, "Up next \(list.height) pt")
+        #expect(frames.byPart["upNext"] == nil, "the phone's single Up next row stays out")
+        try Self.render(window, "now-playing-ipad-1376x1032.png")
+
+        // Lyrics take the filler's place in the right column; the art stays left.
+        let lyricsFrames = Frames()
+        let (lyricsWindow, lyricsHost) = try await Self.host(model, lyricsFrames, size: size, lyrics: true)
+        defer { lyricsWindow.isHidden = true }
+        let lyrics = try #require(lyricsFrames.byPart["lyrics"], "lyrics never laid out: \(lyricsFrames.byPart.keys.sorted())")
+        let lyricsArt = try #require(lyricsFrames.byPart["art"], "the art stays beside the lyrics")
+        #expect(lyrics.minX >= lyricsArt.maxX - 0.5)
+        #expect(lyrics.height >= 300, "lyrics \(lyrics.height) pt")
+        Self.expectFits(lyricsFrames, in: lyricsWindow.bounds, order: ["top", "meta", "scrubber", "transport", "lyrics", "bottom"])
+        for scroll in Self.scrollViews(lyricsHost.view) {
+            let frame = scroll.convert(scroll.bounds, to: lyricsWindow)
+            #expect(lyrics.insetBy(dx: -0.5, dy: -0.5).contains(frame), "a scroll view at \(frame) outside the lyrics \(lyrics)")
+        }
+        try Self.render(lyricsWindow, "now-playing-ipad-1376x1032-lyrics.png")
+    }
+
+    /// iPad Pro 13-inch, portrait: the phone layout centred in at most 600 pt.
+    @Test func portrait1032x1376Centred600() async throws {
+        try await expectCentred(size: CGSize(width: 1032, height: 1376), name: "portrait")
+    }
+
+    /// iPad mini, portrait: still regular width, so centred too.
+    @Test func mini744x1133() async throws {
+        try await expectCentred(size: CGSize(width: 744, height: 1133), name: "mini")
+    }
+
+    /// A compact window on any device (here a Split View third on a tall iPad): exactly the phone layout, with the
+    /// phone's 360 pt art cap and its full-width parts.
+    @Test func compact375x1000UsesPhoneLayout() async throws {
+        let size = CGSize(width: 375, height: 1000)
+        let (model, cleanup) = makeFixture("compact")
+        defer { cleanup() }
+        let frames = Frames()
+        let (window, host) = try await Self.host(model, frames, size: size)
+        defer { window.isHidden = true }
+        #expect(!Self.containsScrollView(host.view), "the page scrolls at the default text size")
+        Self.expectFits(frames, in: window.bounds, order: ["top", "art", "meta", "scrubber", "transport", "upNext", "bottom"])
+        let art = try #require(frames.byPart["art"])
+        #expect(art.width <= 360.5, "the phone's cap: art \(art.width)")
+        let transport = try #require(frames.byPart["transport"])
+        #expect(abs(transport.width - (size.width - 2 * Tokens.Spacing.xxl)) < 1, "full-width parts: \(transport)")
+        #expect(frames.byPart["upNextList"] == nil)
+    }
+
+    // MARK: - Helpers
+
+    private func makeFixture(_ name: String) -> (AppModel, () -> Void) {
+        let suite = "now-playing-ipad-\(name)-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        return (makeModel(defaults), { defaults.removePersistentDomain(forName: suite) })
+    }
+
+    private func expectCentred(size: CGSize, name: String) async throws {
+        let (model, cleanup) = makeFixture(name)
+        defer { cleanup() }
+        let frames = Frames()
+        let (window, host) = try await Self.host(model, frames, size: size)
+        defer { window.isHidden = true }
+        #expect(!Self.containsScrollView(host.view), "the page scrolls at the default text size")
+        Self.expectFits(frames, in: window.bounds, order: ["top", "art", "meta", "scrubber", "transport", "upNext", "bottom"])
+        let column = CGRect(x: (size.width - 600) / 2, y: 0, width: 600, height: size.height).insetBy(dx: -0.5, dy: -0.5)
+        for (key, frame) in frames.byPart {
+            #expect(column.contains(frame), "\(key) \(frame) is outside the centred 600 pt column \(column)")
+        }
+        let art = try #require(frames.byPart["art"])
+        #expect(art.width <= 520.5 && art.width > 360, "art \(art.width)")
+        #expect(abs(art.midX - size.width / 2) < 1, "the art is centred")
+        try Self.render(window, "now-playing-ipad-\(Int(size.width))x\(Int(size.height)).png")
+    }
+
+    private static func expectFits(_ frames: Frames, in bounds: CGRect, order: [String]) {
+        var previous: (String, CGRect)?
+        for key in order {
+            guard let frame = frames.byPart[key] else { Issue.record("\(key) never laid out: \(frames.byPart.keys.sorted())"); continue }
+            #expect(bounds.contains(frame), "\(key) at \(frame) is off the \(bounds.size) window")
+            if let (prevKey, prev) = previous {
+                #expect(frame.minY >= prev.maxY - 0.5, "\(key) \(frame) overlaps \(prevKey) \(prev)")
+            }
+            previous = (key, frame)
+        }
+    }
+
+    /// A window of `size`, laid out until its parts' frames stop changing (polled, with a deadline).
+    private static func host(_ model: AppModel, _ frames: Frames, size: CGSize,
+                             lyrics: Bool = false) async throws -> (UIWindow, UIViewController) {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(origin: .zero, size: size)
+        let view = NowPlayingView(showingLyrics: lyrics).environment(model).magpieTheme(model.theme)
+            .environment(\.dynamicTypeSize, .large)
+            .environment(\.nowPlayingFrameProbe) { key, frame in frames.byPart[key] = frame }
+        let host = UIHostingController(rootView: view)
+        window.rootViewController = host
+        window.isHidden = false
+        var last: [String: CGRect] = [:]
+        var steady = 0
+        let deadline = Date().addingTimeInterval(4)
+        while Date() < deadline, steady < 4 {
+            host.view.layoutIfNeeded()
+            try await Task.sleep(for: .milliseconds(60))
+            steady = !frames.byPart.isEmpty && frames.byPart == last ? steady + 1 : 0
+            last = frames.byPart
+        }
+        return (window, host)
+    }
+
+    private static func render(_ window: UIWindow, _ file: String) throws {
+        let bounds = window.bounds
+        let image = UIGraphicsImageRenderer(bounds: bounds).image { _ in
+            _ = window.drawHierarchy(in: bounds, afterScreenUpdates: true)
+        }
+        let out = FileManager.default.temporaryDirectory.appendingPathComponent(file)
+        try image.pngData()?.write(to: out)
+        print("R32 I1 iPad render: \(out.path)")
+    }
+
+    private static func containsScrollView(_ view: UIView) -> Bool {
+        view is UIScrollView || view.subviews.contains(where: containsScrollView)
+    }
+
+    private static func scrollViews(_ view: UIView) -> [UIScrollView] {
+        ((view as? UIScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrollViews)
+    }
+}

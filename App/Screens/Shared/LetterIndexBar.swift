@@ -21,6 +21,8 @@ struct LetterIndexBar: View {
     let onSelect: (String) -> Void
     /// The bubble the drag drives (R2); VoiceOver's adjusting doesn't show it.
     var bubble: LetterBubbleState?
+    /// Round 32 I1 (D446): each letter's slot, 13 pt but on a tall regular-width window (`slot(width:height:)`).
+    var slot: CGFloat = LetterIndexBar.minSlot
     @State private var current: String?
     #if DEBUG
     @Environment(\.letterIndexDriver) private var driver
@@ -28,13 +30,31 @@ struct LetterIndexBar: View {
     private let themed = Themed()
 
     /// Below this a letter's slot is too small to read or hit.
-    static let minSlot: CGFloat = 13
+    nonisolated static let minSlot: CGFloat = 13
     /// The bar's padding above the first letter and below the last (part of its touch area).
-    static let padding: CGFloat = 8
-    static let letters = LetterIndex.letters
+    nonisolated static let padding: CGFloat = 8
+    nonisolated static let letters = LetterIndex.letters
 
     /// D424: the bar's height, 27 fixed slots and the padding: the frame its drag reports in.
-    static let barHeight = minSlot * CGFloat(letters.count) + 2 * padding
+    nonisolated static let barHeight = minSlot * CGFloat(letters.count) + 2 * padding
+
+    /// Round 32 I1 (owner, 2026-12-06; §6, D446): the largest slot a tall regular-width window gives a letter.
+    nonisolated static let maxSlot: CGFloat = 20
+    /// D446: the share of the list's height the bar may take as its slots grow.
+    nonisolated static let regularHeightShare: CGFloat = 0.45
+
+    /// Round 32 I1 (D446): a letter's slot over a list `width` × `height`. A compact width (every iPhone, a Split View
+    /// half, Slide Over) keeps D424's 13 pt exactly; a regular-width window (an iPad, `NowPlayingLayout.regularWidth`)
+    /// lets the bar take up to `regularHeightShare` of the list's height, in whole points from 13 to `maxSlot`. Fixed per
+    /// window size, so the touch mapping stays a fixed-slot one (D424).
+    nonisolated static func slot(width: CGFloat, height: CGFloat) -> CGFloat {
+        guard width.isFinite, height.isFinite, width >= NowPlayingLayout.regularWidth else { return minSlot }
+        let grown = ((height * regularHeightShare - 2 * padding) / CGFloat(letters.count)).rounded(.down)
+        return min(maxSlot, max(minSlot, grown))
+    }
+
+    /// The bar's height at `slot`: 27 slots and the padding (D424's `barHeight` at 13 pt).
+    nonisolated static func barHeight(slot: CGFloat) -> CGFloat { slot * CGFloat(letters.count) + 2 * padding }
 
     /// The height 27 letters need, with the bar's padding.
     static let neededHeight = barHeight
@@ -48,13 +68,13 @@ struct LetterIndexBar: View {
         return VStack(spacing: 0) {
             ForEach(Self.letters, id: \.self) { letter in
                 Text(letter)
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: Self.fontSize(slot: slot), weight: .semibold))
                     .foregroundStyle(available.contains(letter) ? p.accentInkColor : p.ink2Color.opacity(0.5))
-                    .frame(width: 24, height: Self.minSlot)
+                    .frame(width: 24, height: slot)
             }
         }
         .padding(.vertical, Self.padding)
-        .frame(width: 24, height: Self.barHeight)
+        .frame(width: 24, height: Self.barHeight(slot: slot))
         .contentShape(Rectangle())
         // D424: the location is in this frame (padding included), the one `letter(atBarY:)` maps.
         .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .local)
@@ -82,9 +102,12 @@ struct LetterIndexBar: View {
         #endif
     }
 
+    /// The letters' size: 11 pt in D424's 13 pt slots, growing with a bigger slot (Round 32 I1, D446) up to 14 pt.
+    nonisolated static func fontSize(slot: CGFloat) -> CGFloat { min(14, 11 * max(slot, minSlot) / minSlot) }
+
     /// A finger at `y` in the bar's frame: its letter, a tick and the bubble.
     private func touch(atBarY y: CGFloat) {
-        guard let letter = Self.letter(atBarY: y) else { return }
+        guard let letter = Self.letter(atBarY: y, slot: slot) else { return }
         pick(letter)
         bubble?.dragged(to: letter)
     }
@@ -102,10 +125,14 @@ struct LetterIndexBar: View {
 
     /// D424: the letter under `y` in the bar's frame (0 at the top of its padding), clamped to the ends; nil for a
     /// location that isn't a number. Bounded before it becomes an index, so no location can trap.
-    nonisolated static func letter(atBarY y: CGFloat) -> String? {
+    nonisolated static func letter(atBarY y: CGFloat) -> String? { letter(atBarY: y, slot: minSlot) }
+
+    /// The same at `slot` (Round 32 I1, D446: an iPad's bigger slots). A slot below 13 pt (or not a number) is 13.
+    nonisolated static func letter(atBarY y: CGFloat, slot: CGFloat) -> String? {
         guard y.isFinite else { return nil }
-        let slot = (min(max(y, 0), barHeight) - padding) / minSlot
-        let i = Int(slot.rounded(.down))
+        let slot = slot.isFinite ? min(max(slot, minSlot), maxSlot) : minSlot
+        let index = (min(max(y, 0), barHeight(slot: slot)) - padding) / slot
+        let i = Int(index.rounded(.down))
         return letters[min(max(i, 0), letters.count - 1)]
     }
 }
@@ -167,7 +194,7 @@ private struct LetterIndexOverlay: ViewModifier {
     let onSelect: (String) -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.letterIndexCovered) private var covered
-    @State private var height: CGFloat = .infinity
+    @State private var size = CGSize(width: 0, height: CGFloat.infinity)
     @State private var bubble = LetterBubbleState()
 
     /// D427: the bar's width and its trailing padding, so the scroll indicator runs beside the bar.
@@ -175,16 +202,20 @@ private struct LetterIndexOverlay: ViewModifier {
 
     func body(content: Content) -> some View {
         // Hidden at accessibility sizes and when 27 letters don't fit (D15); then rows keep their full width too.
-        let shown = !hidden && !typeSize.isAccessibilitySize && height >= LetterIndexBar.neededHeight
+        // Round 32 I1 (D446): a tall regular-width list gives each letter a bigger slot; a phone keeps 13 pt.
+        let slot = LetterIndexBar.slot(width: size.width, height: size.height)
+        let shown = !hidden && !typeSize.isAccessibilitySize && size.height >= LetterIndexBar.barHeight(slot: slot)
         content
             .environment(\.letterIndexShown, shown)   // D225: the rows' letter headers follow the bar
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
             .contentMargins(.trailing, shown ? 14 : 0, for: .scrollContent)
             // Round 30 F (owner, 2026-11-30; D427): the list's own scroll indicator, which thickens under a finger and
             // drags the list fast, runs just left of the bar instead of under it, so both can be used.
             .contentMargins(.trailing, shown ? Self.indicatorInset : 0, for: .scrollIndicators)
             .overlay(alignment: .trailing) {
-                if shown, !covered { LetterIndexBar(available: available, onSelect: onSelect, bubble: bubble).padding(.trailing, 2) }
+                if shown, !covered {
+                    LetterIndexBar(available: available, onSelect: onSelect, bubble: bubble, slot: slot).padding(.trailing, 2)
+                }
             }
             .overlay { LetterBubble(state: bubble) }
     }

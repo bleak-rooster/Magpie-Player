@@ -9,6 +9,9 @@ import SwiftUI
 /// Lyrics mode (P6) gives the lyrics everything between the top bar and a compact title line above the scrubber; Up
 /// next and the playback hint step aside, the transport and bottom row stay, and only the lyrics scroll.
 /// At accessibility sizes the page scrolls, text wraps instead of truncating, and the times sit above the hallmark (D15).
+/// Round 32 I1 (owner, 2026-12-06; PD3, D443, D444): in a regular-width window (an iPad, full screen) the page is two
+/// columns when wider than tall and the phone layout centred, at most 600 pt wide, when taller; compact windows keep
+/// the phone layout exactly.
 struct NowPlayingView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.magpieTheme) private var theme
@@ -30,6 +33,8 @@ struct NowPlayingView: View {
     /// Up next's last measured height, kept while it is hidden so the plan doesn't flip back and forth.
     /// Seeded with the default-size row (36 pt art + 2 × 8 pt padding) so a small phone doesn't flash it on the first frame.
     @State private var upNextHeight: CGFloat = 52
+    /// Round 32 I1 (D444): the right column's "Up next" heading, measured; seeded with its default-size height.
+    @State private var upNextHeadingHeight: CGFloat = 18
     /// Where the album and artist names go (R10); recomputed per song and when offline mode changes.
     @State private var links = NowPlayingLinks()
     /// The current tab's stack, which the links push onto (absent in tests: the links do nothing).
@@ -53,17 +58,26 @@ struct NowPlayingView: View {
         Group {
             if let song = player.queue.current?.song {
                 GeometryReader { geo in
-                    let width = geo.size.width - 2 * Tokens.Spacing.xxl
+                    // Round 32 I1 (PD3, PD4, D443): the window's width picks the arrangement; the phone's is unchanged.
+                    let arrangement = NowPlayingLayout.arrangement(for: geo.size)
+                    let column = arrangement == .phone ? geo.size.width : min(geo.size.width, NowPlayingLayout.centredMaxWidth)
+                    let maxSide = arrangement == .phone ? 360 : NowPlayingLayout.regularMaxSide
+                    let width = column - 2 * Tokens.Spacing.xxl
                     if typeSize.isAccessibilitySize {
-                        let side = NowPlayingLayout.artSide(available: CGSize(width: width, height: geo.size.height), reserved: 0)
+                        let side = NowPlayingLayout.artSide(available: CGSize(width: width, height: geo.size.height), reserved: 0,
+                                                            maxSide: maxSide)
                         ScrollView {
                             stack(song, player, side: side, spacing: Tokens.Spacing.xl, showsUpNext: true)
+                                .centredColumn(arrangement == .phone ? nil : column)
                         }
+                    } else if arrangement == .columns {
+                        columns(song, player, available: geo.size)
                     } else {
                         // One branch for art and lyrics mode, so the toggle cross-fades the slot, not the page (P6).
-                        let page = pagePlan(player, available: CGSize(width: width, height: geo.size.height))
+                        let page = pagePlan(player, available: CGSize(width: width, height: geo.size.height), maxSide: maxSide)
                         stack(song, player, side: page.side, lyricsHeight: page.lyricsHeight, spacing: page.spacing,
-                              showsUpNext: page.showsUpNext)
+                              showsUpNext: page.showsUpNext, centresVertically: arrangement == .centred)
+                            .centredColumn(arrangement == .phone ? nil : column)
                             .opacity(page.measured ? 1 : 0)
                     }
                 }
@@ -104,7 +118,7 @@ struct NowPlayingView: View {
     }
 
     /// The default-size page: the art takes what the rest leaves (D43); in lyrics mode the lyrics do, full width (P6).
-    private func pagePlan(_ player: Player, available: CGSize) -> PagePlan {
+    private func pagePlan(_ player: Player, available: CGSize, maxSide: CGFloat = 360) -> PagePlan {
         if lyricsMode {
             let shown = lyricsParts(player)
             let parts = shown.values.reduce(2 * Tokens.Spacing.l, +)   // vertical padding included
@@ -120,7 +134,7 @@ struct NowPlayingView: View {
         let parts = shown.values.reduce(2 * Tokens.Spacing.l, +)   // vertical padding included
         let next = player.queue.nextUp?.song
         let plan = NowPlayingLayout.plan(available: available, parts: parts, gaps: shown.count,
-                                         upNext: next == nil ? nil : upNextHeight)
+                                         upNext: next == nil ? nil : upNextHeight, maxSide: maxSide)
         let measured = ["top", "meta", "scrubber", "transport", "bottom"].allSatisfy { partHeights[$0] != nil }
         return PagePlan(side: plan.side, lyricsHeight: nil, spacing: plan.spacing, showsUpNext: plan.showsUpNext,
                         measured: measured)
@@ -136,23 +150,17 @@ struct NowPlayingView: View {
         return shown
     }
 
-    /// The top bar, then the art and the rest. Spare height (art capped at 360) goes under the top bar.
+    /// The top bar, then the art and the rest. Spare height (art capped at 360) goes under the top bar; in a centred
+    /// iPad page (Round 32 I1, `centresVertically`) half of it goes below, so the page sits in the middle.
     /// With `lyricsHeight` (lyrics mode, P6), the lyrics are `side` wide and that tall, the compact title line stands
     /// in for the title, and the hint stays out.
     private func stack(_ song: Song, _ player: Player, side: CGFloat, lyricsHeight: CGFloat? = nil, spacing: CGFloat,
-                       showsUpNext: Bool) -> some View {
+                       showsUpNext: Bool, centresVertically: Bool = false) -> some View {
         let p = themed.palette
         return VStack(spacing: 0) {
-            Group {
-                if theme.character != .classic {
-                    topBar(song)
-                } else {
-                    // The grabber alone can't be reached by VoiceOver or Switch Control (H3 M11).
-                    HStack { closeButton; Spacer(); moreMenu(song) }
-                }
-            }
-            .nowPlayingPart("top", into: $partHeights)
-            .padding(.bottom, spacing)
+            topRow(song)
+                .nowPlayingPart("top", into: $partHeights)
+                .padding(.bottom, spacing)
             Spacer(minLength: 0)
             VStack(spacing: spacing) {
                 artSlot(song, player, side: side, lyricsHeight: lyricsHeight)
@@ -189,9 +197,139 @@ struct NowPlayingView: View {
                 }
                 bottomBar.nowPlayingPart("bottom", into: $partHeights)
             }
+            if centresVertically { Spacer(minLength: 0) }
         }
         .padding(.horizontal, Tokens.Spacing.xxl)
         .padding(.vertical, Tokens.Spacing.l)
+    }
+
+    /// Round 32 I1 (owner, 2026-12-06; PD3, D444): a wide window's two columns. The top bar spans both; the art sits
+    /// left (at most 520 pt, the height below the top bar otherwise); the right column has the title, scrubber, any hint
+    /// or error, the transport, then Up next (as many songs as fit) or the lyrics filling the rest, then the bottom row.
+    /// Nothing scrolls but the lyrics (D43/D47 per column); the page shows once its parts have measured.
+    private func columns(_ song: Song, _ player: Player, available size: CGSize) -> some View {
+        let p = themed.palette
+        let shown = partHeights.filter { key, _ in
+            ["meta", "scrubber", "transport", "bottom"].contains(key)
+                || (key == "hint" && model.playbackHint != nil) || (key == "error" && player.lastError != nil)
+        }
+        let content = CGSize(width: size.width - 2 * Tokens.Spacing.xxl, height: size.height - 2 * Tokens.Spacing.l)
+        let plan = NowPlayingLayout.columnsPlan(available: content, top: partHeights["top"] ?? Tokens.minHitSize,
+                                                rightParts: shown.values.reduce(0, +), rightGaps: shown.count,
+                                                rowHeight: upNextHeight, headerHeight: upNextHeadingHeight,
+                                                upcoming: player.queue.upcomingCount)
+        let measured = ["top", "meta", "scrubber", "transport", "bottom"].allSatisfy { partHeights[$0] != nil }
+        return VStack(spacing: 0) {
+            topRow(song)
+                .nowPlayingPart("top", into: $partHeights)
+                .padding(.bottom, plan.spacing)
+            HStack(alignment: .center, spacing: NowPlayingLayout.columnGap) {
+                art(song, player)
+                    .frame(width: plan.side, height: plan.side)
+                    .nowPlayingProbe("art")
+                    .frame(width: plan.leftWidth)
+                VStack(spacing: plan.spacing) {
+                    meta(song).nowPlayingPart("meta", into: $partHeights)
+                    scrubber(song, player).nowPlayingPart("scrubber", into: $partHeights)
+                    if let hint = model.playbackHint {
+                        HStack(alignment: .firstTextBaseline) {
+                            Label(hint, systemImage: "info.circle")
+                                .font(.footnote).foregroundStyle(p.ink2Color)
+                            Spacer(minLength: Tokens.Spacing.s)
+                            Button { model.dismissPlaybackHint() } label: { Image(systemName: "xmark") }
+                                .accessibilityLabel("Dismiss")
+                                .frame(minWidth: 44, minHeight: 44)
+                        }
+                        .nowPlayingPart("hint", into: $partHeights)
+                    }
+                    if let error = player.lastError {
+                        Label("This song didn't play. Try it again, or skip to the next one.",
+                              systemImage: "exclamationmark.triangle")
+                            .font(.footnote).foregroundStyle(p.ink2Color)
+                            .accessibilityHint(error)
+                            .nowPlayingPart("error", into: $partHeights)
+                    }
+                    transport(player).nowPlayingPart("transport", into: $partHeights)
+                    columnFiller(player, plan: plan)
+                    bottomBar.nowPlayingPart("bottom", into: $partHeights)
+                }
+                .frame(width: plan.rightWidth)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .padding(.horizontal, Tokens.Spacing.xxl)
+        .padding(.vertical, Tokens.Spacing.l)
+        .opacity(measured ? 1 : 0)
+    }
+
+    /// The right column's room below the transport: the lyrics in lyrics mode (P6), otherwise Up next. A cross-fade,
+    /// none under Reduce Motion (D15).
+    private func columnFiller(_ player: Player, plan: NowPlayingLayout.ColumnsPlan) -> some View {
+        ZStack(alignment: .top) {
+            if lyricsMode {
+                LyricsContent { setLyrics(false) }
+                    .transition(.opacity)
+                    .nowPlayingProbe("lyrics")
+            } else if plan.upNextRows > 0 {
+                upNextList(player.queue.upcoming(limit: plan.upNextRows), total: player.queue.upcomingCount)
+                    .transition(.opacity)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .nowPlayingProbe("upNextList")
+            }
+        }
+        .frame(height: plan.fillerHeight)
+    }
+
+    /// Round 32 I1 (D444): the songs to come, as many as the right column has room for. One button that opens the
+    /// queue, as the phone's single Up next row does; VoiceOver reads the first song and how many follow.
+    private func upNextList(_ entries: [QueueEntry], total: Int) -> some View {
+        let p = themed.palette
+        let first = entries.first?.song
+        let more = max(0, total - 1)
+        return Button { showsQueue = true } label: {
+            VStack(alignment: .leading, spacing: NowPlayingLayout.upNextGap) {
+                Text("Up next").font(.footnote.weight(.semibold)).foregroundStyle(p.ink2Color)
+                    .nowPlayingHeight("upNextHeading", into: $upNextHeadingHeight)
+                ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                    HStack(spacing: Tokens.Spacing.m) {
+                        Artwork(entry.song.coverArtId, side: 36) { SleeveArt(image: $0, side: 36) }
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(entry.song.title).font(.footnote.weight(.semibold)).lineLimit(1)
+                            Text(entry.song.artist).font(.caption).foregroundStyle(p.ink2Color).lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                        if index == 0 {
+                            Image(systemName: "chevron.right").font(.footnote).foregroundStyle(p.ink2Color)
+                        }
+                    }
+                    .padding(Tokens.Spacing.s)
+                    .background(p.solidSurfaceColor, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .modifier(UpNextRowHeight(measures: index == 0, height: $upNextHeight))
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(first.map { song in
+            "Up next: \(song.title), \(song.artist)" + (more > 0 ? ", then \(more) more" : "")
+        } ?? "Up next")
+        .accessibilityHint("Opens the queue")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("np-up-next-list")
+    }
+
+    /// The top bar (Signature, Immersive) or the close button and menu (Classic).
+    @ViewBuilder
+    private func topRow(_ song: Song) -> some View {
+        if theme.character != .classic {
+            topBar(song)
+        } else {
+            // The grabber alone can't be reached by VoiceOver or Switch Control (H3 M11).
+            HStack { closeButton; Spacer(); moreMenu(song) }
+        }
     }
 
     /// The art, or the lyrics in its place: at the art's size where the page scrolls (accessibility sizes), otherwise
@@ -202,19 +340,24 @@ struct NowPlayingView: View {
                 LyricsContent { setLyrics(false) }
                     .transition(.opacity)
             } else {
-                Artwork(song.coverArtId, side: 340) { image in
-                    SleeveArt(image: image, side: nil)
-                        .aspectRatio(1, contentMode: .fit)
-                        .clipShape(RoundedRectangle(cornerRadius: Tokens.Radius.hero, style: .continuous))
-                }
-                .shadow(color: .black.opacity(0.22), radius: 24, y: 12)
-                .scaleEffect(player.isPlaying ? 1 : 0.92)
-                .animation(.spring(duration: 0.4), value: player.isPlaying)
-                .transition(.opacity)
+                art(song, player)
+                    .transition(.opacity)
             }
         }
         .frame(width: side, height: lyricsHeight ?? side)
         .nowPlayingProbe(lyricsHeight == nil ? "art" : "lyrics")
+    }
+
+    /// The cover, a little smaller while paused.
+    private func art(_ song: Song, _ player: Player) -> some View {
+        Artwork(song.coverArtId, side: 340) { image in
+            SleeveArt(image: image, side: nil)
+                .aspectRatio(1, contentMode: .fit)
+                .clipShape(RoundedRectangle(cornerRadius: Tokens.Radius.hero, style: .continuous))
+        }
+        .shadow(color: .black.opacity(0.22), radius: 24, y: 12)
+        .scaleEffect(player.isPlaying ? 1 : 0.92)
+        .animation(.spring(duration: 0.4), value: player.isPlaying)
     }
 
     /// Lyrics mode (P6): the title and artist on one line. The star comes back with the art.
@@ -266,6 +409,7 @@ struct NowPlayingView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .keyboardShortcut(.cancelAction)   // Round 32 I1 (PD6): Escape closes it, as on any iPad full-screen page
         .accessibilityLabel("Close Now Playing")
     }
 
@@ -449,5 +593,23 @@ struct NowPlayingView: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(themed.palette.ink2Color)
+    }
+}
+
+/// Round 32 I1 (D444): the first Up next row in the right column reports its height, which sets how many rows fit.
+private struct UpNextRowHeight: ViewModifier {
+    let measures: Bool
+    let height: Binding<CGFloat>
+
+    func body(content: Content) -> some View {
+        if measures { content.nowPlayingHeight("upNext", into: height) } else { content }
+    }
+}
+
+private extension View {
+    /// Round 32 I1 (PD3): in a regular-width window the page is `width` wide, centred; nil leaves the phone's as it is.
+    @ViewBuilder
+    func centredColumn(_ width: CGFloat?) -> some View {
+        if let width { frame(width: width).frame(maxWidth: .infinity) } else { self }
     }
 }
