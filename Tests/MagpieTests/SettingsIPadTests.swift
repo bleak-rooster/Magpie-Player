@@ -35,8 +35,56 @@ import Testing
         for order in HomeFlowsOrder.allCases {
             #expect(!(HomeFlowsCopy.footer(order, on: .pad) ?? "").lowercased().contains("car"))
         }
+        // Round 32 I3 (iPad design critique M1, D494): Settings › Aurral › Aurral playlists leaves the car's Playlists
+        // out on an iPad.
+        for placement in AurralPlaylistPlacement.allCases {
+            for old in [0, 2] {
+                let pad = AurralSettingsView.placementFooter(placement, oldCopies: old, on: .pad)
+                #expect(!pad.lowercased().contains("car"), "\(placement): \(pad)")
+                #expect(AurralSettingsView.placementFooter(placement, oldCopies: old, on: .phone)
+                        == AurralPlaylistPlacementCopy.footer(placement, oldCopies: old))
+            }
+        }
+        #expect(AurralSettingsView.placementFooter(.inBoth, oldCopies: 0, on: .phone).contains("the car\u{2019}s Playlists"))
         // This device's copy is its own variant.
         #expect(HomeFlowsCopy.everyoneFooter == HomeFlowsCopy.everyoneFooter(on: DeviceCopy.current))
         #expect(PlaybackSettingsView.askBeforeReplacingFooter == PlaybackSettingsView.askBeforeReplacingFooter(on: DeviceCopy.current))
+        #expect(AurralSettingsView.placementFooter(.inBoth, oldCopies: 0)
+                == AurralSettingsView.placementFooter(.inBoth, oldCopies: 0, on: DeviceCopy.current))
+    }
+
+    /// Round 32 I3 (iPad design critique M1, D494): every Settings sentence that mentions the car is one of the known
+    /// iPhone-only variants above (or the CarPlay row's symbol, a row an iPad never shows). A new one fails here until it
+    /// gets an iPad variant and joins this list. Comments are ignored; CarPlay's own page is hidden on an iPad.
+    @Test func noOtherCarWordsInSettingsCopy() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let settings = root.appendingPathComponent("App/Screens/Settings")
+        var files = try FileManager.default.contentsOfDirectory(at: settings, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "swift" && $0.lastPathComponent != "CarPlaySettingsView.swift" }
+        files.append(root.appendingPathComponent("Packages/MagpieKit/Sources/MagpieCore/AurralPlaylistPlacement.swift"))
+        #expect(files.count > 10, "the Settings sources were found")
+        // The iPhone-only words, each reached only through a device check (pinned by `carSentencesHiddenOnIPad`).
+        let known = [
+            "\" This also applies to Discover and the car.\"",   // HomeFlowsCopy.everyoneFooter(on: .phone)
+            "\"The car\\u{2019}s Home uses this order too.\"",   // HomeFlowsCopy.carFollows (phone footers only)
+            "\" Never in the car.\"",   // PlaybackSettingsView.askBeforeReplacingFooter(on: .phone)
+            "symbol: \"car\"",   // the CarPlay row (SettingsPage.preferences(on: .pad) has none)
+            "the car\\u{2019}s Playlists. They can",   // AurralPlaylistPlacement's with-car footers
+            "Library \\u{203A} Playlists and the car\\u{2019}s Playlists.",
+        ]
+        let car = try Regex(#""[^"]*(\b[Cc]ar\b|[Cc]ar\\u\{2019\}s|[Cc]ar’s)[^"]*""#)
+        var unknown: [String] = []
+        for file in files {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+                let code = line.trimmingCharacters(in: .whitespaces)
+                if code.hasPrefix("//") { continue }
+                guard line.contains(car) else { continue }
+                if !known.contains(where: { line.contains($0) }) {
+                    unknown.append("\(file.lastPathComponent): \(code)")
+                }
+            }
+        }
+        #expect(unknown.isEmpty, "car words without an iPad variant: \(unknown)")
     }
 }

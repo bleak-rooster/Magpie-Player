@@ -142,6 +142,59 @@ final class IPadLayoutUITests: XCTestCase {
         field.typeKey("c", modifierFlags: [])
         XCTAssertEqual(field.value as? String, "a b c", "the hardware Space typed a space")
         XCTAssertTrue(valueBecomes(mini, "Playing"), "typing a space kept playing: \(String(describing: mini.value))")
+
+        // Round 32 I3 (iPad design critique M6, D498): ⌘← and ⌘→ while typing move the cursor, never the song.
+        // Whichever song plays by now (the silent songs are a minute long; a slow run may have moved on by itself).
+        let song = mini.label
+        field.typeKey(XCUIKeyboardKey.leftArrow.rawValue, modifierFlags: .command)
+        field.typeKey("1", modifierFlags: [])   // a digit: a letter at the start would be capitalised
+        XCTAssertEqual(field.value as? String, "1a b c", "⌘← moved the cursor to the start of the field")
+        field.typeKey(XCUIKeyboardKey.rightArrow.rawValue, modifierFlags: .command)
+        field.typeKey("2", modifierFlags: [])
+        XCTAssertEqual(field.value as? String, "1a b c2", "⌘→ moved the cursor to the end of the field")
+        let skipped = NSPredicate { _, _ in mini.exists && mini.label != song }
+        XCTAssertNotEqual(XCTWaiter().wait(for: [expectation(for: skipped, evaluatedWith: nil)], timeout: 2), .completed,
+                          "⌘→ in the field skipped the song: \(song) → \(mini.label)")
+    }
+
+    /// Round 32 I3 (iPad design critique M3, D495): on a large iPad in landscape the three tabs stay in the top bar,
+    /// side by side; there is no sidebar (nor its button) to open.
+    @MainActor func testTabsStayInTheTopBarInLandscape() throws {
+        let app = try launchPlaying()
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let wide = NSPredicate { _, _ in app.windows.firstMatch.frame.width > app.windows.firstMatch.frame.height }
+        wait(for: [expectation(for: wide, evaluatedWith: nil)], timeout: 10)
+        let home = app.buttons["Home"].firstMatch, library = app.buttons["Library"].firstMatch
+        XCTAssertTrue(home.waitForExistence(timeout: 10) && library.exists, "the tabs")
+        let level = NSPredicate { _, _ in abs(home.frame.midY - library.frame.midY) < 4 }
+        wait(for: [expectation(for: level, evaluatedWith: nil)], timeout: 10)
+        XCTAssertLessThan(home.frame.maxY, 160, "in the top bar: \(home.frame)")
+        XCTAssertNotEqual(home.frame.minX, library.frame.minX, "side by side: \(home.frame) \(library.frame)")
+        let sidebar = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "sidebar"))
+        XCTAssertEqual(sidebar.count, 0, "no sidebar button: \(sidebar.allElementsBoundByIndex.map(\.label))")
+        attach(app, "tabs-landscape")
+    }
+
+    /// Round 32 I3 (iPad design critique M5, D497): Now Playing shown full screen closes with a downward swipe on its
+    /// top bar or on the cover, as the phone's sheet does.
+    @MainActor func testSwipeDownClosesFullScreenNowPlaying() throws {
+        let app = try launchPlaying()
+        let mini = miniPlayer(app)
+        let playPause = app.buttons["np-play-pause"]
+        for place in ["top bar", "cover"] {
+            mini.tap()
+            XCTAssertTrue(playPause.waitForExistence(timeout: 10), "Now Playing")
+            let close = app.buttons["Close Now Playing"]
+            let title = app.staticTexts["np-title"]
+            XCTAssertTrue(close.exists && title.exists)
+            let window = app.windows.firstMatch
+            // The top bar is the close button's row; the cover sits between it and the title (portrait).
+            let y = place == "top bar" ? close.frame.midY : (close.frame.maxY + title.frame.minY) / 2
+            let start = window.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: window.frame.midX, dy: y))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 360)))
+            XCTAssertTrue(playPause.waitForNonExistence(timeout: 10), "a swipe down on the \(place) closed it")
+            XCTAssertTrue(mini.waitForExistence(timeout: 5))
+        }
     }
 
     @MainActor private func valueBecomes(_ element: XCUIElement, _ value: String, timeout: TimeInterval = 10) -> Bool {

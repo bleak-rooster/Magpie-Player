@@ -311,8 +311,10 @@ extension AurralSettingsView {
     }
 
     /// The footer: what the choice does, then the old copies' line when there are any.
-    static func placementFooter(_ placement: AurralPlaylistPlacement, oldCopies: Int) -> String {
-        AurralPlaylistPlacementCopy.footer(placement, oldCopies: oldCopies)
+    /// Round 32 I3 (iPad design critique M1, D494): an iPad, which has no car, leaves the car's Playlists out.
+    static func placementFooter(_ placement: AurralPlaylistPlacement, oldCopies: Int,
+                                on device: DeviceCopy.Device = DeviceCopy.current) -> String {
+        AurralPlaylistPlacementCopy.footer(placement, oldCopies: oldCopies, withCar: device == .phone)
     }
 }
 

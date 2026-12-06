@@ -14,7 +14,10 @@ struct RootView: View {
 
     var body: some View {
         let theme = model.theme
-        Group {
+        // Round 32 I3 fix round 1 (I1): one container whatever the screen, so the window's appear and disappear (its
+        // place in `AppWindows` and `WindowPhases`) run once per window, not again each time the screen inside swaps
+        // (unlock, Connect, the tabs); a Group would hand them to each screen in turn.
+        ZStack {
             if model.session == nil, model.isWaitingForUnlock {
                 ContentUnavailableView("Unlock to continue", systemImage: "lock",
                                        description: Text("Magpie will pick up where you left off once \(DeviceCopy.yourIPhone) is unlocked."))   // R32 I1/I2: "your iPad" on an iPad
@@ -27,6 +30,9 @@ struct RootView: View {
                     .immersiveArt(coverArtId: model.player.queue.current?.song.coverArtId)   // R13: what's playing colours the app
             }
         }
+        // Round 32 I3 (D493): what this window asks for shows here. Fix round 2 (N1): the window leaves the app's
+        // phases only when it really closes, never when a full-screen cover (iPad Now Playing) hides its tabs.
+        .appWindow(window) { if let phase = WindowPhases.shared.remove(window) { appPhaseChanged(phase) } }
         .magpieTheme(theme)
         .tint(theme.colors(for: scheme).accentInkColor)
         .preferredColorScheme(theme.character == .immersive ? .dark : nil)
@@ -37,9 +43,6 @@ struct RootView: View {
             // Round 32 I1 (D449): the app's phase across its windows; with one window (every iPhone), this window's.
             guard let phase = WindowPhases.shared.set(phase, for: window) else { return }
             appPhaseChanged(phase)
-        }
-        .onDisappear {
-            if let phase = WindowPhases.shared.remove(window) { appPhaseChanged(phase) }
         }
         // T3 (spec §8): once per install, whatever the first screen is, so Magpie is listed under Local Network.
         .task { await model.localNetwork.requestAtFirstLaunch() }
@@ -88,8 +91,9 @@ struct WindowPhases {
 }
 
 /// Home · Library + Search, with the mini player above the tab bar while something is queued.
-/// Round 32 I1 (owner, 2026-12-06; PD2–PD6): the same three tabs on iPad, in iPadOS 26's top bar (`.sidebarAdaptable`,
-/// no other sections); in a regular-width window Now Playing opens full screen instead of as a sheet (D445).
+/// Round 32 I1 (owner, 2026-12-06; PD2–PD6): the same three tabs on iPad, in iPadOS 26's top bar (no other sections);
+/// in a regular-width window Now Playing opens full screen instead of as a sheet (D445). Round 32 I3 (iPad design
+/// critique M3, D495): the top bar only (`.tabBarOnly`), so a large iPad in landscape never opens a three-item sidebar.
 struct MainTabs: View {
     @Environment(AppModel.self) private var model
     @State private var navigator = TabNavigator()
@@ -115,12 +119,14 @@ struct MainTabs: View {
                     .stackSwipeColumn()
             }
         }
-        .tabViewStyle(.sidebarAdaptable)   // Round 32 I1 (PD2): iPadOS 26's top bar; the phone's tab bar is unchanged
+        .tabViewStyle(.tabBarOnly)   // Round 32 I1 (PD2), I3 (D495): iPadOS 26's top bar, no sidebar; the phone's tab bar is unchanged
         .miniPlayerAccessory(isEnabled: model.player.queue.current != nil || model.previewPlayer.isActive) {
             MiniPlayerAccessory { openNowPlaying() }
         }
         .sheet(isPresented: nowPlayingShown(fullScreen: false)) { nowPlaying }
-        .fullScreenCover(isPresented: nowPlayingShown(fullScreen: true)) { nowPlaying }
+        .fullScreenCover(isPresented: nowPlayingShown(fullScreen: true)) {
+            nowPlaying.environment(\.nowPlayingFullScreen, true)   // Round 32 I3 (D497): swipe down closes it, no grabber
+        }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { windowSize = $0 }
         .stackSwipeColumn()   // Round 32 I1 (D447): what's presented over the tabs measures from the window
         // Round 32 I1 (PD6, D448): Space, ⌘→, ⌘←, ⌘F; Now Playing carries its own while it shows (fix round 1, M5).

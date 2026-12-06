@@ -1,0 +1,30 @@
+import Foundation
+import MagpieCore
+import TVCore
+
+/// Round 32 T1 (owner, 2026-12-06): the TV's sign-in, kept only in the TV's own Keychain (D459). `KeychainStore` saves
+/// `AfterFirstUnlockThisDeviceOnly` and never sets `kSecAttrSynchronizable`: tvOS never syncs keychain items anyway,
+/// and nothing here is meant to leave the TV (plan §4, §8.3). Its own service, so it never meets the phone's items.
+struct TVSessionStore: TVSessionStoring {
+    let keychain: KeychainStore
+
+    static let standard = TVSessionStore(keychain: KeychainStore(service: "com.bleak-rooster.magpie.tv.session"))
+    static let sessionKey = "tv.session"
+
+    func save(_ session: TVSavedSession) throws {
+        try keychain.set(JSONEncoder().encode(session), for: Self.sessionKey)
+    }
+
+    /// Nil when nothing is saved, the Keychain can't be read, or what's there doesn't decode (bounded: a saved
+    /// session without an address is no session).
+    func load() -> TVSavedSession? {
+        guard let data = try? keychain.get(Self.sessionKey),
+              let session = try? JSONDecoder().decode(TVSavedSession.self, from: data),
+              !session.endpoint.bases.isEmpty else { return nil }
+        return session
+    }
+
+    func clear() {
+        try? keychain.remove(Self.sessionKey)
+    }
+}

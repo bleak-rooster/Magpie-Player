@@ -90,6 +90,8 @@ if [ -n "${G1_SRC:-}" ]; then
 else
   product=(Packages/MagpieKit/Sources App)
   tests=(Packages/MagpieKit/Tests Tests)
+  # Round 32 T0 (D454): the Apple TV app's sources are product code too.
+  [ -d TV ] && product+=(TV)
 fi
 gate="Packages/MagpieKit/Sources/LidarrKit/WriteGate.swift"
 [ -n "${G1_SRC:-}" ] && gate="$G1_SRC/LidarrKit/WriteGate.swift"
@@ -2149,6 +2151,42 @@ if [ -z "${G1_SRC:-}" ]; then
     "$e3_mirror|try await Self.sendMirrorStar(client, key.kind, target, wants)"
   e3_order=$(awk '/^    private func mirrorOne\(/{f=1} f && /guard current\(\), saveMirrorLedger\(\) else/{print "save"} f && /sendMirrorStar\(client/{print "send"; exit}' "$og_root/$e3_mirror" | tr '\n' ' ')
   [ "$e3_order" = "save send " ] || { echo "G1: $e3_mirror: the mirror sends to Navidrome before its pair is saved (D389): $e3_order" >&2; bad=1; }
+fi
+
+if [ -z "${G1_SRC:-}" ]; then
+  # Round 32 T0 (owner, 2026-12-06, PD10; D454): the Apple TV is never a writer. Nothing the TV app builds links a
+  # write-capable or discovery module: LidarrKit, AurralKit, SlskdKit, Requests, MatchIndex, Search, ListenBrainzKit or
+  # CarPlayUI. Pinned four ways:
+  #   - no file under TV/ or Tests/MagpieTVTests, Tests/MagpieTVUITests imports one (any spelling: `@testable`,
+  #     `@_exported`, `import struct X.Y`);
+  #   - no file in the TV's package modules (Sources/TVCore, Sources/Browse) imports one;
+  #   - Package.swift's `TVCore` and `Browse` targets depend on none of them;
+  #   - project.yml's MagpieTV target names none of them as a product or dependency.
+  pd10_forbidden='LidarrKit|AurralKit|SlskdKit|Requests|MatchIndex|Search|ListenBrainzKit|CarPlayUI'
+  pd10_import="^[[:space:]]*(@[_a-zA-Z]+[[:space:]]+)*import[[:space:]]+((struct|class|enum|protocol|func|var|let|typealias)[[:space:]]+)?($pd10_forbidden)([[:space:].;]|$)"
+  pd10_dirs=()
+  for d in TV Tests/MagpieTVTests Tests/MagpieTVUITests Packages/MagpieKit/Sources/TVCore Packages/MagpieKit/Sources/Browse; do
+    [ -d "$d" ] && pd10_dirs+=("$d")
+  done
+  if [ "${#pd10_dirs[@]}" -gt 0 ]; then
+    pd10_hits=$(grep -rnE --include='*.swift' "$pd10_import" "${pd10_dirs[@]}" || true)
+    [ -z "$pd10_hits" ] || { echo "G1: the TV links a write-capable or discovery module (PD10): $(head -3 <<< "$pd10_hits" | tr '\n' ' ')" >&2; bad=1; }
+  fi
+  pd10_pkg="Packages/MagpieKit/Package.swift"
+  for t in TVCore Browse; do
+    pd10_line=$(tr '\n' ' ' < "$pd10_pkg" | grep -oE "\.target\([[:space:]]*name:[[:space:]]*\"$t\"[^)]*\)" || true)
+    if [ -z "$pd10_line" ]; then
+      echo "G1: $pd10_pkg: no $t target to check (PD10)" >&2; bad=1
+    elif grep -qE "\"($pd10_forbidden)\"" <<< "$pd10_line"; then
+      echo "G1: $pd10_pkg: the $t target depends on a write-capable or discovery module (PD10): $pd10_line" >&2; bad=1
+    fi
+  done
+  if [ -f project.yml ] && grep -qE '^  MagpieTV:' project.yml; then
+    # The MagpieTV target's block: from its line to the next two-space key (another target) or a top-level key.
+    pd10_block=$(awk '/^  MagpieTV:/{f=1; next} f && (/^  [A-Za-z]/ || /^[A-Za-z]/){exit} f' project.yml)
+    pd10_yml=$(grep -nE "(product|target|framework|package):[[:space:]]*\"?($pd10_forbidden)\"?[[:space:]]*$" <<< "$pd10_block" || true)
+    [ -z "$pd10_yml" ] || { echo "G1: project.yml: the MagpieTV target links a write-capable or discovery module (PD10): $(tr '\n' ' ' <<< "$pd10_yml")" >&2; bad=1; }
+  fi
 fi
 
 [ "$bad" = 0 ] || { echo "G1 check failed: route Lidarr writes through LidarrWriteGate (or extend the allowlist in $0)" >&2; exit 1; }
