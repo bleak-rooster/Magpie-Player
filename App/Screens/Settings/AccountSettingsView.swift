@@ -11,6 +11,8 @@ struct AccountSettingsView: View {
     @State private var askingLocalNetwork = false
     @State private var confirmsSignOut = false
     @State private var libraries: [NavidromeLibrary]?
+    /// Round 32 K1 (D441): sign-out on a device that shares its sign-ins asks everywhere or only here.
+    @State private var confirmsSharedSignOut = false
     /// Closes the Settings sheet (this page's own `dismiss` would only go back).
     let dismissSettings: () -> Void
 
@@ -44,9 +46,12 @@ struct AccountSettingsView: View {
                 }
             }
             if model.session != nil {
+                SignInSharingSection()   // Round 32 K1 (D436)
                 Section {
-                    Button("Sign out", role: .destructive) { confirmsSignOut = true }
-                        .accessibilityIdentifier("settings-sign-out")
+                    Button("Sign out", role: .destructive) {
+                        if model.sharesSignIns { confirmsSharedSignOut = true } else { confirmsSignOut = true }   // K1 (D441)
+                    }
+                    .accessibilityIdentifier("settings-sign-out")
                 }
             }
         }
@@ -63,6 +68,23 @@ struct AccountSettingsView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(AccountCopy.signOutMessage)
+        }
+        // Round 32 K1 (D441): everywhere (the shared sign-ins go) or only here (sharing off here, then signed out here).
+        .confirmationDialog(SignInSharingCopy.signOutTitle, isPresented: $confirmsSharedSignOut,
+                            titleVisibility: .visible) {
+            Button(SignInSharingCopy.signOutEverywhere, role: .destructive) {
+                dismissSettings()
+                model.signOutEverywhere()
+            }
+            .accessibilityIdentifier("settings-sign-out-everywhere")
+            Button(SignInSharingCopy.onlyThisDevice()) {
+                dismissSettings()
+                model.signOutOnlyHere()
+            }
+            .accessibilityIdentifier("settings-sign-out-only-here")
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(SignInSharingCopy.signOutMessage())
         }
     }
 
@@ -127,6 +149,6 @@ enum AccountCopy {
     }
 
     static let signOutTitle = "Sign out?"
-    static let signOutMessage = "Songs downloaded to this phone will be removed."
+    static var signOutMessage: String { "Songs downloaded to \(DeviceCopy.thisPhone) will be removed." }   // R32 K1 (D450)
     static let signOutConfirm = "Sign Out"
 }

@@ -2154,6 +2154,27 @@ if [ -z "${G1_SRC:-}" ]; then
 fi
 
 if [ -z "${G1_SRC:-}" ]; then
+  # Round 32 C1 (owner, 2026-12-06, Q1; D429): iCloud's key-value store holds the settings snapshot only, and one file
+  # touches it: MagpieTransfer/SettingsCloud.swift. Every other file, product or test, reaches it through the
+  # `SettingsCloud` protocol (tests through `FakeSettingsCloud` or `MemorySettingsCloud`, never real iCloud). Read on the
+  # raw files, so a mention in a string (`NSClassFromString`) or a comment counts too. Fix round 1 (security L3): any
+  # `Ubiquitous` (a split string such as "NSUbiquitous" + "KeyValueStore" too) appears only in SettingsCloud.swift and
+  # SettingsTransfer.swift, and the iCloud store is made on one line: SettingsTransfer.makeLaunchCloud's.
+  c1_kvs="Packages/MagpieKit/Sources/MagpieTransfer/SettingsCloud.swift"
+  c1_launch="App/Transfer/SettingsTransfer.swift"
+  c1_hits=$(grep -rlE --include='*.swift' 'NSUbiquitous|ubiquitousKeyValue' \
+    App Packages/MagpieKit/Sources Packages/MagpieKit/Tests Tests | sort -u || true)
+  [ "$c1_hits" = "$c1_kvs" ] || {
+    echo "G1: iCloud's key-value store named outside $c1_kvs (D429): $(echo $c1_hits)" >&2; bad=1; }
+  c1_any=$(grep -rliE --include='*.swift' 'Ubiquitous' App Packages/MagpieKit/Sources Packages/MagpieKit/Tests Tests | sort -u || true)
+  [ "$c1_any" = "$(printf '%s\n' "$c1_launch" "$c1_kvs" | sort)" ] || {
+    echo "G1: Ubiquitous named outside $c1_kvs and $c1_launch (D429): $(echo $c1_any)" >&2; bad=1; }
+  c1_made=$(grep -rnE --include='*.swift' 'UbiquitousSettingsCloud[[:space:]]*(\(|\.init)' \
+    App Packages/MagpieKit/Sources Packages/MagpieKit/Tests Tests | sed -E 's/^([^:]+):[0-9]+:[[:space:]]*/\1|/' || true)
+  [ "$c1_made" = "$c1_launch|case .iCloud: return UbiquitousSettingsCloud()" ] || {
+    echo "G1: the iCloud store is made off SettingsTransfer.makeLaunchCloud's one line (D429): $(echo $c1_made)" >&2; bad=1; }
+  grep -q 'store = NSUbiquitousKeyValueStore.default' "$c1_kvs" 2>/dev/null \
+    || { echo "G1: $c1_kvs no longer holds the one key-value store (D429)" >&2; bad=1; }
   # Round 32 T0 (owner, 2026-12-06, PD10; D454): the Apple TV is never a writer. Nothing the TV app builds links a
   # write-capable or discovery module: LidarrKit, AurralKit, SlskdKit, Requests, MatchIndex, Search, ListenBrainzKit or
   # CarPlayUI. Pinned four ways:
