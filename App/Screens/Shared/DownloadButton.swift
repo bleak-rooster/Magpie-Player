@@ -166,7 +166,7 @@ private struct SongRemovalDialog: ViewModifier {
 
     func body(content: Content) -> some View {
         content.confirmationDialog(
-            "Remove \(removing?.title ?? "this song") from this iPhone?",
+            SongRemovalCopy.title(removing?.title ?? "this song"),
             isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
             titleVisibility: .visible, presenting: removing
         ) { song in
@@ -178,4 +178,9 @@ private struct SongRemovalDialog: ViewModifier {
             Text(model.songRemovalNote(song.id) ?? "It stays on your server.")
         }
     }
+}
+
+/// Round 32 I2 (D450): the song's Remove download question names the device (the song's title is never rewritten).
+enum SongRemovalCopy {
+    static func title(_ song: String) -> String { "Remove \(song) from this iPhone?" }
 }

@@ -143,7 +143,7 @@ struct GenresView: View {
 
     private var empty: some View {
         ContentUnavailableView("No genres yet", systemImage: "guitars",
-                               description: Text(model.isOffline ? "Genres of the songs on this phone show here."
+                               description: Text(model.isOffline ? GenresCopy.offlineEmpty
                                                                  : "Genres show here once your music is tagged with them."))
             .accessibilityIdentifier("genres-empty")
     }
@@ -313,4 +313,9 @@ struct GenreLabel: View {
     static func counts(albums: Int, songs: Int) -> String {
         "\(albums) \(albums == 1 ? "album" : "albums"), \(songs) \(songs == 1 ? "song" : "songs")"
     }
+}
+
+/// Round 32 I2 (D450): the empty Genres page offline names the device.
+enum GenresCopy {
+    static let offlineEmpty = "Genres of the songs on this phone show here."
 }

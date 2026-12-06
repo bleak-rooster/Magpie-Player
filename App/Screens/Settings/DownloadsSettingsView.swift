@@ -95,7 +95,7 @@ struct DownloadsSettingsView: View {
                         }
                         Button("Cancel", role: .cancel) {}
                     } message: {
-                        Text("Downloaded songs leave this phone, and Keep favourites downloaded turns off. They stay on your server.")
+                        Text(Self.removeAllMessage)
                     }
                 Button("Clear cache", role: .destructive) { confirmsClearCache = true }
                     .confirmationDialog("Clear cache?", isPresented: $confirmsClearCache, titleVisibility: .visible) {
@@ -104,7 +104,7 @@ struct DownloadsSettingsView: View {
                         }
                         Button("Cancel", role: .cancel) {}
                     } message: {
-                        Text("Pre-downloaded and recently played songs leave this phone. Downloads stay.")
+                        Text(Self.clearCacheMessage)
                     }
             }
             Section {
@@ -121,7 +121,7 @@ struct DownloadsSettingsView: View {
                         Text(Self.clearArtworkMessage)
                     }
             } footer: {
-                Text("Covers and artist pictures stay on this phone until you clear them.")
+                Text(Self.artworkFooter)
             }
         }
         .navigationTitle("Downloads & Storage")
@@ -143,6 +143,9 @@ struct DownloadsSettingsView: View {
                             : "Downloads only go on while Magpie is open.")
     }
 
+    static let removeAllMessage = "Downloaded songs leave this phone, and Keep favourites downloaded turns off. They stay on your server."
+    static let clearCacheMessage = "Pre-downloaded and recently played songs leave this phone. Downloads stay."
+    static let artworkFooter = "Covers and artist pictures stay on this phone until you clear them."
     static let clearArtworkMessage = "Covers load again from your server when you next see them. Covers of downloaded albums stay."
 
     // MARK: - Copy

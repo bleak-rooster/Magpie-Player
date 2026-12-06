@@ -101,7 +101,7 @@ struct SearchContent: View {
                 }
                 .listRowBackground(Color.clear)
             case .done where sections.isEmpty:
-                ContentUnavailableView(app.isOffline ? "Nothing on this phone for \u{201C}\(model.query)\u{201D}"
+                ContentUnavailableView(app.isOffline ? SearchCopy.nothingOffline(model.query)
                                                      : "Nothing in your library for \u{201C}\(model.query)\u{201D}",
                                        systemImage: "magnifyingglass",
                                        description: Text("Check the spelling, or try an artist or album."))
@@ -625,4 +625,9 @@ private struct SearchRowProbe: ViewModifier {
             content
         }
     }
+}
+
+/// Round 32 I2 (D450): an empty search offline names the device.
+extension SearchCopy {
+    static func nothingOffline(_ query: String) -> String { "Nothing on this phone for \u{201C}\(query)\u{201D}" }
 }

@@ -156,7 +156,7 @@ struct ConnectLidarrView: View {
                 model.disconnectLidarr()
             }
         } footer: {
-            Text("Forgets the address and key on this iPhone. Nothing in Lidarr changes.")
+            Text(LidarrConnectCopy.disconnectFooter)
         }
     }
 }
@@ -204,6 +204,7 @@ enum LidarrSummary {
 }
 
 enum LidarrConnectCopy {
+    static let disconnectFooter = "Forgets the address and key on this iPhone. Nothing in Lidarr changes."
     static let badKey = "That API key didn't work. Copy it again from Lidarr › Settings › General › Security."
     static let notLidarr = "That address answered, but it doesn't look like Lidarr."
     static let credentialsInAddress = "Leave any username and password out of the address."

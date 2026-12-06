@@ -20,10 +20,16 @@ enum SettingsPage: Hashable {
     /// Round 13 item 14: the Accounts & Servers section, near the top, in this order. Round 24 (D216): slskd fifth.
     static let accountsAndServers: [SettingsPage] = [.account, .lidarr, .aurral, .listenBrainz, .slskd]
     /// The pages under it.
-    static let preferences: [SettingsPage] = [.playback, .downloads, .homeAndLibrary, .carPlay, .appearance, .about]
+    static var preferences: [SettingsPage] { preferences(on: DeviceCopy.current) }
+
+    static func preferences(on device: DeviceCopy.Device) -> [SettingsPage] {
+        [.playback, .downloads, .homeAndLibrary, .carPlay, .appearance, .about]
+    }
 
     /// The top level, in order.
-    static var topLevel: [SettingsPage] { accountsAndServers + preferences }
+    static var topLevel: [SettingsPage] { topLevel(on: DeviceCopy.current) }
+
+    static func topLevel(on device: DeviceCopy.Device) -> [SettingsPage] { accountsAndServers + preferences(on: device) }
 
     /// Home's "Finish setting up" âº Review: Lidarr while Try isn't available yet, else Finds set-up (the step left).
     static func finishSettingUp(_ availability: TryAvailability) -> [SettingsPage] {

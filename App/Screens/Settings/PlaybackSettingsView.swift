@@ -45,12 +45,18 @@ struct PlaybackSettingsView: View {
                 Toggle("Ask before replacing the queue", isOn: binding(\.askBeforeReplacingQueue))
                     .accessibilityIdentifier("ask-before-replacing")
             } footer: {
-                Text("When you tap a song to play while other songs are queued. Never in the car.")
+                Text(Self.askBeforeReplacingFooter)
             }
             lyricsSection
         }
         .navigationTitle("Playback")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    static var askBeforeReplacingFooter: String { askBeforeReplacingFooter(on: DeviceCopy.current) }
+
+    static func askBeforeReplacingFooter(on device: DeviceCopy.Device) -> String {
+        "When you tap a song to play while other songs are queued. Never in the car."
     }
 
     /// Round 27 L (owner, 2026-11-14, item 15, Q1 yes): Find lyrics online, off by default, the phone's own (D311).
