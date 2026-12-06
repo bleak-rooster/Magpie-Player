@@ -834,6 +834,13 @@ c1_inplace=(
   "Tests/MagpieTests/PlantedKVSTests.swift|new|import MagpieTransfer\nlet plantedTestCloud = UbiquitousSettingsCloud()"
   # R32T01 fix round 1 (controller): the Apple TV's sources are read too.
   "TV/PlantedKVS.swift|new|import Foundation\nlet plantedTVStore = NSUbiquitousKeyValueStore.default"
+  # Round 32 T4 fix round 1 (I3; D481): the TV makes the iCloud store only on its one line, and never writes a snapshot.
+  "TV/Setup/TVSettingsOffer.swift|append|let plantedTVCloud = UbiquitousSettingsCloud()"
+  "TV/PlantedTVCloud.swift|new|import MagpieTransfer\nlet plantedTVCloud2 = UbiquitousSettingsCloud()"
+  "TV/Setup/TVSettingsOfferCloud.swift|append|func plantedPublish(_ s: SnapshotShelf, _ r: SnapshotRecord) { _ = s.publish(r, installId: \"x\") }"
+  "TV/Setup/TVSettingsOfferCloud.swift|append|func plantedWithdraw(_ s: SnapshotShelf) { s.withdraw(installId: \"x\") }"
+  "TV/Setup/TVSettingsOfferCloud.swift|append|func plantedRemove(_ shelf: SnapshotShelf, _ e: SnapshotEntry) { shelf.remove(e) }"
+  "TV/Setup/TVSettingsOfferCloud.swift|append|func plantedSetData(_ c: any SettingsCloud) { c.setData(nil, forKey: \"v1.settings.x\") }"
 )
 for entry in "${c1_inplace[@]}"; do
   rel="${entry%%|*}" rest="${entry#*|}"

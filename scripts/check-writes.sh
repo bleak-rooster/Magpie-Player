@@ -2162,6 +2162,10 @@ if [ -z "${G1_SRC:-}" ]; then
   # SettingsTransfer.swift, and the iCloud store is made on one line: SettingsTransfer.makeLaunchCloud's.
   c1_kvs="Packages/MagpieKit/Sources/MagpieTransfer/SettingsCloud.swift"
   c1_launch="App/Transfer/SettingsTransfer.swift"
+  # Round 32 T4 fix round 1 (I3; D481): the Apple TV reads snapshots (never writes them); it makes the iCloud store on
+  # one line of its own, TVSettingsModel.standardSnapshots, wrapped read-only in TVSettingsCloudSource.
+  c1_tv="TV/Setup/TVSettingsOffer.swift"
+  c1_tv_line="return TVSettingsCloudSource(cloud: UbiquitousSettingsCloud())   // Round 32 T4 (D481): read-only on the TV"
   # R32T01 fix round 1 (controller): the Apple TV's sources (TV/) are read too; the TV reaches iCloud only through
   # MagpieTransfer like the phone. `c1_roots` drops a root that isn't there (a selftest copy without one).
   c1_roots=()
@@ -2170,12 +2174,22 @@ if [ -z "${G1_SRC:-}" ]; then
   [ "$c1_hits" = "$c1_kvs" ] || {
     echo "G1: iCloud's key-value store named outside $c1_kvs (D429): $(echo $c1_hits)" >&2; bad=1; }
   c1_any=$(grep -rliE --include='*.swift' 'Ubiquitous' "${c1_roots[@]}" | sort -u || true)
-  [ "$c1_any" = "$(printf '%s\n' "$c1_launch" "$c1_kvs" | sort)" ] || {
-    echo "G1: Ubiquitous named outside $c1_kvs and $c1_launch (D429): $(echo $c1_any)" >&2; bad=1; }
+  # The TV's file is expected only where the copy has it (a selftest copy without TV/).
+  c1_tv_any=(); c1_tv_made=()
+  [ -f "$c1_tv" ] && { c1_tv_any=("$c1_tv"); c1_tv_made=("$c1_tv|$c1_tv_line"); }
+  [ "$c1_any" = "$(printf '%s\n' "$c1_launch" "$c1_kvs" ${c1_tv_any[@]+"${c1_tv_any[@]}"} | sort)" ] || {
+    echo "G1: Ubiquitous named outside $c1_kvs, $c1_launch and $c1_tv (D429): $(echo $c1_any)" >&2; bad=1; }
   c1_made=$(grep -rnE --include='*.swift' 'UbiquitousSettingsCloud[[:space:]]*(\(|\.init)' \
-    "${c1_roots[@]}" | sed -E 's/^([^:]+):[0-9]+:[[:space:]]*/\1|/' || true)
-  [ "$c1_made" = "$c1_launch|case .iCloud: return UbiquitousSettingsCloud()" ] || {
-    echo "G1: the iCloud store is made off SettingsTransfer.makeLaunchCloud's one line (D429): $(echo $c1_made)" >&2; bad=1; }
+    "${c1_roots[@]}" | sed -E 's/^([^:]+):[0-9]+:[[:space:]]*/\1|/' | sort || true)
+  [ "$c1_made" = "$(printf '%s\n' "$c1_launch|case .iCloud: return UbiquitousSettingsCloud()" ${c1_tv_made[@]+"${c1_tv_made[@]}"} | sort)" ] || {
+    echo "G1: the iCloud store is made off SettingsTransfer.makeLaunchCloud's and the TV's one line (D429): $(echo $c1_made)" >&2; bad=1; }
+  # Round 32 T4 fix round 1 (I3; D481): a TV never publishes: nothing under TV/ publishes, withdraws or removes a
+  # snapshot on a shelf, or writes to a settings store.
+  if [ -d TV ]; then
+    c1_tv_writes=$(grep -rnE --include='*.swift' '\.(publish|withdraw)\(|setData\(|[Ss]helf.*\.remove\(' TV || true)
+    [ -z "$c1_tv_writes" ] || {
+      echo "G1: the Apple TV writes a settings snapshot (D481): $(echo $c1_tv_writes)" >&2; bad=1; }
+  fi
   grep -q 'store = NSUbiquitousKeyValueStore.default' "$c1_kvs" 2>/dev/null \
     || { echo "G1: $c1_kvs no longer holds the one key-value store (D429)" >&2; bad=1; }
   # Round 32 T0 (owner, 2026-12-06, PD10; D454): the Apple TV is never a writer. Nothing the TV app builds links a
