@@ -161,7 +161,7 @@ struct NowPlayingMoreMenu: View {
         .sheet(isPresented: Binding(get: { addingToPlaylist != nil }, set: { if !$0 { addingToPlaylist = nil } })) {
             AddToPlaylistSheet(songIds: addingToPlaylist ?? [])
         }
-        .sheet(isPresented: $showsInfo) { SongInfoSheet(song: song) }
+        .sheet(isPresented: $showsInfo) { SongInfoSheet(song: song).tallSheet() }   // Round 32 I3 (D496)
         .sheet(item: $automix) { AutomixSheet(seed: $0) }
         .addFlow($addingMore) { message = $0.message }
         .songRemovalDialog($removing)

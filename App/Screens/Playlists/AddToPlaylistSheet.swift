@@ -190,13 +190,17 @@ struct AddToPlaylistSheet: View {
 }
 
 /// Shows Add to playlist when a menu asks for it (`AppModel.askToAddToPlaylist`), and the library's notices.
+/// Round 32 I3 (D493): in the window that asked for it only (`AppWindows`).
 struct LibraryEditsPresenter: ViewModifier {
     @Environment(AppModel.self) private var model
+    @Environment(\.appWindow) private var window
 
     func body(content: Content) -> some View {
+        let edits = model.libraryEdits
         content
-            .sheet(item: Binding(get: { model.libraryEdits.addToPlaylist },
-                                 set: { model.libraryEdits.addToPlaylist = $0 })) { request in
+            .sheet(item: model.windows.binding("addToPlaylist", Binding(get: { edits.addToPlaylist },
+                                                                        set: { edits.addToPlaylist = $0 }),
+                                               in: window)) { request in
                 AddToPlaylistSheet(songIds: request.songIds)
             }
             .libraryNotices()

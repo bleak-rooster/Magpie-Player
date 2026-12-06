@@ -10,21 +10,29 @@ import SwiftUI
 /// confirmation with Add with my defaults on). Otherwise Keep says how it went.
 private struct FindsKeepFlowModifier: ViewModifier {
     @Environment(AppModel.self) private var model
+    /// Round 32 I3 (D493): with several iPad windows, only the asking window's screen runs it (`AppWindows`).
+    @Environment(\.appWindow) private var window
     let host: String
     @State private var addRequest: AddFlowRequest?
     @State private var message: String?
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: model.newMusic.keeping, initial: true) {
-                guard let asked = model.newMusic.keeping, asked.host == host else { return }
-                model.newMusic.keeping = nil
-                Task { await run(asked) }
-            }
+            .onChange(of: model.newMusic.keeping, initial: true) { take() }
+            // Round 32 I3 fix round 1 (M1): a Keep fixed to a window that closed is taken by the next one.
+            .onChange(of: model.windows.revision) { take() }
             .addFlow($addRequest) { outcome in message = outcome.message }
             .alert(message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
                 Button("OK", role: .cancel) {}
             }
+    }
+
+    /// Runs the Keep asked for, if it is this screen's and this window's.
+    private func take() {
+        guard let asked = model.newMusic.keeping, asked.host == host,
+              model.windows.shows("keep:\(host)", asked.id, in: window) else { return }
+        model.newMusic.keeping = nil
+        Task { await run(asked) }
     }
 
     private func run(_ asked: KeepFlowRequest) async {

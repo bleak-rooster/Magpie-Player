@@ -291,18 +291,27 @@ extension View {
 
 /// Fix round 1 M6: a Settings sheet that is already open takes the request itself (`SettingsView` opens the page in its
 /// own navigation); otherwise this presents Settings on the slskd page.
+/// Round 32 I3 (D493): with several iPad windows, in one window only: the one the banner was tapped in, or for the
+/// notification the most recently active (`AppWindows`).
 private struct SlskdPagePresenter: ViewModifier {
     @Environment(AppModel.self) private var model
+    @Environment(\.appWindow) private var window
     @State private var presents = false
 
     func body(content: Content) -> some View {
         content
             .sheet(isPresented: $presents) { SettingsView(opening: [.slskd]) }
-            .onChange(of: model.slskdKeep.opensPage, initial: true) { _, opens in
-                guard opens, SlskdPageRoute.route(settingsShown: model.slskdKeep.settingsShown) == .present else { return }
-                model.slskdKeep.opensPage = false
-                presents = true
-            }
+            .onChange(of: model.slskdKeep.opensPage, initial: true) { take() }
+            // Round 32 I3 fix round 1 (M1): a request fixed to a window that closed is taken by the next one.
+            .onChange(of: model.windows.revision) { take() }
+    }
+
+    private func take() {
+        let opens = model.slskdKeep.opensPage
+        guard model.windows.shows("slskdPage", opens ? true : nil, in: window),
+              SlskdPageRoute.route(settingsShown: model.slskdKeep.settingsShown) == .present else { return }
+        model.slskdKeep.opensPage = false
+        presents = true
     }
 }
 

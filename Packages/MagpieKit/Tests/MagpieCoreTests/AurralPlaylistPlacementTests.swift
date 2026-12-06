@@ -84,6 +84,26 @@ import Testing
                 == "Flows and Aurral playlists stay in Discover and also appear in Library \u{203A} Playlists and the car\u{2019}s Playlists. Your Aurral playlists show on Home\u{2019}s Playlists shelf too. They can\u{2019}t be changed there.")
     }
 
+    /// Round 32 I3 (owner, 2026-12-06; iPad design critique M1, D494): an iPad has no car, so its footers leave the
+    /// car's Playlists out; the iPhone's are word for word the plan's.
+    @Test func footersWithoutTheCar() {
+        for placement in AurralPlaylistPlacement.allCases {
+            #expect(placement.footer(withCar: true) == placement.footer)
+            #expect(!placement.footer(withCar: false).lowercased().contains("car"), "\(placement)")
+        }
+        #expect(AurralPlaylistPlacement.inDiscover.footer(withCar: false) == "Flows and Aurral playlists live in Discover.")
+        #expect(AurralPlaylistPlacement.inPlaylists.footer(withCar: false)
+                == "Flows stay in Discover. Your Aurral playlists move to Library \u{203A} Playlists and Home\u{2019}s Playlists shelf. They can\u{2019}t be changed there.")
+        #expect(AurralPlaylistPlacement.inBoth.footer(withCar: false)
+                == "Flows and Aurral playlists stay in Discover and also appear in Library \u{203A} Playlists. Your Aurral playlists show on Home\u{2019}s Playlists shelf too. They can\u{2019}t be changed there.")
+        #expect(AurralPlaylistPlacementCopy.footer(.inBoth, oldCopies: 0, withCar: false)
+                == AurralPlaylistPlacement.inBoth.footer(withCar: false))
+        #expect(AurralPlaylistPlacementCopy.footer(.inPlaylists, oldCopies: 2, withCar: false)
+                == AurralPlaylistPlacement.inPlaylists.footer(withCar: false) + "\n\n" + AurralPlaylistPlacementCopy.oldCopies(2)!)
+        #expect(AurralPlaylistPlacementCopy.footer(.inBoth, oldCopies: 2)
+                == AurralPlaylistPlacementCopy.footer(.inBoth, oldCopies: 2, withCar: true))
+    }
+
     @Test func leftoverLineShownOnlyWithCount() {
         #expect(AurralPlaylistPlacementCopy.oldCopies(0) == nil)
         #expect(AurralPlaylistPlacementCopy.oldCopies(-2) == nil)
