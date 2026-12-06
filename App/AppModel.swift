@@ -144,6 +144,12 @@ final class AppModel {
     @ObservationIgnored var slskdStore: any SlskdConnectionStoring = SlskdConnectionStore.standard
     /// Round 24 (D217–D221): "Keep Soulseek connected" (AppModel+SlskdKeepConnected).
     let slskdKeep = SlskdKeepConnectedState()
+    // Round 32 K1
+    /// Round 32 K1 (owner, 2026-12-06, Q3; D436): this device's "Share sign-ins with your other devices" and the moves
+    /// it makes (Accounts/AppModel+SignInSharing.swift), and the choice as the switch shows it.
+    @ObservationIgnored var signInSharing = SignInSharing.standard
+    var sharesSignIns = SignInSharing.standard.isOn
+    // Round 32 K1 end
     /// ListenBrainz refused the saved token (401) when plays were sent to it (T17); cleared when one is saved again.
     var listenBrainzRejected = false
     /// Changes whenever the token is saved, replaced or removed: Home's "Made for you" reads again (Task 7.1c).
@@ -554,6 +560,9 @@ final class AppModel {
             SlskdConnectionStore.standard.clear()
         }
         let model = AppModel(store: store, defaults: defaults, theme: savedTheme(defaults))
+        // Round 32 K1
+        model.finishSignInSharingMove()   // D437: a move a kill interrupted
+        // Round 32 K1 end
         // UI tests (flake fix): a real sign-out of what the last test left, so its downloads (the audio store, pending
         // jobs, the background session's tasks) go too and each test starts with nothing downloaded or waiting.
         if resets, uiTesting {

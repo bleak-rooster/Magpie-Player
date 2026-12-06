@@ -22,6 +22,10 @@ struct ConnectView: View {
     @State private var unencrypted: [URL] = []
     @FocusState private var focus: Field?
     @State private var source: FirstRunSource = .navidrome   // Round 29 E1 (D377)
+    /// Round 32 K1 (D440): the sign-in iCloud Keychain holds, offered when this device shares its sign-ins.
+    @State private var sharedOffer: SharedSignInOffer?
+    /// Round 32 K1: the plain-http question was asked for the shared sign-in (its yes signs in with that, not the form).
+    @State private var consentForShared = false
 
     private enum Field: Hashable { case address(Int), username, password }
 
@@ -48,6 +52,7 @@ struct ConnectView: View {
                     if source == .aurral {
                         AurralFirstRunForm(choice: $source)
                     } else {
+                    if let sharedOffer { sharedSignInRow(sharedOffer) }   // Round 32 K1 (D440)
                     Text("Your music server")
                         .font(.headline)
                         .accessibilityAddTraits(.isHeader)
@@ -139,6 +144,7 @@ struct ConnectView: View {
             .foregroundStyle(p.inkColor)
             .magpieScreen()
         }
+        .task { sharedOffer = model.sharedSignInOffer() }   // Round 32 K1 (D440): read once per appearance
         .onChange(of: error) { _, new in
             if let new { AccessibilityNotification.Announcement(new).post() }
         }
@@ -167,7 +173,7 @@ struct ConnectView: View {
             Button(ConnectErrorCopy.plainHTTPConfirm, role: .destructive) {
                 model.allowPlainHTTP(unencrypted)
                 unencrypted = []
-                Task { await connect() }
+                Task { if consentForShared { await useSharedSignIns() } else { await connect() } }   // Round 32 K1
             }
             .accessibilityIdentifier("connect-plain-http-confirm")
             Button("Cancel", role: .cancel) { unencrypted = [] }
@@ -295,8 +301,63 @@ struct ConnectView: View {
         .frame(minHeight: Tokens.minHitSize + 4)
     }
 
+    /// Round 32 K1 (owner, 2026-12-06, Q3; D440): "Use sign-ins from your iPhone (Signed in as jordan)" above the form,
+    /// when this device shares its sign-ins and iCloud Keychain holds one. Tapping it checks the server, then signs in.
+    private func sharedSignInRow(_ offer: SharedSignInOffer) -> some View {
+        let p = themed.palette
+        let title = SignInSharingCopy.useSignIns(isPad: UIDevice.current.userInterfaceIdiom == .pad)
+        return Button {
+            Task { await useSharedSignIns() }
+        } label: {
+            HStack(spacing: Tokens.Spacing.m) {
+                Image(systemName: "key.icloud.fill")
+                    .foregroundStyle(p.accentInkColor)
+                    .frame(width: 24)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.body.weight(.semibold))
+                    Text(SignInSharingCopy.signedInAs(offer.username))
+                        .font(.footnote).foregroundStyle(p.ink2Color)
+                }
+                Spacer(minLength: 0)
+                if isConnecting { ProgressView() }
+            }
+            .padding(Tokens.Spacing.l)
+            .frame(maxWidth: .infinity, minHeight: Tokens.minHitSize, alignment: .leading)
+            .background(p.surfaceColor, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(isConnecting)
+        .padding(.bottom, Tokens.Spacing.m)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(title), \(SignInSharingCopy.signedInAs(offer.username))")
+        .accessibilityIdentifier("connect-use-shared-sign-ins")
+    }
+
+    /// Round 32 K1 (D440): signs in with the shared sign-in (the model checks the server first); errors read as the
+    /// form's, and a plain-http address outside home asks this device's own yes.
+    private func useSharedSignIns() async {
+        guard !isConnecting else { return }
+        error = nil
+        offersSettings = false
+        focus = nil
+        isConnecting = true
+        defer { isConnecting = false }
+        do {
+            try await model.useSharedSignIns()
+        } catch let consent as PlainHTTPConsentRequired {
+            consentForShared = true
+            unencrypted = consent.urls
+        } catch {
+            offersSettings = ConnectErrorCopy.offersOpenSettings(for: error)
+            self.error = ConnectErrorCopy.message(for: error)
+        }
+    }
+
     private func connect() async {
         guard !isConnecting else { return }
+        consentForShared = false   // Round 32 K1: the form's own question
         error = nil
         offersSettings = false
         focus = nil

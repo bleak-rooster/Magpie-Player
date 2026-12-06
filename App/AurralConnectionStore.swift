@@ -8,6 +8,7 @@ import Observation
 /// playlists are per user). Its address, the username, the session Aurral handed out, and the password, kept so Magpie
 /// can log in again when the session ends (Aurral 2.10 has no refresh route). All of it lives only in the Keychain
 /// (same item and protection class as before: after first unlock, this device only), is never logged and never shown.
+/// Round 32 K1 (D438): on a device that shares its sign-ins, in iCloud Keychain without the session token.
 struct AurralConnection: Codable, Sendable, Equatable, CustomStringConvertible, CustomDebugStringConvertible,
                         CustomReflectable {
     var base: URL
@@ -70,23 +71,88 @@ extension AurralConnectionStoring {
 }
 
 /// Kept in the Keychain next to the Navidrome session and Lidarr (same service), never in UserDefaults.
+///
+/// Round 32 K1 (owner, 2026-12-06, Q3; D438): where this device shares its sign-ins, the address, username and
+/// password go to iCloud Keychain but the session token never does: each device logs in for its own session (D72, D74).
+/// The token is then kept apart, on this device only (`sessionKey`), with the account it belongs to, and joins the
+/// shared connection only when the account matches and a password is kept. On this device only, the connection is kept
+/// whole, as before.
 struct AurralConnectionStore: AurralConnectionStoring {
     let keychain: KeychainStore
 
     static let standard = AurralConnectionStore(keychain: SessionStore.standard.keychain)
 
-    private static let key = "aurral.connection"
+    static let key = "aurral.connection"
+    /// Round 32 K1 (D438): this device's own Aurral session, always local.
+    static let sessionKey = "aurral.login"
+
+    /// Round 32 K1 (D438): a session token and the account it was handed out for.
+    private struct KeptSession: Codable {
+        var base: URL
+        var username: String
+        var login: AurralLogin
+    }
 
     func save(_ connection: AurralConnection) throws {
-        try keychain.set(JSONEncoder().encode(connection), for: Self.key)
+        let mode = keychain.mode
+        let local = keychain.pinned(to: .local)
+        guard mode == .shared else {
+            try local.set(JSONEncoder().encode(connection), for: Self.key)
+            try local.remove(Self.sessionKey)   // K1: the whole connection holds the session now
+            return
+        }
+        // K1: the session first, on this device (persisted before the shared item that leaves it out is written).
+        if let login = connection.login {
+            let kept = KeptSession(base: connection.base, username: connection.account.username, login: login)
+            try local.set(JSONEncoder().encode(kept), for: Self.sessionKey)
+        } else {
+            try local.remove(Self.sessionKey)
+        }
+        var shared = connection
+        shared.login = nil
+        try keychain.pinned(to: .shared).set(JSONEncoder().encode(shared), for: Self.key)
     }
 
     func load() -> AurralConnection? {
-        guard let data = try? keychain.get(Self.key) else { return nil }
-        return try? JSONDecoder().decode(AurralConnection.self, from: data)
+        guard let data = try? keychain.get(Self.key),
+              var connection = try? JSONDecoder().decode(AurralConnection.self, from: data) else { return nil }
+        // K1 (D438): a connection without its session takes this device's own, for the same account only, and never
+        // after Aurral refused the password (Z1 fix I1: nothing is sent again until the owner signs in).
+        if connection.login == nil, connection.password != nil, let kept = keptSession(),
+           kept.base == connection.base, kept.username == connection.account.username {
+            connection.login = kept.login
+        }
+        return connection
     }
 
-    func clear() { try? keychain.remove(Self.key) }
+    private func keptSession() -> KeptSession? {
+        guard let data = try? keychain.pinned(to: .local).get(Self.sessionKey) else { return nil }
+        return try? JSONDecoder().decode(KeptSession.self, from: data)
+    }
+
+    func clear() {
+        try? keychain.remove(Self.key)
+        try? keychain.pinned(to: .local).remove(Self.sessionKey)   // K1 (D438)
+    }
+
+    /// Round 32 K1 (D438): before this device's sign-ins move to iCloud Keychain, its session is kept apart on this
+    /// device (the move then copies the connection without it, `withoutSession`). Nothing to do without one.
+    func keepSessionLocally() throws {
+        let local = keychain.pinned(to: .local)
+        guard let data = try local.get(Self.key),
+              let connection = try? JSONDecoder().decode(AurralConnection.self, from: data),
+              let login = connection.login else { return }
+        let kept = KeptSession(base: connection.base, username: connection.account.username, login: login)
+        try local.set(JSONEncoder().encode(kept), for: Self.sessionKey)
+    }
+
+    /// Round 32 K1 (D438): a saved connection without its session token, for iCloud Keychain; nil when it can't be read
+    /// (then it is neither shared nor removed).
+    static func withoutSession(_ data: Data) -> Data? {
+        guard var connection = try? JSONDecoder().decode(AurralConnection.self, from: data) else { return nil }
+        connection.login = nil
+        return try? JSONEncoder().encode(connection)
+    }
 
     func isLocked() -> Bool {   // Round 29 E1 (D377)
         do { _ = try keychain.get(Self.key); return false } catch { return (error as? KeychainError)?.isLocked == true }

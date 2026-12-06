@@ -25,14 +25,17 @@ protocol SessionStoring: Sendable {
     func clear()
 }
 
-/// The signed-in server and credentials, kept in the Keychain (never UserDefaults).
+/// The signed-in server and credentials, kept in the Keychain (never UserDefaults). Round 32 K1 (owner, 2026-12-06, Q3;
+/// D436): on this device only, or in iCloud Keychain where this device chose to share its sign-ins (`SignInSharing`);
+/// the Lidarr, ListenBrainz, slskd and Aurral stores use this same Keychain store, so they follow the same choice.
 struct SessionStore: SessionStoring {
     let keychain: KeychainStore
 
-    static let standard = SessionStore(keychain: KeychainStore(service: "com.bleak-rooster.magpie.session"))
+    static let standard = SessionStore(keychain: SignInSharing.keychain(service: "com.bleak-rooster.magpie.session",
+                                                                        backend: SystemKeychain(), defaults: .standard))
 
-    private static let endpointKey = "navidrome.endpoint"
-    private static let credentialsKey = "navidrome.credentials"
+    static let endpointKey = "navidrome.endpoint"
+    static let credentialsKey = "navidrome.credentials"
 
     func save(endpoint: ServerEndpoint, credentials: NavidromeCredentials) throws {
         try keychain.set(JSONEncoder().encode(endpoint), for: Self.endpointKey)

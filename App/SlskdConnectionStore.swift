@@ -27,7 +27,7 @@ struct SlskdConnectionStore: SlskdConnectionStoring {
 
     static let standard = SlskdConnectionStore(keychain: SessionStore.standard.keychain)
 
-    private static let key = "slskd.connection"
+    static let key = "slskd.connection"
 
     func save(_ connection: SlskdConnection) throws {
         try keychain.set(JSONEncoder().encode(connection), for: Self.key)

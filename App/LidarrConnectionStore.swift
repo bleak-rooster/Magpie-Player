@@ -26,7 +26,7 @@ struct LidarrConnectionStore: LidarrConnectionStoring {
 
     static let standard = LidarrConnectionStore(keychain: SessionStore.standard.keychain)
 
-    private static let key = "lidarr.connection"
+    static let key = "lidarr.connection"
 
     func save(_ connection: LidarrConnection) throws {
         try keychain.set(JSONEncoder().encode(connection), for: Self.key)
@@ -52,7 +52,7 @@ struct ListenBrainzTokenStore: ListenBrainzTokenStoring {
 
     static let standard = ListenBrainzTokenStore(keychain: SessionStore.standard.keychain)
 
-    private static let key = "listenbrainz.token"
+    static let key = "listenbrainz.token"
 
     func save(_ token: String) throws { try keychain.set(Data(token.utf8), for: Self.key) }
 
