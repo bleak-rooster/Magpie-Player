@@ -142,12 +142,6 @@ struct SessionStore: SessionStoring {
             return Self.loadFailure(error)
         }
         guard let saved = Self.decode(endpoint: e, credentials: c, allowsPlain: mode == .local) else { return .none }
-        // K1 re-review 2 (P3): a shared sign-in adopted here (after a clean-up, or on joining) is recorded as this
-        // device's account, so a later change of account elsewhere is still noticed at launch.
-        if mode == .shared, accountHere() == nil,
-           let account = try? JSONEncoder().encode(SessionAccount(saved.endpoint, saved.credentials)) {
-            try? keychain.pinned(to: .local).set(account, for: Self.accountHereKey)
-        }
         return .session(saved)
     }
 
