@@ -5,7 +5,10 @@ let package = Package(
     name: "MagpieKit",
     platforms: [.iOS(.v26), .macOS(.v27)],
     products: [
-        .library(name: "MagpieCore", targets: ["MagpieCore"]),
+        // Round 32 C1 (owner, 2026-12-06): MagpieTransfer rides in the MagpieCore product too, so the app (which links
+        // MagpieCore through project.yml) can import it without a project change; the TV links it on its own (D429).
+        .library(name: "MagpieCore", targets: ["MagpieCore", "MagpieTransfer"]),
+        .library(name: "MagpieTransfer", targets: ["MagpieTransfer"]),
         .library(name: "NavidromeKit", targets: ["NavidromeKit"]),
         .library(name: "ListenBrainzKit", targets: ["ListenBrainzKit"]),
         .library(name: "LidarrKit", targets: ["LidarrKit"]),
@@ -36,8 +39,12 @@ let package = Package(
         .target(name: "Playback", dependencies: ["MagpieCore"]),
         .target(name: "DesignSystem", dependencies: ["MagpieCore"]),
         .target(name: "CarPlayUI", dependencies: ["MagpieCore", "Playback", "DesignSystem", "Search"]),
-        .target(name: "MagpieTestSupport", dependencies: ["MagpieCore", "AurralKit"]),
+        // Round 32 C1 (owner, 2026-12-06): the settings transfer (a versioned, bounded snapshot of choices kept in iCloud's
+        // key-value store). MagpieCore only: the TV links it and never a write-capable module (D429).
+        .target(name: "MagpieTransfer", dependencies: ["MagpieCore"]),
+        .target(name: "MagpieTestSupport", dependencies: ["MagpieCore", "AurralKit", "MagpieTransfer"]),
         .testTarget(name: "MagpieCoreTests", dependencies: ["MagpieCore", "MagpieTestSupport"]),
+        .testTarget(name: "MagpieTransferTests", dependencies: ["MagpieTransfer", "MagpieCore", "MagpieTestSupport"]),
         .testTarget(name: "NavidromeKitTests",
                     dependencies: ["NavidromeKit", "MagpieCore", "MagpieTestSupport"],
                     resources: [.copy("../Fixtures/navidrome")]),
