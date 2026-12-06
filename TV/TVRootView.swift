@@ -1,0 +1,66 @@
+import SwiftUI
+
+/// Round 32 T1 (owner, 2026-12-06): set-up until signed in, then the tabs along the top (plan §5.2; D463): Now Playing
+/// (only while something is queued), Home, Playlists, Library, Search (the system search tab), Settings. Launch opens
+/// Home. Each tab's screen is its own file under `TV/Screens/<Tab>/`, owned by a later workstream.
+struct TVRootView: View {
+    @Environment(TVModel.self) private var model
+
+    var body: some View {
+        switch model.phase {
+        case .signedOut: TVWelcomeView()
+        case .signedIn: TVTabs()
+        }
+    }
+}
+
+enum TVTab: Hashable {
+    case nowPlaying, home, playlists, library, search, settings
+}
+
+private struct TVTabs: View {
+    @Environment(TVModel.self) private var model
+    @State private var selection: TVTab = .home
+
+    var body: some View {
+        TabView(selection: $selection) {
+            if model.nowPlaying.hasQueue {
+                Tab("Now Playing", systemImage: "play.circle", value: TVTab.nowPlaying) { TVNowPlayingScreen() }
+                    .accessibilityIdentifier("tv-tab-now-playing")
+            }
+            Tab("Home", systemImage: "house", value: TVTab.home) { TVHomeScreen() }
+                .accessibilityIdentifier("tv-tab-home")
+            Tab("Playlists", systemImage: "music.note.list", value: TVTab.playlists) { TVPlaylistsScreen() }
+                .accessibilityIdentifier("tv-tab-playlists")
+            Tab("Library", systemImage: "square.stack", value: TVTab.library) { TVLibraryScreen() }
+                .accessibilityIdentifier("tv-tab-library")
+            Tab(value: TVTab.search, role: .search) { TVSearchScreen() }
+                .accessibilityIdentifier("tv-tab-search")
+            Tab("Settings", systemImage: "gearshape", value: TVTab.settings) { TVSettingsScreen() }
+                .accessibilityIdentifier("tv-tab-settings")
+        }
+        // Round 32 T3 hook: when the queue empties while Now Playing is chosen, go back to Home.
+        .onChange(of: model.nowPlaying.hasQueue) { _, queued in
+            if !queued, selection == .nowPlaying { selection = .home }
+        }
+    }
+}
+
+/// Round 32 T1: the frame every placeholder tab shares until its workstream fills it: a heading and one plain line,
+/// nothing focusable (no dead buttons).
+struct TVPlaceholder: View {
+    let title: String
+    let line: String
+    let symbol: String
+
+    var body: some View {
+        VStack(spacing: 24) {
+            Image(systemName: symbol).font(.system(size: 80)).accessibilityHidden(true)
+            Text(title).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            Text(line).font(.body).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.horizontal, 80)
+        .accessibilityElement(children: .combine)
+    }
+}

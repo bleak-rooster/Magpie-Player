@@ -10,6 +10,10 @@ cp "${CHECK_WRITES:-scripts/check-writes.sh}" "$work/scripts/check-writes.sh"
 rsync -a --exclude '.build' Packages/MagpieKit/Sources "$work/Packages/MagpieKit/"
 rsync -a --exclude 'dd' App "$work/"
 mkdir -p "$work/Packages/MagpieKit/Tests"
+# Round 32 T0 (PD10; D454): the TV's no-write pin reads the TV sources, the package manifest and project.yml.
+cp Packages/MagpieKit/Package.swift "$work/Packages/MagpieKit/"
+cp project.yml "$work/"
+[ -d TV ] && rsync -a TV "$work/"
 
 "$work/scripts/check-writes.sh" >/dev/null 2>&1 || { echo "selftest: the clean copy fails check-writes" >&2; exit 1; }
 
@@ -817,6 +821,41 @@ for entry in "${e4_inplace[@]}"; do
   cp "$file.orig" "$file"; rm -f "$file.orig"
 done
 planted+=("${e4_inplace[@]}")
+
+# Round 32 T0 (PD10; D454): the Apple TV links no write-capable or discovery module. Each spelling of an import in a
+# TV source or a TV package module, a TVCore or Browse dependency in Package.swift, and a product on the MagpieTV
+# target in project.yml must fail.
+mkdir -p "$work/TV"
+[ -f "$work/TV/TVModel.swift" ] || printf 'import Foundation\n' > "$work/TV/TVModel.swift"
+"$work/scripts/check-writes.sh" >/dev/null 2>&1 || { echo "selftest: the clean copy with TV/ fails check-writes" >&2; exit 1; }
+pd10_inplace=(
+  "TV/TVModel.swift|append|import LidarrKit"
+  "TV/TVModel.swift|append|@testable import Search"
+  "TV/TVModel.swift|append|@_exported import AurralKit"
+  "TV/TVModel.swift|append|import struct Requests.RequestRunner"
+  "TV/TVModel.swift|append|  import SlskdKit;"
+  "Packages/MagpieKit/Sources/TVCore/TVCore.swift|append|import ListenBrainzKit"
+  "Packages/MagpieKit/Sources/Browse/LetterIndex.swift|append|import MatchIndex"
+  "Packages/MagpieKit/Sources/TVCore/TVCore.swift|append|import CarPlayUI"
+  "Packages/MagpieKit/Package.swift|sed|s/\.target(name: \"TVCore\", dependencies: \[\"MagpieCore\"/.target(name: \"TVCore\", dependencies: [\"Requests\", \"MagpieCore\"/"
+  "Packages/MagpieKit/Package.swift|sed|s/\.target(name: \"Browse\", dependencies: \[\"MagpieCore\"\]/.target(name: \"Browse\", dependencies: [\"MagpieCore\", \"Search\"]/"
+  "project.yml|sed|/^  MagpieTV:$/,/^  [A-Za-z]/s/^\(        product: \)TVCore$/\1LidarrKit/"
+)
+for entry in "${pd10_inplace[@]}"; do
+  rel="${entry%%|*}" rest="${entry#*|}"
+  mode="${rest%%|*}" text="${rest#*|}"
+  file="$work/$rel"
+  cp "$file" "$file.orig"
+  if [ "$mode" = append ]; then printf '%s\n' "$text" >> "$file"; else sed -i '' "$text" "$file"; fi
+  if cmp -s "$file.orig" "$file"; then echo "selftest: the plant didn't apply: $entry" >&2; failed=1
+  elif out=$("$work/scripts/check-writes.sh" 2>&1); then
+    echo "selftest: NOT caught: $entry" >&2; failed=1
+  elif ! grep -qE 'G1:.*PD10' <<< "$out"; then
+    echo "selftest: failed without a PD10 reason: $entry" >&2; failed=1
+  fi
+  cp "$file.orig" "$file"; rm -f "$file.orig"
+done
+planted+=("${pd10_inplace[@]}")
 
 [ "$failed" = 0 ] || exit 1
 echo "check-writes selftest: all ${#planted[@]} planted violations and ${#weakened[@]} allow-list weakenings caught; the clean tree passes"

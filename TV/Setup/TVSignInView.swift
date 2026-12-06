@@ -1,0 +1,123 @@
+import SwiftUI
+import TVCore
+
+/// Round 32 T1 (owner, 2026-12-06): the TV's typed sign-in (plan §5.3, PD18; D458, D460, D461): Navidrome or the
+/// Aurral library (R29 E1), the address, username and password; the phone's words and consent gate. Nothing is saved
+/// until the server takes the sign-in; a public plain-http address asks before anything is sent.
+struct TVSignInView: View {
+    @Environment(TVModel.self) private var model
+    @State private var source: TVLibrarySource = .navidrome
+    @State private var address = ""
+    @State private var username = ""
+    @State private var password = ""
+    @State private var isSigningIn = false
+    @State private var error: String?
+    /// Plain-http public addresses waiting for "Send Anyway".
+    @State private var unencrypted: [URL] = []
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 32) {
+                Text("Sign in to your music server")
+                    .font(.title2.weight(.bold))
+                    .accessibilityAddTraits(.isHeader)
+                row("Your library from") {
+                    Picker("Your library from", selection: $source) {
+                        Text("Navidrome").tag(TVLibrarySource.navidrome)
+                        Text("Aurral").tag(TVLibrarySource.aurral)
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("tv-sign-in-source")
+                }
+                row("Server address") {
+                    TextField("https://music.example", text: $address)
+                        .textContentType(.URL)
+                        .keyboardType(.URL)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                        .accessibilityLabel("Server address")
+                        .accessibilityIdentifier("tv-sign-in-address")
+                }
+                row("Username") {
+                    TextField("Username", text: $username)
+                        .textContentType(.username)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                        .accessibilityIdentifier("tv-sign-in-username")
+                }
+                row("Password") {
+                    SecureField("Password", text: $password)
+                        .textContentType(.password)
+                        .accessibilityIdentifier("tv-sign-in-password")
+                }
+                HStack {
+                    Spacer().frame(width: Self.labelWidth)
+                    Button {
+                        Task { await signIn() }
+                    } label: {
+                        HStack(spacing: 16) {
+                            if isSigningIn { ProgressView() }
+                            Text(isSigningIn ? "Signing In…" : "Sign In")
+                        }
+                        .frame(minWidth: 300)
+                    }
+                    .disabled(isSigningIn)
+                    .accessibilityIdentifier("tv-sign-in-button")
+                }
+                if let error {
+                    Label(error, systemImage: "exclamationmark.triangle.fill")
+                        .font(.callout)
+                        .accessibilityIdentifier("tv-sign-in-error")
+                }
+                Label("Tip: your iPhone can type for you — a prompt appears on it when a field is chosen.",
+                      systemImage: "iphone")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 80)
+            .padding(.vertical, 60)
+        }
+        .onChange(of: error) { _, new in
+            if let new { AccessibilityNotification.Announcement(new).post() }
+        }
+        .alert(TVSignInCopy.plainHTTPTitle, isPresented: Binding(
+            get: { !unencrypted.isEmpty }, set: { if !$0 { unencrypted = [] } })
+        ) {
+            Button(TVSignInCopy.plainHTTPConfirm, role: .destructive) {
+                model.allowPlainHTTP(unencrypted)
+                unencrypted = []
+                Task { await signIn() }
+            }
+            .accessibilityIdentifier("tv-sign-in-plain-http-confirm")
+            Button("Cancel", role: .cancel) { unencrypted = [] }
+        } message: {
+            Text(TVSignInCopy.plainHTTPMessage + "\n\n" + unencrypted.map { $0.host ?? $0.absoluteString }.joined(separator: ", "))
+        }
+    }
+
+    private static let labelWidth: CGFloat = 360
+
+    private func row(_ label: String, @ViewBuilder _ field: () -> some View) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 24) {
+            Text(label)
+                .font(.headline)
+                .frame(width: Self.labelWidth, alignment: .leading)
+                .accessibilityHidden(true)
+            field()
+        }
+    }
+
+    private func signIn() async {
+        guard !isSigningIn else { return }
+        isSigningIn = true
+        defer { isSigningIn = false }
+        error = nil
+        do {
+            try await model.signIn(TVSignInForm(source: source, address: address, username: username, password: password))
+        } catch TVSignInError.consentRequired(let urls) {
+            unencrypted = urls
+        } catch {
+            self.error = TVSignInCopy.message(for: error, source: source)
+        }
+    }
+}

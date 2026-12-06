@@ -1,4 +1,4 @@
-#if os(iOS)
+#if os(iOS) || os(tvOS)
 import AVFoundation
 import Foundation
 
@@ -46,7 +46,7 @@ public enum AudioSessionEvents {
                                      began: @escaping @MainActor () -> Void,
                                      ended: @escaping @MainActor (_ shouldResume: Bool) -> Void) -> [NSObjectProtocol] {
         let center = NotificationCenter.default
-        if #available(iOS 27, *) {
+        if #available(iOS 27, tvOS 27, *) {   // Round 32 T0 (D457): the same pair on tvOS 27, the classic one on tvOS 26
             return [
                 center.addObserver(forName: AVAudioSession.didBecomeInactiveNotification, object: session,
                                    queue: .main) { _ in

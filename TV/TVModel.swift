@@ -1,0 +1,82 @@
+import Foundation
+import MagpieCore
+import NavidromeKit
+import Observation
+import TVCore
+
+/// Round 32 T1 (owner, 2026-12-06): the Apple TV app's state (PD9; D458). Small on purpose: no Lidarr, Aurral
+/// discovery, downloads or CarPlay (PD10, PD12, PD14). It owns the session and hands it to the three parts later
+/// workstreams own, each in its own file: `library` (T2), `nowPlaying` (T3) and `settings` (T4).
+@MainActor @Observable
+final class TVModel {
+    enum Phase: Equatable {
+        /// No sign-in saved: the welcome and typed sign-in (plan §5.3).
+        case signedOut
+        /// A sign-in the server took, now or at an earlier launch.
+        case signedIn
+    }
+
+    private(set) var phase: Phase = .signedOut
+    private(set) var session: TVSavedSession?
+    private(set) var client: NavidromeClient?
+
+    let library: TVLibraryModel
+    let nowPlaying: TVNowPlayingModel
+    let settings: TVSettingsModel
+
+    let store: TVSessionStoring
+    let transport: HTTPTransport
+    let consent: PlainHTTPConsent
+
+    init(store: TVSessionStoring = TVSessionStore.standard,
+         transport: HTTPTransport = URLSessionTransport(),
+         defaults: UserDefaults = .standard) {
+        self.store = store
+        self.transport = transport
+        consent = PlainHTTPConsent(defaults: defaults)
+        settings = TVSettingsModel(defaults: defaults)
+        library = TVLibraryModel()
+        nowPlaying = TVNowPlayingModel(quality: settings.streamingQuality)
+        settings.onQualityChange = { [nowPlaying] in nowPlaying.qualityChanged($0) }
+        restore()
+    }
+
+    /// A saved sign-in opens the library at once; reads that fail say so on their own screen (plan §5.11, T2/T4).
+    private func restore() {
+        guard let saved = store.load() else { return }
+        apply(saved, client: saved.makeClient(transport: transport))
+    }
+
+    // MARK: - Sign in / out
+
+    /// The typed sign-in (D458): saved only once the server took it. Throws `TVSignInError.consentRequired` for a
+    /// public plain-http address the owner hasn't allowed yet; `allowPlainHTTP` then a retry sends it.
+    func signIn(_ form: TVSignInForm) async throws {
+        let result = try await TVSignIn(transport: transport, store: store, rules: .phone(consent: consent)).signIn(form)
+        apply(result.session, client: result.client)
+    }
+
+    /// "Send Anyway": the owner allows these plain-http addresses on this TV (security H2).
+    func allowPlainHTTP(_ urls: [URL]) {
+        consent.grant(urls)
+    }
+
+    /// Forgets the sign-in on this TV and stops the music. Round 32 T4 hook: Settings' Sign Out (plan §5.10) calls this.
+    func signOut() {
+        store.clear()
+        session = nil
+        client = nil
+        phase = .signedOut
+        library.sessionChanged(client: nil, source: nil)
+        nowPlaying.sessionChanged(client: nil)
+    }
+
+    private func apply(_ saved: TVSavedSession, client: NavidromeClient) {
+        session = saved
+        self.client = client
+        phase = .signedIn
+        library.sessionChanged(client: client, source: saved.source)
+        nowPlaying.sessionChanged(client: client)
+        // Round 32 T4 hook: the settings offer after a sign-in ("Use settings from your iPhone?", C1's snapshot).
+    }
+}
