@@ -15,6 +15,8 @@ public final class TVPagedWindow<Item: Sendable> {
     private var next = 0
     private var end = false
     private var jumps = 0
+    /// The letter seek in flight (L1): cancelled when another letter is chosen.
+    private var seekTask: Task<Int, Error>?
     public let list: TVLetterList<Item>
 
     public init(_ list: TVLetterList<Item>) { self.list = list }
@@ -43,11 +45,18 @@ public final class TVPagedWindow<Item: Sendable> {
 
     /// Fix round 1 (I1): the token is taken before the seek, so a later letter outranks an earlier one whichever seek
     /// answers first; the page read keeps that token. A seek that fails offers Try Again.
+    /// Round 32 TV security fix round (L1): the previous letter's seek is cancelled first, so its single-row reads stop
+    /// (`LetterIndex.seek` checks for cancellation before each one) instead of running on behind the new letter.
     public func jump(to letter: String) async {
+        seekTask?.cancel()
         jumps += 1
         let token = jumps
+        let list = list
+        let task = Task { try await list.offset(for: letter) }
+        seekTask = task
         do {
-            let offset = try await list.offset(for: letter)
+            let offset = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
+            if token == jumps { seekTask = nil }
             guard token == jumps else { return }
             await read(from: offset, token: token)
         } catch {

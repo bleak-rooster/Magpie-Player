@@ -210,6 +210,22 @@ public actor NavidromeClient {
         return body
     }
 
+    /// Round 32 TV security fix round (M1; D454): the most `X-Total-Count` is believed to be. No library is that big;
+    /// the cap keeps every pager's and the A–Z seek's offset arithmetic far from `Int.max`.
+    static let maxTotalCount = 50_000_000
+
+    /// The native API's `X-Total-Count`, clamped to `0...maxTotalCount` (a negative count is 0); nil when the header
+    /// is missing or isn't a number (callers treat that as "not known", as before).
+    static func totalCount(_ response: HTTPURLResponse) -> Int? {
+        guard let header = response.value(forHTTPHeaderField: "X-Total-Count") else { return nil }
+        let text = header.trimmingCharacters(in: .whitespaces)
+        if let value = Int(text) { return min(max(value, 0), maxTotalCount) }
+        // A number too long for Int: all digits (with an optional sign) is a huge count, either way past the cap.
+        let digits = text.hasPrefix("-") || text.hasPrefix("+") ? text.dropFirst() : Substring(text)
+        guard !digits.isEmpty, digits.allSatisfy({ $0.isASCII && $0.isNumber }) else { return nil }
+        return text.hasPrefix("-") ? 0 : maxTotalCount
+    }
+
     /// A body that isn't JSON at all (a proxy's HTML sign-in page, a captive portal, nothing) is
     /// `unexpectedResponse`; JSON in a shape Magpie can't read is `unexpectedData`.
     static func decode<T: Decodable>(_ type: T.Type, _ data: Data) throws -> T {
@@ -609,7 +625,7 @@ public actor NavidromeClient {
         let rows = try Self.decode([NativeSong].self, data)
         let songs = rows.filter { $0.missing != true }.map(Mapping.song)
         // Without the header (a proxy dropped it), a full page means there may be more; a short one is the end.
-        let total = response.value(forHTTPHeaderField: "X-Total-Count").flatMap { Int($0) }
+        let total = Self.totalCount(response)
             ?? (rows.count < end - start ? start + rows.count : end + 1)
         return (songs, total)
     }
@@ -622,7 +638,7 @@ public actor NavidromeClient {
                      URLQueryItem(name: "_sort", value: "title"), URLQueryItem(name: "_order", value: "ASC")] + libraryItem
         let (data, response) = try await native("api/song", query)
         let rows = try Self.decode([NativeSong].self, data)
-        let total = response.value(forHTTPHeaderField: "X-Total-Count").flatMap { Int($0) }
+        let total = Self.totalCount(response)
         return SongTitleRow(title: rows.first.map { $0.title ?? "" }, total: total)
     }
 
@@ -652,7 +668,7 @@ public actor NavidromeClient {
                 songs.append(song)
             }
             start += pageSize
-            let total = response.value(forHTTPHeaderField: "X-Total-Count").flatMap { Int($0) }
+            let total = Self.totalCount(response)
             if rows.count < pageSize || total.map({ start >= $0 }) == true { return LibrarySongs(songs: songs, complete: true) }
         }
         return LibrarySongs(songs: songs, complete: false)
@@ -725,7 +741,7 @@ public actor NavidromeClient {
                 artists.append(Mapping.artist(row))
             }
             start += pageSize
-            let total = response.value(forHTTPHeaderField: "X-Total-Count").flatMap { Int($0) }
+            let total = Self.totalCount(response)
             if rows.count < pageSize || total.map({ start >= $0 }) == true { break }
         }
         return artists
@@ -759,7 +775,7 @@ public actor NavidromeClient {
         let (data, response) = try await native("api/album", items + libraryItem)
         let rows = try Self.decode([NativeAlbum].self, data)
         // Without the header (a proxy dropped it), a full page means there may be more; a short one is the end.
-        let total = response.value(forHTTPHeaderField: "X-Total-Count").flatMap { Int($0) }
+        let total = Self.totalCount(response)
             ?? (rows.count < end - start ? start + rows.count : end + 1)
         return GenreAlbumPage(albums: rows.filter { $0.missing != true }.map(Mapping.album), total: total)
     }

@@ -82,4 +82,39 @@ private func list(gate: SeekGate, failPagesFrom: Int? = nil) -> TVLetterList<Str
         #expect(window.items.count == 10)
         #expect(!window.loading)
     }
+
+    /// Round 32 TV security fix round (L1): a new letter cancels the previous letter's seek, so its reads stop at once
+    /// instead of running on (about 2·log2 of the count) behind the new one.
+    @Test func aNewJumpCancelsThePreviousSeeksReads() async {
+        let gate = SeekGate(), reads = ReadCounter()
+        let names = (0..<1000).map { String(UnicodeScalar(UInt8(65 + $0 * 26 / 1000))) + " \($0)" }
+        let list = TVLetterList<String>(pageSize: 10, read: { start, size in
+            .init(items: (start..<(start + size)).map { "row \($0)" }, next: start + size, end: false)
+        }, seek: { letter in
+            try await LetterIndex.seek(letter, total: names.count) { offset in
+                let count = await reads.bump(letter)
+                if letter == "M", count == 1 { await gate.wait("M") }   // the first seek is held on its first read
+                return offset < names.count ? names[offset] : nil
+            }
+        })
+        let window = TVPagedWindow(list)
+        let first = Task { await window.jump(to: "M") }
+        await gate.whenWaiting("M")
+        await window.jump(to: "T")
+        await gate.release("M")
+        await first.value
+        #expect(await reads.count("M") == 1, "the earlier seek read nothing more once a new letter was chosen")
+        #expect(await reads.count("T") > 1)
+        #expect(window.items.first?.hasPrefix("row ") == true)
+        #expect(!window.loading)
+    }
+}
+
+private actor ReadCounter {
+    private var counts: [String: Int] = [:]
+    func bump(_ letter: String) -> Int {
+        counts[letter, default: 0] += 1
+        return counts[letter, default: 0]
+    }
+    func count(_ letter: String) -> Int { counts[letter] ?? 0 }
 }

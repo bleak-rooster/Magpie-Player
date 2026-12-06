@@ -129,7 +129,9 @@ public enum LetterIndex {
         }
         var lo = 0, hi: Int
         if let total {
-            hi = max(total, 0)
+            // Round 32 TV security fix round (M1; D454): a hostile total (`X-Total-Count: 9223372036854775807`) can't
+            // push an offset near `Int.max`, where the look-ahead's `offset + lookahead` would trap.
+            hi = min(max(total, 0), Int.max / 4)
         } else if try await reaches(0) {
             hi = 0
         } else {

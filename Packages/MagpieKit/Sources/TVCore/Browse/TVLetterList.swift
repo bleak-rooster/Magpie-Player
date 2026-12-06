@@ -26,6 +26,16 @@ public struct TVLetterList<Item: Sendable>: Sendable {
 
     /// The first offset filed at or after `letter` in the server's order.
     public func offset(for letter: String) async throws -> Int { try await seek(letter) }
+
+    /// Round 32 TV security fix round (M1; D454): the offset after a page from `start`; nil when it would pass
+    /// `Int.max` (a hostile total or offset), which the readers treat as the list's end.
+    static func after(_ start: Int, _ size: Int) -> Int? {
+        let (next, overflow) = start.addingReportingOverflow(size)
+        return overflow ? nil : next
+    }
+
+    /// The empty last page an overflowing offset gets.
+    static func ended(at start: Int) -> Page { Page(items: [], next: start, end: true) }
 }
 
 extension TVLetterList where Item == Song {
@@ -34,13 +44,15 @@ extension TVLetterList where Item == Song {
     public static func songs(_ client: NavidromeClient, pageSize: Int = 100) -> TVLetterList<Song> {
         if client.flavour.isAurral {
             return TVLetterList(pageSize: pageSize, hasRail: false, read: { start, size in
+                guard let next = after(start, size) else { return ended(at: start) }
                 let songs = try await client.search("", songCount: size, albumCount: 0, artistCount: 0, songOffset: start).songs
-                return Page(items: songs, next: start + size, end: songs.count < size)
+                return Page(items: songs, next: next, end: songs.count < size)
             }, seek: { _ in throw NavidromeError.notOnThisServer })
         }
         return TVLetterList(pageSize: pageSize, read: { start, size in
-            let page = try await client.songsPage(start: start, end: start + size, sort: "title")
-            return Page(items: page.songs, next: start + size, end: start + size >= page.total)
+            guard let next = after(start, size) else { return ended(at: start) }
+            let page = try await client.songsPage(start: start, end: next, sort: "title")
+            return Page(items: page.songs, next: next, end: next >= page.total)
         }, seek: { letter in
             let total = try await client.songTitle(at: 0).total
             return try await LetterIndex.seek(letter, total: total) { try await client.songTitle(at: $0).title }
@@ -52,8 +64,9 @@ extension TVLetterList where Item == Album {
     /// Albums A–Z (`getAlbumList2?type=alphabeticalByName`, Navidrome's articles dropped); a short page is the end.
     public static func albums(_ client: NavidromeClient, pageSize: Int = 60) -> TVLetterList<Album> {
         TVLetterList(pageSize: pageSize, read: { start, size in
+            guard let next = after(start, size) else { return ended(at: start) }
             let albums = try await client.albumList(.alphabeticalByName, size: size, offset: start)
-            return Page(items: albums, next: start + size, end: albums.count < size)
+            return Page(items: albums, next: next, end: albums.count < size)
         }, seek: { letter in
             try await LetterIndex.seek(letter, total: nil, ignoringArticles: LetterIndex.navidromeArticles) {
                 try await client.albumList(.alphabeticalByName, size: 1, offset: $0).first?.name
