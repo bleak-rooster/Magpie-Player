@@ -43,7 +43,8 @@ import UIKit
     /// Fix round: sign-out erases this account's downloads, so it asks first.
     @Test func signOutAsksFirst() {
         #expect(AccountCopy.signOutTitle == "Sign out?")
-        #expect(AccountCopy.signOutMessage == "Songs downloaded to this phone will be removed.")
+        // Round 32 I2/K1 (D450): the device's own word ("this phone" on an iPhone, "this iPad" on an iPad).
+        #expect(AccountCopy.signOutMessage == "Songs downloaded to \(DeviceCopy.thisPhone) will be removed.")
         #expect(AccountCopy.signOutConfirm == "Sign Out")
     }
 

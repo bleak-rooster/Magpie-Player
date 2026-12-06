@@ -22,7 +22,7 @@ extension TVModel {
             let suite = "com.bleak-rooster.magpie.tv.uitest"
             UserDefaults().removePersistentDomain(forName: suite)
             let store = TVSessionStore(keychain: .init(service: "com.bleak-rooster.magpie.tv.uitest.session"))
-            store.clear()
+            try? store.clear()   // R32T01 fix round 1 (M5): a test leftover; the test starts signed out either way.
             return TVModel(store: store, defaults: UserDefaults(suiteName: suite) ?? .standard)
         }
         #endif
