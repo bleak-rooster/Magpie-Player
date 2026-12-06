@@ -36,6 +36,26 @@ Two build variants:
 12. **CarPlay.** Request the CarPlay audio entitlement at developer.apple.com/contact/carplay (sign in, choose Audio, describe Magpie as a music player for your own server). Approval takes days to weeks. Granted (2026-11-05): `scripts/archive.sh --team AB12CD34EF --build N --upload` now carries it by default, and `MAGPIE_CARPLAY` is `YES` in `project.yml`, so runs from Xcode on your phone have CarPlay too. If CarPlay is ever revoked, archive with `--no-carplay`.
 13. **CarPlay without a car.** Download **Additional Tools for Xcode** (developer.apple.com/download/all), open **CarPlay Simulator**, connect the iPhone by cable, and Magpie appears once it carries the entitlement. The Xcode iOS simulator (I/O › External Displays › CarPlay) always works: simulator builds carry the entitlement.
 
+## Apple TV (round 32, D489–D492)
+
+The Apple TV app is the same app as the phone's: the same bundle id (`com.bleak-rooster.magpie`), so it joins the existing App Store Connect record and is one purchase on both (universal purchase). It installs on tvOS 26.0 and newer. Its build numbers are counted separately from the phone's, so the first TV upload can be build 1.
+
+1. **Add the tvOS platform to the app record (once).** appstoreconnect.apple.com › Apps › your Magpie record › in the sidebar, next to iOS App, `+` (Add Platform) › tvOS. No new record and no new bundle id: the TV builds land in the same app.
+2. **iCloud key-value storage on the App ID (once).** The TV is signed with `com.apple.developer.ubiquity-kvstore-identifier` (`TV/MagpieTV.entitlements`), for "Use settings from your iPhone". With `-allowProvisioningUpdates` automatic signing adds the capability to the App ID itself; if Xcode says the profile lacks it, turn on developer.apple.com › Identifiers › `com.bleak-rooster.magpie` › iCloud (key-value storage) and run again.
+3. **Archive and upload.**
+   ```sh
+   scripts/archive.sh --platform tvos --team AB12CD34EF --build 1 --upload
+   ```
+   This archives scheme `MagpieTV` for `generic/platform=tvOS`, signed automatically while archiving so the key-value entitlement is carried, then uploads as the phone's builds do. Before uploading it runs the package suite and the TV suite in Release (`scripts/test-tv.sh --release`); `--skip-release-tests` skips them when they already passed on this commit. Without `--upload` it exports the build to `build/testflight-tvos/export/` for Transporter. `--carplay` and `--no-carplay` don't apply to the TV.
+   - **"Your team has no devices"** (or a missing profile): signing while archiving makes a development profile, which may need an Apple TV registered to the team. Register it at developer.apple.com › Devices › `+` (platform tvOS; its identifier is in Xcode › Window › Devices and Simulators once the TV is paired: on the TV, Settings › Remotes and Devices › Remote App and Devices). Or, to get a build up now, add `--sign-at-export`: the archive is made unsigned and the export signs it for App Store Connect, as the phone's `--no-carplay` build. That build carries no key-value entitlement, so the TV can't offer the iPhone's settings until a build signed the normal way; everything else works.
+   - Check what it is signed with: `codesign -d --entitlements - build/testflight-tvos/Magpie.xcarchive/Products/Applications/Magpie.app` shows `com.apple.developer.ubiquity-kvstore-identifier` and never `carplay-audio`.
+4. **TestFlight.** The TV build appears under TestFlight › tvOS builds after processing. Add it to the same internal group; on the Apple TV, install the **TestFlight** app from the App Store, sign in with the same Apple Account, and install Magpie.
+5. **First run on the TV.** Sign in by typing the server address, username and password with the remote (the TV keeps its own sign-in in its own Keychain). Plain `http://` works as on the phone, with the same "This address isn't encrypted." question outside home or Tailscale.
+
+What the TV build carries (`scripts/check-release.sh` archives it unsigned and checks each): the phone's bundle id, tvOS 26.0, the TV device family only, background audio, the Local Network line, ATS with only `NSAllowsArbitraryLoads`, the key-value entitlement and no CarPlay, the layered app icon (400×240 and the App Store's 1280×768: back, middle and front layers) and both top shelf images (1920×720 and 2320×720), rendered by `scripts/render-tv-icons.swift` from the green cover (D44; the render is byte-for-byte reproducible and hash-pinned), and none of the modules that write to Lidarr, Aurral or slskd, make requests, or scrobble (PD10).
+
+Not certain: whether Xcode's automatic signing needs a registered Apple TV for the archive-time profile (it does for the phone's CarPlay build); `--sign-at-export` is the way round it. The TV app has no privacy manifest of its own yet (the phone's is `App/PrivacyInfo.xcprivacy`); if App Store Connect emails about required-reason APIs after the upload, it is that.
+
 ## Build 32: what to try
 
 Round 30, from your list of 13 (and the last fixes to round 29's getting music through Aurral). Playing your library from Aurral only reached your phone with build 31.

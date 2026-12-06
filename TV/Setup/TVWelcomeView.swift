@@ -7,10 +7,11 @@ struct TVWelcomeView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 40) {
-                // Round 32 T5 hook: the Magpie mark, 240 pt.
-                Image(systemName: "music.note.house")
-                    .font(.system(size: 160))
+                // Round 32 T5 hook (D491): the Magpie mark, 240 pt: the green cover (scripts/render-tv-icons.swift).
+                Image("MagpieMark")
+                    .resizable()
                     .frame(width: 240, height: 240)
+                    .clipShape(.rect(cornerRadius: 40))
                     .accessibilityHidden(true)
                 Text("Welcome to Magpie")
                     .font(.title.weight(.bold))

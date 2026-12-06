@@ -3,6 +3,8 @@
 # with signing off (scripts/archive.sh --unsigned): "testflight" (--no-carplay) and the default
 # "testflight-carplay". Then checks the built Info.plist (versions, ATS, export compliance, background
 # audio, icon), the privacy manifest, and which entitlements each variant would be signed with.
+# Round 32 T5 (D492): and a third, the Apple TV app (scripts/archive.sh --platform tvos --unsigned), checked by
+# check_tv below; its icon and top shelf are re-rendered and must match the checked-in, hash-pinned files (D491).
 set -euo pipefail
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 cd "$(dirname "$0")/.."
@@ -111,8 +113,116 @@ check_variant testflight no
 scripts/archive.sh --unsigned --build 7 --out "$out/testflight-carplay"
 check_variant testflight-carplay yes
 
+# Round 32 T5 (D492): the Apple TV app. Same bundle id as the phone (one app record, universal purchase), tvOS 26.0,
+# the TV family only, background audio, the Local Network line and the phone's ATS; signed with the iCloud key-value
+# entitlement and never the car's; the layered icon and both top shelf images compiled in; and none of the
+# write-capable or request modules linked (PD10: the TV links no writer).
+tv_forbidden_modules=(LidarrKit AurralKit SlskdKit Requests MatchIndex Search ListenBrainzKit)
+check_tv() {
+  local archive="$out/testflight-tvos/Magpie.xcarchive"
+  local app="$archive/Products/Applications/Magpie.app"
+  local plist="$app/Info.plist"
+  echo "== testflight-tvos"
+  [ -f "$plist" ] || { fail "tvos: no Info.plist in $app"; return; }
+  plutil -lint "$plist" >/dev/null || fail "tvos: Info.plist does not lint"
+  # Round 32 T5 review I1 (controller): the TV app carries its own privacy manifest (UserDefaults, boot time), as the phone.
+  if [ -f "$app/PrivacyInfo.xcprivacy" ]; then
+    plutil -lint "$app/PrivacyInfo.xcprivacy" >/dev/null || fail "tvos: PrivacyInfo.xcprivacy does not lint"
+    [ "$(pb NSPrivacyTracking "$app/PrivacyInfo.xcprivacy")" = "false" ] || fail "tvos: NSPrivacyTracking is not false"
+  else
+    fail "tvos: PrivacyInfo.xcprivacy not in the app bundle"
+  fi
+  [ "$(pb CFBundleShortVersionString "$plist")" = "$want_version" ] || fail "tvos: CFBundleShortVersionString is not $want_version"
+  [ "$(pb CFBundleVersion "$plist")" = "7" ] || fail "tvos: CFBundleVersion is not the --build number (7)"
+  [ "$(pb CFBundleIdentifier "$plist")" = "com.bleak-rooster.magpie" ] || fail "tvos: bundle id is not the phone's"
+  [ "$(pb CFBundleIdentifier "$plist")" = "$(pb CFBundleIdentifier "$out/testflight/Magpie.xcarchive/Products/Applications/Magpie.app/Info.plist")" ] \
+    || fail "tvos: bundle id differs from the iOS archive's"
+  [ "$(pb CFBundleSupportedPlatforms:0 "$plist")" = "AppleTVOS" ] || fail "tvos: not built for AppleTVOS"
+  [ "$(pb MinimumOSVersion "$plist")" = "26.0" ] || fail "tvos: MinimumOSVersion is not 26.0"
+  [ "$(pb UIDeviceFamily:0 "$plist")" = "3" ] && ! pb UIDeviceFamily:1 "$plist" >/dev/null || fail "tvos: UIDeviceFamily is not exactly [3]"
+  [ "$(pb NSAppTransportSecurity:NSAllowsArbitraryLoads "$plist")" = "true" ] || fail "tvos: lacks NSAllowsArbitraryLoads (as the phone)"
+  for k in NSAllowsLocalNetworking NSAllowsArbitraryLoadsInWebContent NSAllowsArbitraryLoadsForMedia; do
+    pb "NSAppTransportSecurity:$k" "$plist" >/dev/null && fail "tvos: $k present (tvOS would ignore arbitrary loads)"
+  done
+  [ "$(pb ITSAppUsesNonExemptEncryption "$plist")" = "false" ] || fail "tvos: ITSAppUsesNonExemptEncryption is not NO"
+  [ "$(pb UIBackgroundModes:0 "$plist")" = "audio" ] || fail "tvos: UIBackgroundModes audio missing"
+  pb NSLocalNetworkUsageDescription "$plist" >/dev/null || fail "tvos: NSLocalNetworkUsageDescription missing"
+  pb UIApplicationSceneManifest:UISceneConfigurations:CPTemplateApplicationSceneSessionRoleApplication "$plist" >/dev/null \
+    && fail "tvos: declares a CarPlay scene"
+  # The App Store rejects a tvOS build without the large app icon and the top shelf image.
+  [ "$(pb CFBundleIcons:CFBundlePrimaryIcon "$plist")" = "App Icon" ] || fail "tvos: no primary App Icon in Info.plist"
+  [ "$(pb TVTopShelfImage:TVTopShelfPrimaryImage "$plist")" = "Top Shelf Image" ] || fail "tvos: no top shelf image"
+  [ "$(pb TVTopShelfImage:TVTopShelfPrimaryImageWide "$plist")" = "Top Shelf Image Wide" ] || fail "tvos: no wide top shelf image"
+  [ -f "$app/Assets.car" ] || fail "tvos: Assets.car missing"
+  local names want
+  names="$(xcrun assetutil --info "$app/Assets.car" 2>/dev/null | /usr/bin/python3 -c '
+import json, sys
+print("\n".join(sorted({a.get("Name", "") for a in json.load(sys.stdin) if a.get("Name")})))' 2>/dev/null || true)"
+  for want in "App Icon" "App Icon/Back/Content" "App Icon/Middle/Content" "App Icon/Front/Content" \
+    "App Icon - App Store/Back/Content" "App Icon - App Store/Middle/Content" "App Icon - App Store/Front/Content" \
+    "Top Shelf Image" "Top Shelf Image Wide" MagpieMark; do
+    grep -qxF "$want" <<< "$names" || fail "tvos: Assets.car lacks \"$want\""
+  done
+
+  local ent
+  ent="$(cat "$out/testflight-tvos/entitlements-path")"
+  case "$ent" in
+    TV/MagpieTV.entitlements|"$(pwd)/TV/MagpieTV.entitlements") ;;
+    *) fail "tvos: signed with '$ent', not TV/MagpieTV.entitlements" ;;
+  esac
+  if [ -f "$ent" ]; then
+    plutil -lint "$ent" >/dev/null || fail "tvos: $ent does not lint"
+    d410_groups "$ent"
+    pb com.apple.developer.ubiquity-kvstore-identifier "$ent" >/dev/null || fail "tvos: $ent lacks the iCloud key-value entitlement"
+    pb com.apple.developer.carplay-audio "$ent" >/dev/null && fail "tvos: $ent carries carplay-audio"
+  else
+    fail "tvos: entitlements file '$ent' missing"
+  fi
+
+  # PD10: no write-capable or request module, as a framework or as a Swift symbol (the dSYM keeps the symbols the
+  # stripped binary lost; a module's mangled name is its length then its name). MagpieCore and TVCore must show, so
+  # an empty symbol table can't pass.
+  local dsym m count syms
+  dsym="$(find "$archive/dSYMs" -type f -path '*/DWARF/Magpie' 2>/dev/null | head -1)"
+  if [ -z "$dsym" ]; then
+    fail "tvos: no dSYM in the archive to check the linked modules"
+  else
+    syms="$(nm -a "$dsym" 2>/dev/null || true)"
+    for m in MagpieCore TVCore; do
+      grep -q "${#m}$m" <<< "$syms" || fail "tvos: $m symbols missing from the dSYM (the module check would be vacuous)"
+    done
+    for m in "${tv_forbidden_modules[@]}"; do
+      count="$(grep -c "${#m}$m" <<< "$syms" || true)"
+      [ "$count" = 0 ] || fail "tvos: links $m ($count symbols; PD10: the TV links no writer)"
+      [ ! -e "$app/Frameworks/$m.framework" ] || fail "tvos: embeds $m.framework"
+    done
+  fi
+  echo "   bundle id $(pb CFBundleIdentifier "$plist"), entitlements $ent, linked: none of ${tv_forbidden_modules[*]}"
+}
+
+# D491: the TV's icon and top shelf are what scripts/render-tv-icons.swift draws from the green cover (D44), byte for
+# byte, and the drawing itself is pinned: a change to it must update this hash on purpose.
+tv_icons_hash() {
+  (cd "$1" && find "App Icon & Top Shelf Image.brandassets" MagpieMark.imageset -type f | LC_ALL=C sort \
+    | while IFS= read -r f; do shasum -a 256 "$f"; done) | shasum -a 256 | cut -d' ' -f1
+}
+tv_icons_pinned=653609a778c61c0a38cbfc44aeb07d75cf002dd2a7007b79308ac7ed42aeffa0
+mkdir -p "$out/tv-icons"
+if xcrun swift scripts/render-tv-icons.swift "$out/tv-icons" >/dev/null; then
+  [ "$(tv_icons_hash "$out/tv-icons")" = "$(tv_icons_hash TV/Resources/Assets.xcassets)" ] \
+    || fail "TV/Resources/Assets.xcassets differs from a fresh scripts/render-tv-icons.swift render"
+  [ "$(tv_icons_hash TV/Resources/Assets.xcassets)" = "$tv_icons_pinned" ] \
+    || fail "the TV icons' hash is not the pinned one (D491); if the drawing changed on purpose, update tv_icons_pinned"
+else
+  fail "scripts/render-tv-icons.swift failed"
+fi
+
+scripts/archive.sh --platform tvos --unsigned --build 7 --out "$out/testflight-tvos"
+check_tv
+
 # The checked-in sources too: the manifest lints, and the simulator keeps CarPlay in every configuration.
 plutil -lint App/PrivacyInfo.xcprivacy >/dev/null || fail "App/PrivacyInfo.xcprivacy does not lint"
+plutil -lint TV/PrivacyInfo.xcprivacy >/dev/null || fail "TV/PrivacyInfo.xcprivacy does not lint"
 for config in Debug Release; do
   sim_ent="$(xcodebuild -project Magpie.xcodeproj -target Magpie -configuration "$config" -sdk iphonesimulator \
     -showBuildSettings 2>/dev/null | awk -F' = ' '$1 ~ /^ *CODE_SIGN_ENTITLEMENTS$/ {print $2}')"
@@ -123,17 +233,18 @@ done
 # only while the app stays the same app: bundle id com.bleak-rooster.magpie (checked above), no App Group and no
 # keychain access group (either would move where the data or the Keychain items live), and the same Keychain service
 # and background download session names. A change to any of these must be a conscious one with a migration.
-for ent in App/Magpie.entitlements App/MagpieNoCarPlay.entitlements; do d410_groups "$ent"; kvs_ok "$ent" "$ent"; done
+for ent in App/Magpie.entitlements App/MagpieNoCarPlay.entitlements TV/MagpieTV.entitlements; do d410_groups "$ent"; kvs_ok "$ent" "$ent"; done
 if grep -nE 'application-groups|keychain-access-groups' project.yml >/dev/null; then
   fail "project.yml names an App Group or keychain access group (D410)"
 fi
-# Fix round 1 (security CL2): the entitlements are only ever the two pinned files.
+# Fix round 1 (security CL2): the entitlements are only ever the two pinned files. Round 32 T5 (D492): and the Apple
+# TV app's own, TV/MagpieTV.entitlements (the key-value store; no groups, checked above and in check_tv).
 ent_values="$(grep -E '^[[:space:]]*"?(CODE_SIGN_ENTITLEMENTS|MAGPIE_ENTITLEMENTS_[A-Z]+)[^:]*"?:' project.yml \
   | sed -E 's/^[^:]*:[[:space:]]*//; s/[[:space:]]+$//' | sort -u)"
 want_values="$(printf '%s\n' 'App/Magpie.entitlements' 'App/MagpieNoCarPlay.entitlements' \
-  '$(MAGPIE_ENTITLEMENTS_$(MAGPIE_CARPLAY))' | sort -u)"
+  '$(MAGPIE_ENTITLEMENTS_$(MAGPIE_CARPLAY))' 'TV/MagpieTV.entitlements' | sort -u)"
 [ "$ent_values" = "$want_values" ] \
-  || fail "project.yml's CODE_SIGN_ENTITLEMENTS are not exactly the two pinned files (D410): $(echo $ent_values)"
+  || fail "project.yml's CODE_SIGN_ENTITLEMENTS are not exactly the pinned files (D410, D492): $(echo $ent_values)"
 grep -qE '^[[:space:]]*MAGPIE_ENTITLEMENTS_YES:[[:space:]]*App/Magpie\.entitlements[[:space:]]*$' project.yml \
   && grep -qE '^[[:space:]]*MAGPIE_ENTITLEMENTS_NO:[[:space:]]*App/MagpieNoCarPlay\.entitlements[[:space:]]*$' project.yml \
   || fail "MAGPIE_ENTITLEMENTS_YES/NO are not the pinned files (D410)"
