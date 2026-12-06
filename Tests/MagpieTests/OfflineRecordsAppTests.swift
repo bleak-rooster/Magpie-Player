@@ -299,7 +299,8 @@ private let extensionsJSON = Data(#"""
         #expect(await records(model).isEmpty)
         #expect(await model.offlineCatalog.albums().isEmpty)
         #expect(model.downloads!.store.directory != first, "another server is another folder")
-        #expect(!FileManager.default.fileExists(atPath: first.path), "the other server's folder went")
+        // Round 32 (controller): the old folder's removal finishes off the main actor, so poll with a deadline.
+        #expect(await eventually { !FileManager.default.fileExists(atPath: first.path) }, "the other server's folder went")
     }
 
     /// Task I1: a recorded album's cover is saved for offline; a song whose cover changed gets the new one.
