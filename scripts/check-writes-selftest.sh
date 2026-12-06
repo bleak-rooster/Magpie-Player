@@ -818,5 +818,28 @@ for entry in "${e4_inplace[@]}"; do
 done
 planted+=("${e4_inplace[@]}")
 
+# Round 32 C1 (owner, 2026-12-06, Q1; D429): iCloud's key-value store reached outside SettingsCloud.swift (from the app,
+# and by name in a string from another MagpieTransfer file), and the one store taken out of SettingsCloud.swift.
+c1_inplace=(
+  "App/AppModel+Home.swift|append|extension AppModel { func plantedKVS() { _ = NSUbiquitousKeyValueStore.default.synchronize() } }"
+  "Packages/MagpieKit/Sources/MagpieTransfer/SnapshotShelf.swift|append|let plantedKVSClass: AnyClass? = NSClassFromString(\"NSUbiquitousKeyValueStore\")"
+  "Packages/MagpieKit/Sources/MagpieTransfer/SettingsCloud.swift|sed|s/store = NSUbiquitousKeyValueStore.default/store = .default/"
+)
+for entry in "${c1_inplace[@]}"; do
+  rel="${entry%%|*}" rest="${entry#*|}"
+  mode="${rest%%|*}" text="${rest#*|}"
+  file="$work/$rel"
+  cp "$file" "$file.orig"
+  if [ "$mode" = append ]; then printf '%s\n' "$text" >> "$file"; else sed -i '' "$text" "$file"; fi
+  if cmp -s "$file.orig" "$file"; then echo "selftest: the plant didn't apply: $entry" >&2; failed=1
+  elif out=$("$work/scripts/check-writes.sh" 2>&1); then
+    echo "selftest: NOT caught: $entry" >&2; failed=1
+  elif ! grep -qE 'G1:' <<< "$out"; then
+    echo "selftest: failed without a G1 reason: $entry" >&2; failed=1
+  fi
+  cp "$file.orig" "$file"; rm -f "$file.orig"
+done
+planted+=("${c1_inplace[@]}")
+
 [ "$failed" = 0 ] || exit 1
 echo "check-writes selftest: all ${#planted[@]} planted violations and ${#weakened[@]} allow-list weakenings caught; the clean tree passes"

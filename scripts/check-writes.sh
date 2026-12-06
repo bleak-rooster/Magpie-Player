@@ -2151,5 +2151,19 @@ if [ -z "${G1_SRC:-}" ]; then
   [ "$e3_order" = "save send " ] || { echo "G1: $e3_mirror: the mirror sends to Navidrome before its pair is saved (D389): $e3_order" >&2; bad=1; }
 fi
 
+if [ -z "${G1_SRC:-}" ]; then
+  # Round 32 C1 (owner, 2026-12-06, Q1; D429): iCloud's key-value store holds the settings snapshot only, and one file
+  # touches it: MagpieTransfer/SettingsCloud.swift. Every other file, product or test, reaches it through the
+  # `SettingsCloud` protocol (tests through `FakeSettingsCloud` or `MemorySettingsCloud`, never real iCloud). Read on the
+  # raw files, so a mention in a string (`NSClassFromString`) or a comment counts too.
+  c1_kvs="Packages/MagpieKit/Sources/MagpieTransfer/SettingsCloud.swift"
+  c1_hits=$(grep -rlE --include='*.swift' 'NSUbiquitousKeyValueStore|NSUbiquitousKeyValue|ubiquitousKeyValue' \
+    App Packages/MagpieKit/Sources Packages/MagpieKit/Tests Tests | sort -u || true)
+  [ "$c1_hits" = "$c1_kvs" ] || {
+    echo "G1: iCloud's key-value store named outside $c1_kvs (D429): $(echo $c1_hits)" >&2; bad=1; }
+  grep -q 'store = NSUbiquitousKeyValueStore.default' "$c1_kvs" 2>/dev/null \
+    || { echo "G1: $c1_kvs no longer holds the one key-value store (D429)" >&2; bad=1; }
+fi
+
 [ "$bad" = 0 ] || { echo "G1 check failed: route Lidarr writes through LidarrWriteGate (or extend the allowlist in $0)" >&2; exit 1; }
 echo "G1 check: no write verbs outside LidarrWriteGate in ${product[*]}${tests[*]:+ and ${tests[*]}} (allowlisted: Navidrome auth/login, dev-only IT helpers)"
