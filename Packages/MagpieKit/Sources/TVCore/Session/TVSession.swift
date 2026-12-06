@@ -40,7 +40,8 @@ public struct TVSavedSession: Codable, Sendable {
 public protocol TVSessionStoring: Sendable {
     func save(_ session: TVSavedSession) throws
     func load() -> TVSavedSession?
-    func clear()
+    /// Throws when the sign-in couldn't be forgotten (R32T01 fix round 1, M5): `TVSessionClear` then finishes it at launch.
+    func clear() throws
 }
 
 /// Round 32 T1 (D458): what was typed on the TV's sign-in screen.
@@ -68,9 +69,12 @@ public struct TVAddressRules: Sendable {
 
     public var check: @Sendable (String) -> Parsed
     /// The password may not go to `url` yet: plain http to a public address without the owner's say-so (security H2).
-    public var needsConsent: @Sendable (URL) -> Bool
+    /// R32T01 fix round 1 (M1): asked per source, since consent is per secret as on the phone (Z1 fix M1): the Aurral
+    /// library's password needs the Aurral password's own yes as well as the address's.
+    public var needsConsent: @Sendable (URL, TVLibrarySource) -> Bool
 
-    public init(check: @escaping @Sendable (String) -> Parsed, needsConsent: @escaping @Sendable (URL) -> Bool) {
+    public init(check: @escaping @Sendable (String) -> Parsed,
+                needsConsent: @escaping @Sendable (URL, TVLibrarySource) -> Bool) {
         self.check = check; self.needsConsent = needsConsent
     }
 }
@@ -119,7 +123,7 @@ public struct TVSignIn: Sendable {
         }
         let username = form.username.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !username.isEmpty, !form.password.isEmpty else { throw TVSignInError.missingCredentials }
-        guard !rules.needsConsent(url) else { throw TVSignInError.consentRequired([url]) }
+        guard !rules.needsConsent(url, form.source) else { throw TVSignInError.consentRequired([url]) }
 
         let credentials = NavidromeCredentials(username: username, password: form.password)
         let session = TVSavedSession(source: form.source, endpoint: ServerEndpoint(bases: [url]), credentials: credentials)

@@ -20,7 +20,7 @@ final class MemorySessionStore: TVSessionStoring, @unchecked Sendable {
         lock.withLock { $0 = session }
     }
     func load() -> TVSavedSession? { saved }
-    func clear() { lock.withLock { $0 = nil } }
+    func clear() throws { lock.withLock { $0 = nil } }
 }
 
 private let pingBody = Data("""
@@ -32,8 +32,9 @@ private let loginBody = Data("""
     """.utf8)
 
 /// The rules the TV app wires from the phone's `ServerAddress` and `PlainHTTPConsent`, reduced for the package:
-/// a plain-http address whose host isn't `nas.local`, `127.0.0.1` or `100.64.x.x` is public.
-private func rules(granted: Set<String> = []) -> TVAddressRules {
+/// a plain-http address whose host isn't `nas.local`, `127.0.0.1` or `100.64.x.x` is public. R32T01 fix round 1 (M1):
+/// consent is per secret, as on the phone: the Aurral library needs the Aurral password's consent too.
+private func rules(granted: Set<String> = [], aurralGranted: Set<String> = []) -> TVAddressRules {
     TVAddressRules(
         check: { text in
             let t = text.trimmingCharacters(in: .whitespaces)
@@ -42,10 +43,11 @@ private func rules(granted: Set<String> = []) -> TVAddressRules {
             guard let url = URL(string: t.contains("://") ? t : "https://" + t), url.host != nil else { return .invalid }
             return .url(url)
         },
-        needsConsent: { url in
+        needsConsent: { url, source in
             guard url.scheme == "http", let host = url.host else { return false }
             let isPrivate = host == "nas.local" || host == "127.0.0.1" || host.hasPrefix("100.64.")
-            return !isPrivate && !granted.contains(host)
+            let allowed = granted.contains(host) && (source == .navidrome || aurralGranted.contains(host))
+            return !isPrivate && !allowed
         })
 }
 
@@ -108,6 +110,24 @@ private func navidrome(_ transport: MockTransport, ok: Bool = true) {
         _ = try await TVSignIn(transport: home, store: homeStore, rules: rules()).signIn(
             TVSignInForm(source: .navidrome, address: "http://nas.local:4533", username: "jordan", password: "test-password-not-real"))
         #expect(homeStore.saved != nil)
+    }
+
+    /// R32T01 fix round 1 (M1): the sign-in asks the rules about its own source, so a yes given for Navidrome on an
+    /// address doesn't let the Aurral library's sign-in to that address skip the question (consent is per secret).
+    @Test func aurralSignInAsksForItsOwnConsent() async throws {
+        let transport = MockTransport(), store = MemorySessionStore()
+        navidrome(transport)
+        let url = URL(string: "http://music.example:4533")!
+        let navidromeOnly = rules(granted: ["music.example"])
+        await #expect(throws: TVSignInError.consentRequired([url])) {
+            _ = try await TVSignIn(transport: transport, store: store, rules: navidromeOnly).signIn(
+                TVSignInForm(source: .aurral, address: url.absoluteString, username: "jordan", password: "test-password-not-real"))
+        }
+        #expect(transport.requests.isEmpty)
+        #expect(store.saved == nil)
+        _ = try await TVSignIn(transport: transport, store: store, rules: navidromeOnly).signIn(
+            TVSignInForm(source: .navidrome, address: url.absoluteString, username: "jordan", password: "test-password-not-real"))
+        #expect(store.saved?.source == .navidrome)
     }
 
     /// Aurral library: the round-29 flavour (D369, D370): token-authenticated `/rest` GETs, never `auth/login`, never
