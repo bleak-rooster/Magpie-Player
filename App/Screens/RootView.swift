@@ -17,7 +17,7 @@ struct RootView: View {
         Group {
             if model.session == nil, model.isWaitingForUnlock {
                 ContentUnavailableView("Unlock to continue", systemImage: "lock",
-                                       description: Text("Magpie will pick up where you left off once your iPhone is unlocked."))
+                                       description: Text("Magpie will pick up where you left off once \(DeviceCopy.yourIPhone) is unlocked."))   // R32 I1/I2: "your iPad" on an iPad
             } else if model.session == nil {
                 ConnectView()
             } else {

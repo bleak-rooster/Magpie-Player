@@ -42,6 +42,11 @@ ipad_smoke=(
   MagpieUITests/AppLaunchTests
   MagpieUITests/BrowseFlowTests/testSignInBrowsePlay
   MagpieUITests/BrowseFlowTests/testAccountsAndServersPages
+  # R32 I1 fix round 3: the swipe's and A–Z bar's iPad tests extend these suites (not declared in IPad/ files).
+  # LetterIndexUITests stay iPhone-only: they find the tabs as a bottom tab bar and tap 13 pt slots (D424), while an
+  # iPad has top-bar tabs and bigger slots in a regular-width window (D446).
+  MagpieTests/StackSwipeTests
+  MagpieTests/LetterIndexBarTests
 )
 
 # The suites (struct or class names ending in Tests) declared in the iPad test files, as -only-testing: identifiers.
