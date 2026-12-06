@@ -1,4 +1,3 @@
-#if canImport(MagpieTransfer)
 import Foundation
 import MagpieCore
 import MagpieTransfer
@@ -37,4 +36,3 @@ import TVCore
         #expect(TVSettingsMapping.map(found.values, accountScope: other).account == nil)
     }
 }
-#endif

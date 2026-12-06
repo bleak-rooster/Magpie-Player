@@ -1,12 +1,11 @@
-#if canImport(MagpieTransfer)
 import Foundation
 import MagpieTransfer
 import TVCore
 
 /// Round 32 T4 (owner, 2026-12-06): the TV reads the snapshots iPhones and iPads leave in iCloud's key-value store,
 /// through C1's `SnapshotShelf` (plan §7.1; D481). Only reads: a TV never publishes. The newest usable snapshot is
-/// offered; when only a newer Magpie's is there, it says so. Compiled once `MagpieTransfer` is linked into the TV
-/// (`project.yml`'s Round 32 T4 hook).
+/// offered; when only a newer Magpie's is there, it says so. `MagpieTransfer` is linked into the TV by `project.yml`'s
+/// Round 32 T4 hook line (it links MagpieCore alone, so the TV stays free of writers, PD10).
 struct TVSettingsCloudSource: TVSnapshotSource {
     let cloud: any SettingsCloud
 
@@ -32,4 +31,3 @@ struct TVSettingsCloudSource: TVSnapshotSource {
             })
     }
 }
-#endif

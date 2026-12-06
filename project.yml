@@ -167,7 +167,8 @@ targets:
         product: DesignSystem
       - package: MagpieKit
         product: TVCore
-      # Round 32 T4 hook: MagpieTransfer (C1's settings snapshot) is added here when T4 brings the settings offer.
+      - package: MagpieKit   # Round 32 T4 hook: C1's settings snapshot, read-only on the TV (D481)
+        product: MagpieTransfer
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.bleak-rooster.magpie

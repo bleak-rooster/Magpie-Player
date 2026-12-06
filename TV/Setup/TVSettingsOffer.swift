@@ -1,7 +1,5 @@
 import Foundation
-#if canImport(MagpieTransfer)
 import MagpieTransfer
-#endif
 import SwiftUI
 import TVCore
 
@@ -59,15 +57,11 @@ extension View {
 }
 
 extension TVSettingsModel {
-    /// Where the TV reads snapshots from: iCloud's key-value store through C1's `SnapshotShelf` once `MagpieTransfer` is
-    /// linked (`TVSettingsCloudSource`); none before that, and none under UI tests (`-MagpieTVUITest`), so a test never
-    /// reaches iCloud (Settings then says why).
+    /// Where the TV reads snapshots from: iCloud's key-value store through C1's `SnapshotShelf`
+    /// (`TVSettingsCloudSource`); none under UI tests (`-MagpieTVUITest`), so a test never reaches iCloud (Settings
+    /// then says why).
     static func standardSnapshots() -> any TVSnapshotSource {
-        #if canImport(MagpieTransfer)
-        if !ProcessInfo.processInfo.arguments.contains("-MagpieTVUITest") {
-            return TVSettingsCloudSource(cloud: UbiquitousSettingsCloud())
-        }
-        #endif
-        return NoSnapshots()
+        if ProcessInfo.processInfo.arguments.contains("-MagpieTVUITest") { return NoSnapshots() }
+        return TVSettingsCloudSource(cloud: UbiquitousSettingsCloud())
     }
 }
