@@ -222,12 +222,6 @@ final class TVLibraryModel {
     func songsList() throws -> TVLetterList<Song> { .songs(try require()) }
     func albumsList() throws -> TVLetterList<Album> { .albums(try require()) }
 
-    /// A cover's address at `size` points (artwork is held in memory and the purgeable Caches only, PD12).
-    func coverURL(_ id: String?, size: Int) -> URL? {
-        guard let id, let client else { return nil }
-        return client.coverArtURL(id: id, size: size)
-    }
-
     private func require() throws -> NavidromeClient {
         guard let client else { throw NavidromeError.unexpectedData }
         return client

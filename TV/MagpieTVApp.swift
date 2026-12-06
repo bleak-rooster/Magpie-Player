@@ -3,7 +3,14 @@ import SwiftUI
 /// Round 32 T1 (owner, 2026-12-06): the Apple TV app (PD9; D458). One model for the app's life.
 @main
 struct MagpieTVApp: App {
-    @State private var model = TVModel.launch()
+    @State private var model: TVModel
+
+    init() {
+        // Round 32 TV security fix round (H1; D454): nothing URLSession's shared cache sees reaches the disk (covers
+        // never go through it — `TVArtworkLoader` — and this keeps anything else off the disk too).
+        URLCache.shared = URLCache(memoryCapacity: 4_000_000, diskCapacity: 0)
+        _model = State(initialValue: TVModel.launch())
+    }
 
     var body: some Scene {
         WindowGroup {

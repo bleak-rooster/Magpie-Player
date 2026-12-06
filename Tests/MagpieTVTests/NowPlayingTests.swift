@@ -157,6 +157,25 @@ private struct CountingScrobbler: Scrobbler {
         #expect(TVNowPlayingModel.doublePressWindow == .milliseconds(300))
     }
 
+    /// Round 32 TV security fix round (L2): the guard holds the other way too: a system command and then the window's
+    /// press of the same Play/Pause within the window toggles once.
+    @Test func systemCommandThenPressTogglesOnce() {
+        let engine = RecordingEngine()
+        let np = model(engine)
+        var clock = ContinuousClock.now
+        np.now = { clock }
+        np.player.play([song("a")], startAt: 0)
+        #expect(np.remoteCommand(.toggle) == .done)   // the command: paused
+        #expect(!np.player.isPlaying)
+        clock += .milliseconds(120)
+        np.playPausePressed()   // the same press through the window: nothing
+        #expect(!np.player.isPlaying)
+        #expect(engine.pauses == 1)
+        clock += .milliseconds(400)
+        np.playPausePressed()   // outside the window: toggles
+        #expect(np.player.isPlaying)
+    }
+
     /// Fix round 1 (M2, I1): while the player waits on a song it can't play, the remote's press does nothing and the
     /// system's Play and Play/Pause answer that there is nothing to play.
     @Test func heldSongIgnoresPlayPause() {
