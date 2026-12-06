@@ -25,4 +25,11 @@ extension AppModel {
         theme.accent = accent
         appDefaults.set(accent.rawValue, forKey: Self.accentKey)
     }
+
+    /// Round 32 C1 (owner, 2026-12-06): the look as saved, applied at once: after another device's settings were copied
+    /// here (`applySettings`, D434). An unknown value falls back as at launch.
+    func reloadSavedTheme() {
+        let saved = Self.savedTheme(appDefaults)
+        if theme != saved { theme = saved }
+    }
 }

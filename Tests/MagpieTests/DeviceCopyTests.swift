@@ -168,8 +168,6 @@ import Testing
         "App/CarPlay/", "Packages/MagpieKit/Sources/CarPlayUI/", "App/Screens/Settings/CarPlaySettingsView.swift",
         // The words themselves.
         "App/Screens/Shared/DeviceCopy.swift",
-        // C1 (settings transfer).
-        "App/Transfer/", "App/PreferencesStore.swift", "App/AppModel+Appearance.swift", "App/MagpieApp.swift",
         // K1 (shared or separate sign-ins).
         "Packages/MagpieKit/Sources/MagpieCore/Keychain.swift", "App/SessionStore.swift", "App/LidarrConnectionStore.swift",
         "App/AurralConnectionStore.swift", "App/SlskdConnectionStore.swift", "App/Accounts/",

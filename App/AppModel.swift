@@ -310,6 +310,11 @@ final class AppModel {
     /// (AppModel+LibrarySource.swift, AppModel+LibrarySwitch.swift).
     @ObservationIgnored let librarySource: LibrarySourceState
     // Round 29 E1 end
+    // Round 32 C1
+    /// Round 32 C1 fix round 1 (task review I2, D433): a sign-in is saved (or the locked Keychain can't say yet), so a
+    /// launch isn't this install's first sign-in.
+    var hasSavedSignIn: Bool { if case .none = store.load() { false } else { true } }
+    // Round 32 C1 end
     // Round 29 E3
     /// Round 29 E3 (owner, 2026-11-23, Q4; D389, D390): favourites in Aurral only, mirrored into the Navidrome kept
     /// beside it (AppModel+FavouriteMirror.swift).
