@@ -88,6 +88,6 @@ public enum TVFindsCopy {
     public static let title = "Finds"
     public static let playAll = "Play All"
     public static let emptyTitle = "No finds right now"
-    public static let emptyLine = "New music you try on your iPhone or iPad lands here, ready to play."
-    public static let keepLine = "To keep a find or let it go, use Magpie on your iPhone or iPad."
+    public static let emptyLine = "New music you try on your iPhone or iPad lands here, ready to play."   // DeviceCopy: both devices (the TV names the phone and iPad)
+    public static let keepLine = "To keep a find or let it go, use Magpie on your iPhone or iPad."   // DeviceCopy: both devices (the TV names the phone and iPad)
 }
