@@ -40,11 +40,21 @@ final class TVSetupUITests: XCTestCase {
         focus(signIn, remote)
         remote.press(.select)
 
-        // Signed in: the tabs, Home first; Settings names the account.
-        XCTAssertTrue(app.otherElements["tv-home"].waitForExistence(timeout: 20)
-                      || app.staticTexts["Home"].waitForExistence(timeout: 1))
+        // Signed in: the tabs, Home first; Settings names the account (R32T01 fix round 1, M4: asserted, not claimed).
+        // Any element type: the screen's identifier sits on whatever SwiftUI makes of it.
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "tv-home").firstMatch.waitForExistence(timeout: 20))
         XCTAssertEqual(library.logins, 1)
         XCTAssertGreaterThanOrEqual(library.pings, 1)
+
+        let settingsTab = app.tabBars.buttons["Settings"].firstMatch
+        XCTAssertTrue(settingsTab.waitForExistence(timeout: 10))
+        remote.press(.up)
+        for _ in 0..<8 where !settingsTab.hasFocus { remote.press(.right) }
+        XCTAssertTrue(settingsTab.hasFocus, "couldn't focus the Settings tab")
+        remote.press(.select)
+        let account = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "Signed in as jordan · ")).firstMatch
+        XCTAssertTrue(account.waitForExistence(timeout: 10), "Settings doesn't name the account")
     }
 
     /// Moves focus down (then up) until `element` has it.

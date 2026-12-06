@@ -36,8 +36,8 @@ let package = Package(
         // artist's leftover downloads).
         .target(name: "SlskdKit", dependencies: ["MagpieCore"]),
         .target(name: "MatchIndex", dependencies: ["MagpieCore", "NavidromeKit"]),
-        // Round 32 T0 (D455): Search re-exports Browse (A–Z index, genre groups, library pager) so the TV can link
-        // the browse rules without Search's Lidarr, Aurral and ListenBrainz weight (PD10).
+        // Round 32 T0 (D455): Search re-exports Browse (A–Z index, genre groups) so the TV can link the browse rules
+        // without Search's Lidarr, Aurral and ListenBrainz weight (PD10). The library pager stays in Search.
         .target(name: "Browse", dependencies: ["MagpieCore"]),
         .target(name: "Search", dependencies: ["MagpieCore", "Browse", "MatchIndex", "ListenBrainzKit", "LidarrKit", "AurralKit"]),
         .target(name: "Requests", dependencies: ["MagpieCore", "LidarrKit", "ListenBrainzKit", "NavidromeKit", "MatchIndex", "SlskdKit"]),
