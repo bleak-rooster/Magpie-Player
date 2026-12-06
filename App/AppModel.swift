@@ -511,9 +511,6 @@ final class AppModel {
         readSlskdConnection()   // R23 (D192)
         watchLyrics()   // Round 27 L (D310)
         watchAurralConnection()   // Round 29 E1 (D378)
-        // Round 32 K1
-        noteSignInSharingProtectedData(Self.protectedDataAvailable(protectedDataAvailableAtLaunch))   // fix round 1 (KL5)
-        // Round 32 K1 end
     }
 
     isolated deinit {
@@ -555,25 +552,27 @@ final class AppModel {
     /// another account, on another device cleans up here exactly as signing out here would (downloads, finds, the queue,
     /// ledgers, artwork, the account's settings, this device's Aurral session), and stays sharing. It removes nothing
     /// from iCloud and sends nothing to the music server.
+    ///
+    /// Fix round 2 (N2): only on firm evidence (`SessionStoring.accountRead`): both shared items cleanly absent, or a
+    /// whole, fingerprint-matched session for another account. A read error, a half-synced pair or junk does nothing.
+    /// (m1, m2): the shared flag is never touched; the clean-up runs with the sign-in stores held to this device's own
+    /// items in memory (`SignInSharing.whileLocalOnly`), so a kill part-way leaves sharing as it was and no token is
+    /// copied anywhere.
     func reconcileSharedAccount() {
         guard session == nil, signInSharing.isOn, let here = store.accountHere() else { return }
-        switch store.load() {
-        case .unavailable:
-            return
-        case .session(let saved) where SessionAccount(saved.endpoint, saved.credentials) == here:
-            return
-        case .none, .session:
+        switch store.accountRead() {
+        case .absent:
             break
+        case .account(let account) where account != here:
+            break
+        case .account, .unknown:
+            return
         }
         let endpoint = ServerEndpoint(bases: [here.base])
         let credentials = NavidromeCredentials(username: here.username, password: "")
         session = Session(client: NavidromeClient(endpoint: endpoint, credentials: credentials, transport: transport),
                           endpoint: endpoint, credentials: credentials, activeBase: here.base, isAdmin: false)
-        signInSharing.stopSharingHere(declining: false)   // the sign-out below clears only this device's items
-        signOut()
-        signInSharing.defaults.set(true, forKey: SignInSharing.defaultsKey)
-        sharesSignIns = true
-        hasListenBrainzToken = tokenStore.load() != nil
+        signInSharing.whileLocalOnly { signOut() }
     }
     // Round 32 K1 end
 
@@ -715,7 +714,7 @@ final class AppModel {
     /// Protected data (the Keychain) became readable: retry the restore.
     func protectedDataBecameAvailable() {
         // Round 32 K1
-        noteSignInSharingProtectedData(true)   // fix round 1 (KL5)
+        refreshSharesSignIns()   // fix round 2 (N1): the switch reads the flag again
         // Round 32 K1 end
         reloadScrobbleQueue()   // a launch before first unlock couldn't read it (T17 fix round 1)
         reloadPreferences()     // nor the preferences, so the car showed the default layout (T23)

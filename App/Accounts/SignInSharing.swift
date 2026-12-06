@@ -33,17 +33,21 @@ struct SignInSharing: @unchecked Sendable {   // immutable; `UserDefaults` is th
 
     static let standard = SignInSharing(keychain: SessionStore.standard.keychain, defaults: .standard)
 
-    /// A Keychain store whose mode is this device's choice, read at every call. Fix round 1 (KL5): while the settings
-    /// can't be read (before first unlock) and the flag reads absent, the mode is unknown and every call fails as locked.
+    /// A Keychain store whose mode is this device's choice, read at every call. Fix round 2 (N1, replacing round 1's
+    /// protected-data trigger): the flag absent means "never chose"; a local Keychain probe then settles it. Readable
+    /// (anything but "locked"): this device is separate, and the flag is written as such. Locked (before first unlock,
+    /// when the settings may read empty too): the mode is unknown and every call fails as locked, never reads "local".
     static func keychain(service: String, backend: any KeychainBackend, defaults: UserDefaults) -> KeychainStore {
-        let flag = SharedFlag(defaults)
+        let flag = SharedFlag(defaults, probe: KeychainStore(service: service, mode: .local, backend: backend))
         return KeychainStore(service: service, backend: backend) { flag.mode }
     }
 
-    /// Fix round 1 (KL5): whether `defaults` can be read now (false from a launch before first unlock until protected
-    /// data becomes available; AppModel says so).
-    static func setProtectedDataAvailable(_ available: Bool, for defaults: UserDefaults) {
-        ProtectedData.set(available, for: defaults)
+    /// Fix round 2 (m2): runs `body` with every sign-in store on `defaults` held to this device's own items, in memory
+    /// only (the flag isn't touched, so a kill part-way leaves sharing as it was).
+    func whileLocalOnly(_ body: () -> Void) {
+        LocalOnly.begin(defaults)
+        defer { LocalOnly.end(defaults) }
+        body()
     }
 
     /// This device shares its sign-ins.
@@ -204,29 +208,35 @@ struct SignInSharing: @unchecked Sendable {   // immutable; `UserDefaults` is th
 /// SDK doesn't mark it `Sendable`.
 private final class SharedFlag: @unchecked Sendable {
     private let defaults: UserDefaults
-    init(_ defaults: UserDefaults) { self.defaults = defaults }
-    /// Fix round 1 (KL5): nil (locked) while the settings can't be read and the flag reads absent.
+    private let probe: KeychainStore
+    init(_ defaults: UserDefaults, probe: KeychainStore) { self.defaults = defaults; self.probe = probe }
+
+    /// Fix round 2 (N1): nil (locked) only while the flag is absent and the local Keychain answers "locked".
     var mode: KeychainStore.Mode? {
-        let value = defaults.object(forKey: SignInSharing.defaultsKey) as? Bool
-        if value == nil, !ProtectedData.isAvailable(for: defaults) { return nil }
-        return value == true ? .shared : .local
+        if LocalOnly.isActive(defaults) { return .local }
+        if let value = defaults.object(forKey: SignInSharing.defaultsKey) as? Bool { return value ? .shared : .local }
+        do { _ = try probe.get(SessionStore.endpointKey) } catch let error as KeychainError where error.isLocked {
+            return nil
+        } catch {}
+        defaults.set(false, forKey: SignInSharing.defaultsKey)   // never chose: separate, said explicitly
+        return .local
     }
 }
 
-/// Fix round 1 (KL5): which settings are known unreadable now (a launch before first unlock), by instance.
-private enum ProtectedData {
+/// Fix round 2 (m2): the settings whose sign-in stores are held to this device's own items for now (in memory).
+private enum LocalOnly {
     private static let lock = NSLock()
-    nonisolated(unsafe) private static var unavailable: Set<ObjectIdentifier> = []
+    nonisolated(unsafe) private static var active: [ObjectIdentifier: Int] = [:]
 
-    static func set(_ available: Bool, for defaults: UserDefaults) {
+    static func begin(_ defaults: UserDefaults) { lock.withLock { active[ObjectIdentifier(defaults), default: 0] += 1 } }
+    static func end(_ defaults: UserDefaults) {
         lock.withLock {
-            if available { unavailable.remove(ObjectIdentifier(defaults)) } else { unavailable.insert(ObjectIdentifier(defaults)) }
+            let id = ObjectIdentifier(defaults)
+            active[id] = (active[id] ?? 1) - 1
+            if active[id] == 0 { active[id] = nil }
         }
     }
-
-    static func isAvailable(for defaults: UserDefaults) -> Bool {
-        lock.withLock { !unavailable.contains(ObjectIdentifier(defaults)) }
-    }
+    static func isActive(_ defaults: UserDefaults) -> Bool { lock.withLock { active[ObjectIdentifier(defaults)] != nil } }
 }
 
 /// Round 32 K1 (D440): what Connect offers when iCloud Keychain holds a music server sign-in. Fix round 1 (KL2): the

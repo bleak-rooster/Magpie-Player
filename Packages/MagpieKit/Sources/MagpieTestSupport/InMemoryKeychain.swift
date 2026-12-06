@@ -34,6 +34,7 @@ public final class InMemoryKeychain: KeychainBackend, @unchecked Sendable {
     private var _queries: [[String: String]] = []
     private var _failsDeletes = false
     private var _isLocked = false
+    private var _failsReads = false
     private var _writeFailure: (synchronizable: Bool, after: Int)?
 
     public init(cloud: Cloud = Cloud()) { self.cloud = cloud }
@@ -49,6 +50,11 @@ public final class InMemoryKeychain: KeychainBackend, @unchecked Sendable {
     public var isLocked: Bool {
         get { lock.withLock { _isLocked } }
         set { lock.withLock { _isLocked = newValue } }
+    }
+    /// K1 fix round 2 (N2): reads fail with an error other than "locked" (`errSecIO`).
+    public var failsReads: Bool {
+        get { lock.withLock { _failsReads } }
+        set { lock.withLock { _failsReads = newValue } }
     }
     /// The next write to the shared (or local) side after `after` more succeed fails (once).
     public func failsWrites(synchronizable: Bool, after: Int) { lock.withLock { _writeFailure = (synchronizable, after) } }
@@ -123,6 +129,7 @@ public final class InMemoryKeychain: KeychainBackend, @unchecked Sendable {
     public func copyMatching(_ query: [String: Any]) -> (status: OSStatus, data: Data?) {
         let (key, side) = parse(query)
         if isLocked { return (errSecInteractionNotAllowed, nil) }
+        if failsReads { return (errSecIO, nil) }
         let item: Item? = switch side {
         case .local: read(key, false)
         case .shared: read(key, true)

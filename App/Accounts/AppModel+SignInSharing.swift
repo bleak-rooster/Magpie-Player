@@ -22,13 +22,6 @@ extension AppModel {
         signInSharing.finishUnfinishedMove()
     }
 
-    /// Fix round 1 (KL5): whether the settings (and so the sharing flag) can be read now.
-    func noteSignInSharingProtectedData(_ available: Bool) {
-        SignInSharing.setProtectedDataAvailable(available, for: appDefaults)
-        SignInSharing.setProtectedDataAvailable(available, for: signInSharing.defaults)
-        if available { refreshSharesSignIns() }
-    }
-
     /// The switch: moves this device's sign-ins to iCloud Keychain or back. Nil when done; otherwise what to say (the
     /// choice is unchanged). Turning it on also picks up a sign-in iCloud holds that this device didn't have.
     func setSharesSignIns(_ on: Bool) -> String? {

@@ -53,12 +53,13 @@ import NavidromeKit
     var slskd: SlskdConnectionStore { SlskdConnectionStore(keychain: keychain) }
 
     /// A launch on this device's stores (nothing resumed).
-    func makeModel() -> AppModel {
+    func makeModel(protectedDataAvailable: Bool? = nil) -> AppModel {
         let model = AppModel(store: session, lidarrStore: lidarr, tokenStore: token, aurralStore: aurral,
                              matchIndexDirectory: tmp, dataDirectory: tmp, gateDefaultsSuite: gateSuite,
                              transport: transport, probeTransport: transport, engine: FakeEngine(),
                              previewTransport: transport, defaults: defaults, systemNowPlaying: false,
-                             notifications: false, network: FakeNetwork(.wifi), audioFetcher: FakeFetcher())
+                             notifications: false, network: FakeNetwork(.wifi), audioFetcher: FakeFetcher(),
+                             protectedDataAvailableAtLaunch: protectedDataAvailable)
         model.slskdStore = slskd
         model.useSignInSharing(sharing)
         return model

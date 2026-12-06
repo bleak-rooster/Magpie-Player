@@ -26,11 +26,24 @@ protocol SessionStoring: Sendable {
     func clear()
     /// Round 32 K1 fix round 1 (TR-M2): the account this device last signed in to (kept on this device only).
     func accountHere() -> SessionAccount?
+    /// Round 32 K1 fix round 2 (N2): what the saved sign-in firmly says.
+    func accountRead() -> SessionAccountRead
 }
 
 extension SessionStoring {
     /// Stores without a record of it (tests' own).
     func accountHere() -> SessionAccount? { nil }
+    func accountRead() -> SessionAccountRead { .unknown }
+}
+
+/// Round 32 K1 fix round 2 (N2): the saved sign-in, read three ways so only firm evidence counts.
+enum SessionAccountRead: Equatable, Sendable {
+    /// Both items read cleanly as not there.
+    case absent
+    /// A whole, fingerprint-matched sign-in for this account.
+    case account(SessionAccount)
+    /// Anything else: a read error (locked or not), one item without the other, junk, a fingerprint mismatch.
+    case unknown
 }
 
 /// Round 32 K1 fix round 1 (TR-M2): which account (first address and username), never the password.
@@ -130,6 +143,20 @@ struct SessionStore: SessionStoring {
         }
         guard let saved = Self.decode(endpoint: e, credentials: c, allowsPlain: mode == .local) else { return .none }
         return .session(saved)
+    }
+
+    func accountRead() -> SessionAccountRead {
+        let e: Data?, c: Data?
+        let mode = keychain.mode
+        do {
+            e = try keychain.get(Self.endpointKey)
+            c = try keychain.get(Self.credentialsKey)
+        } catch {
+            return .unknown
+        }
+        if e == nil, c == nil { return .absent }
+        guard let saved = Self.decode(endpoint: e, credentials: c, allowsPlain: mode == .local) else { return .unknown }
+        return .account(SessionAccount(saved.endpoint, saved.credentials))
     }
 
     func accountHere() -> SessionAccount? {
