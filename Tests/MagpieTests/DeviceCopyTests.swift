@@ -91,6 +91,14 @@ import Testing
             (ArtistDownloadCopy.title(count: 1), "Download 1 song to this iPhone?"),
             (MonitoringCopy.keptSaved, "Kept because it\u{2019}s in a playlist or on this iPhone"),
             (NowPlayingBridge.heldArtistLine, "Not on this iPhone \u{00B7} You're offline"),
+            // Fix round 1 (review M3): the download notes (AppModel+Downloads.swift).
+            (DownloadNoteCopy.alreadyOnPhone(3, of: 12), "3 of 12 songs are already on this phone"),
+            (DownloadNoteCopy.partOf("a downloaded album", also: true),
+             "It's also part of a downloaded album; removing it here takes it off this phone."),
+            (DownloadNoteCopy.partOf("a downloaded playlist", also: false),
+             "It's part of a downloaded playlist; removing it here takes it off this phone."),
+            (DownloadNoteCopy.partOf("an artist's downloaded songs", also: false),
+             "It's part of an artist's downloaded songs; removing it here takes it off this phone."),
         ]
     }
 
@@ -112,6 +120,28 @@ import Testing
         #expect(DeviceCopy.device(modelIdentifier: "iPhone18,1") == .phone)
         #expect(DeviceCopy.device(modelIdentifier: "arm64") == .phone)
         #expect(DeviceCopy.device(modelIdentifier: nil) == .phone)
+        // Fix round 1 (review M2): "Designed for iPad" on a Mac is the iPad app, whatever `uname` says.
+        #expect(DeviceCopy.device(modelIdentifier: "MacBookPro18,3", iOSAppOnMac: true) == .pad)
+        #expect(DeviceCopy.device(modelIdentifier: "arm64", iOSAppOnMac: true) == .pad)
+        #expect(DeviceCopy.device(modelIdentifier: "MacBookPro18,3", iOSAppOnMac: false) == .phone)
+    }
+
+    /// Fix round 1 (review M3): the package's lock-screen line, both ways. `NowPlayingBridge` is iOS-only (MediaPlayer,
+    /// UIKit), so `swift test` on macOS can't build it; it is tested here, hosted.
+    @Test @MainActor func heldArtistLineForEachDevice() {
+        #expect(NowPlayingBridge.heldArtistLine(onPad: false) == "Not on this iPhone \u{00B7} You're offline")
+        #expect(NowPlayingBridge.heldArtistLine(onPad: true) == "Not on this iPad \u{00B7} You're offline")
+        #expect(NowPlayingBridge.heldArtistLine == NowPlayingBridge.heldArtistLine(onPad: DeviceCopy.current == .pad))
+    }
+
+    /// Fix round 1 (review M4): the scan cuts a comment only outside a string literal.
+    @Test func codeKeepsSlashesInsideStrings() {
+        #expect(Self.code("    // a comment") == "")
+        #expect(Self.code("    /// your phone") == "")
+        #expect(Self.code("let a = 1 // your phone") == "let a = 1 ")
+        #expect(Self.code(#"let u = "on this phone // here""#) == #"let u = "on this phone // here""#)
+        #expect(Self.code(#"let u = "a \"//\" b" // note"#) == #"let u = "a \"//\" b" "#)
+        #expect(Self.code(#"let u = "http://homeserver:4533" // note"#) == #"let u = "http://homeserver:4533" "#)
     }
 
     /// PD7 on an iPad: every phone word in the product copy reads "this iPad" / "your iPad", and a song's own title is
@@ -164,11 +194,23 @@ import Testing
         return found.sorted()
     }
 
-    /// The code on a line, without a comment (a whole-line `//` comment, or one after the code).
+    /// The code on a line, without a comment: everything from the first `//` outside a string literal (fix round 1,
+    /// review M4: "http://…" or " // " inside a string stays code). Escaped quotes don't end a literal; an interpolation holding its own quotes is read
+    /// as two literals, which still leaves its words as code.
     static func code(_ line: Substring) -> String {
-        let trimmed = line.trimmingCharacters(in: .whitespaces)
-        if trimmed.hasPrefix("//") { return "" }
-        if let comment = line.range(of: " // ") { return String(line[..<comment.lowerBound]) }
+        var inString = false, escaped = false, previous: Character?
+        for index in line.indices {
+            let character = line[index]
+            if inString {
+                if escaped { escaped = false } else if character == "\\" { escaped = true } else if character == "\"" { inString = false }
+            } else if character == "\"" {
+                inString = true
+            } else if character == "/", previous == "/" {
+                let code = String(line[..<line.index(before: index)])
+                return code.trimmingCharacters(in: .whitespaces).isEmpty ? "" : code
+            }
+            previous = inString ? nil : character
+        }
         return String(line)
     }
 

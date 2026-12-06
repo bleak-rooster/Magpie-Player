@@ -43,12 +43,15 @@ enum DeviceCopy {
         if Thread.isMainThread {
             return MainActor.assumeIsolated { UIDevice.current.userInterfaceIdiom == .pad ? .pad : .phone }
         }
-        return device(modelIdentifier: modelIdentifier())
+        return device(modelIdentifier: modelIdentifier(), iOSAppOnMac: ProcessInfo.processInfo.isiOSAppOnMac)
     }()
 
-    /// "iPad…" (the hardware's, or the simulator's own) is an iPad; anything else, or nothing, is a phone.
-    static func device(modelIdentifier: String?) -> Device {
-        modelIdentifier?.hasPrefix("iPad") == true ? .pad : .phone
+    /// "iPad…" (the hardware's, or the simulator's own) is an iPad; anything else, or nothing, is a phone. Fix round 1
+    /// (review M2): the app running "Designed for iPad" on a Mac is the iPad app (its idiom is `.pad`), so it is an
+    /// iPad here too, whatever the Mac's model identifier says.
+    static func device(modelIdentifier: String?, iOSAppOnMac: Bool = false) -> Device {
+        if iOSAppOnMac { return .pad }
+        return modelIdentifier?.hasPrefix("iPad") == true ? .pad : .phone
     }
 
     private static func modelIdentifier() -> String? {
