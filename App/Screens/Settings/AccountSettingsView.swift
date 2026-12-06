@@ -79,7 +79,7 @@ struct AccountSettingsView: View {
                 model.signOutEverywhere()
             }
             .accessibilityIdentifier("settings-sign-out-everywhere")
-            Button(SignInSharingCopy.onlyThisDevice(isPad: UIDevice.current.userInterfaceIdiom == .pad)) {
+            Button(SignInSharingCopy.onlyThisDevice()) {
                 dismissSettings()
                 model.signOutOnlyHere()
             }
@@ -169,6 +169,6 @@ enum AccountCopy {
     }
 
     static let signOutTitle = "Sign out?"
-    static let signOutMessage = "Songs downloaded to this phone will be removed."
+    static var signOutMessage: String { "Songs downloaded to \(DeviceCopy.thisPhone) will be removed." }   // R32 K1 (D450)
     static let signOutConfirm = "Sign Out"
 }

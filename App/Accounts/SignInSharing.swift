@@ -115,7 +115,8 @@ struct SharedSignInOffer: Equatable, Sendable {
     var username: String
 }
 
-/// Round 32 K1 (plan §8.2): the words. Device names are plain here until I2's `DeviceCopy` takes them over.
+/// Round 32 K1 (plan §8.2): the words. This device's name comes from `DeviceCopy` (I2, D450). The footer and the
+/// sign-out message name both devices on purpose ("your iPhone and iPad"), so this file stays out of the phone-word scan.
 enum SignInSharingCopy {
     static let toggle = "Share sign-ins with your other devices"
     static let footer = "Your sign-ins for your music server, Lidarr, Aurral, ListenBrainz and slskd are kept in your "
@@ -126,8 +127,14 @@ enum SignInSharingCopy {
     static let signOutTitle = "Sign out everywhere?"
     static let signOutMessage = "Your iPhone and iPad share these sign-ins."
     static let signOutEverywhere = "Sign Out Everywhere"
-    static func onlyThisDevice(isPad: Bool) -> String { isPad ? "Only This iPad" : "Only This iPhone" }
+    /// "Only This iPhone" / "Only This iPad".
+    static func onlyThisDevice(on device: DeviceCopy.Device = DeviceCopy.current) -> String {
+        "Only " + DeviceCopy.words(for: device).thisIPhone.split(separator: " ").map { DeviceCopy.capitalised(String($0)) }
+            .joined(separator: " ")
+    }
     /// The other device's name: the plan's "your iPhone" on an iPad, and "your iPad" on an iPhone.
-    static func useSignIns(isPad: Bool) -> String { isPad ? "Use sign-ins from your iPhone" : "Use sign-ins from your iPad" }
+    static func useSignIns(on device: DeviceCopy.Device = DeviceCopy.current) -> String {
+        "Use sign-ins from " + DeviceCopy.words(for: device == .pad ? .phone : .pad).yourIPhone
+    }
     static func signedInAs(_ username: String) -> String { "Signed in as \(username)" }
 }

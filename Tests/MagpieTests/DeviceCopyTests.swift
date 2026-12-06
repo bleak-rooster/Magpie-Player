@@ -170,10 +170,8 @@ import Testing
         "App/Screens/Shared/DeviceCopy.swift",
         // C1 (settings transfer).
         "App/Transfer/", "App/PreferencesStore.swift", "App/AppModel+Appearance.swift", "App/MagpieApp.swift",
-        // K1 (shared or separate sign-ins).
-        "Packages/MagpieKit/Sources/MagpieCore/Keychain.swift", "App/SessionStore.swift", "App/LidarrConnectionStore.swift",
-        "App/AurralConnectionStore.swift", "App/SlskdConnectionStore.swift", "App/Accounts/",
-        "App/Screens/Settings/AccountSettingsView.swift", "App/Screens/Connect/ConnectView.swift",
+        // K1 (shared or separate sign-ins): its footer and sign-out message name both devices ("your iPhone and iPad").
+        "App/Accounts/SignInSharing.swift",
         // I1 (iPad layout; its RootView unlock line now takes `DeviceCopy`, so RootView is scanned).
         "App/Screens/NowPlaying/NowPlayingLayout.swift",
         "App/Screens/NowPlaying/NowPlayingView.swift", "App/Screens/Shared/StackSwipe.swift",

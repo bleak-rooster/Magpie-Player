@@ -220,9 +220,10 @@ import Testing
         #expect(SignInSharingCopy.signOutTitle == "Sign out everywhere?")
         #expect(SignInSharingCopy.signOutMessage == "Your iPhone and iPad share these sign-ins.")
         #expect(SignInSharingCopy.signOutEverywhere == "Sign Out Everywhere")
-        #expect(SignInSharingCopy.onlyThisDevice(isPad: true) == "Only This iPad")
-        #expect(SignInSharingCopy.onlyThisDevice(isPad: false) == "Only This iPhone")
-        #expect(SignInSharingCopy.useSignIns(isPad: true) == "Use sign-ins from your iPhone")
+        #expect(SignInSharingCopy.onlyThisDevice(on: .pad) == "Only This iPad")
+        #expect(SignInSharingCopy.onlyThisDevice(on: .phone) == "Only This iPhone")
+        #expect(SignInSharingCopy.useSignIns(on: .pad) == "Use sign-ins from your iPhone")
+        #expect(SignInSharingCopy.useSignIns(on: .phone) == "Use sign-ins from your iPad")
         #expect(SignInSharingCopy.signedInAs("jordan") == "Signed in as jordan")
     }
 }

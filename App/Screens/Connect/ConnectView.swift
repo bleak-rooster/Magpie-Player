@@ -305,7 +305,7 @@ struct ConnectView: View {
     /// when this device shares its sign-ins and iCloud Keychain holds one. Tapping it checks the server, then signs in.
     private func sharedSignInRow(_ offer: SharedSignInOffer) -> some View {
         let p = themed.palette
-        let title = SignInSharingCopy.useSignIns(isPad: UIDevice.current.userInterfaceIdiom == .pad)
+        let title = SignInSharingCopy.useSignIns()
         return Button {
             Task { await useSharedSignIns() }
         } label: {
