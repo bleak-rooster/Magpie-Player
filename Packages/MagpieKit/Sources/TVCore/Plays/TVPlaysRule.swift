@@ -42,11 +42,12 @@ public struct TVPlaysRule: Sendable, Equatable {
         return nil
     }
 
-    /// D29: whether `song` is a find. With a Finds library: by the song's library id when it has one, else by the
-    /// Finds library's songs, and a find while those aren't known.
+    /// D29: whether `song` is a find. T3's `TVFinds.isFind` is the one rule (the song's library is the Finds library);
+    /// for counting, a song whose library isn't known is also a find when it is among the Finds library's songs, or
+    /// while those aren't known (fail closed).
     public func isFind(_ song: Song) -> Bool {
-        guard let findsLibrary else { return false }
-        if let library = song.libraryId { return library == findsLibrary }
+        if TVFinds.isFind(song, findsLibraryId: findsLibrary) { return true }
+        guard findsLibrary != nil, song.libraryId == nil else { return false }
         guard let known = findsSongIds else { return true }
         return known.contains(song.id)
     }

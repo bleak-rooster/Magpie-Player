@@ -36,8 +36,9 @@ final class TVModel {
         consent = PlainHTTPConsent(defaults: defaults)
         settings = TVSettingsModel(defaults: defaults)
         library = TVLibraryModel()
-        nowPlaying = TVNowPlayingModel(quality: settings.streamingQuality)
+        nowPlaying = TVNowPlayingModel(quality: settings.streamingQuality, scrobbler: settings.scrobbling)   // Round 32 T4
         settings.onQualityChange = { [nowPlaying] in nowPlaying.qualityChanged($0) }
+        settings.onFindsLibraryChange = { [nowPlaying] in nowPlaying.findsLibraryId = $0 }   // Round 32 T4 (D29, D480)
         restore()
     }
 

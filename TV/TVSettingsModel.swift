@@ -87,11 +87,13 @@ final class TVSettingsModel {
             libraries = nil
             plays.setSender(nil, account: nil)
             plays.update(.none)
+            onFindsLibraryChange?(nil)
             defaults.removeObject(forKey: TVSettingsKeys.offerAnswered)   // the next sign-in offers again
             return
         }
         libraries = TVLibraries(defaults: defaults, accountScope: scope)
         plays.setSender(client, account: scope)
+        onFindsLibraryChange?(findsLibrary)
         updatePlaysRule()
         let generation = generation
         Task { await self.readLibraries(generation: generation) }
@@ -122,9 +124,9 @@ final class TVSettingsModel {
     /// The Finds library's songs, so a song without a library id can be told apart (D29). A partial or failed read
     /// leaves them unknown: such songs aren't counted.
     private func readFindsSongs(generation: Int) async {
-        guard let client, let finds = libraries?.roles.findsLibrary, session?.source == .navidrome else { return }
+        guard let client, let finds = findsLibrary, session?.source == .navidrome else { return }
         let read = try? await client.songs(inLibrary: finds)
-        guard generation == self.generation, libraries?.roles.findsLibrary == finds else { return }
+        guard generation == self.generation, findsLibrary == finds else { return }
         findsSongIds = read.flatMap { $0.complete ? Set($0.songs.map(\.id)) : nil }
         updatePlaysRule()
     }
@@ -133,11 +135,19 @@ final class TVSettingsModel {
 
     var countPlaysRow: TVCountPlaysRow { TVCountPlaysRow(rule: plays.rule) }
 
+    /// D29: the Finds library: Settings › Libraries' choice for this account (or copied from the iPhone) is the TV's
+    /// only source (controller ruling); Now Playing (and, with T2, browsing) is given it.
+    var findsLibrary: Int? { libraries?.roles.findsLibrary }
+
+    /// Set by `TVModel`: Now Playing's Finds library (`nowPlaying.findsLibraryId`, T3).
+    @ObservationIgnored var onFindsLibraryChange: ((Int?) -> Void)?
+
     /// Settings › Libraries: kept on this TV only (D480).
     func choose(_ role: TVLibraryRole, for library: Int) {
         guard let libraries else { return }
         let findsBefore = libraries.roles.findsLibrary
         libraries.choose(role, for: library)
+        onFindsLibraryChange?(findsLibrary)
         if libraries.roles.findsLibrary != findsBefore {
             findsSongIds = nil
             updatePlaysRule()
@@ -149,7 +159,7 @@ final class TVSettingsModel {
     func updatePlaysRule() {
         guard let roles = libraries?.roles else { plays.update(.none); return }
         plays.update(TVPlaysRule(countPlays: countPlays, libraryCount: roles.libraryCount,
-                                 findsLibrary: roles.findsLibrary, findsSongIds: findsSongIds))
+                                 findsLibrary: findsLibrary, findsSongIds: findsSongIds))
     }
 
     // MARK: - Settings from your iPhone
@@ -201,6 +211,7 @@ final class TVSettingsModel {
         if let scope = accountScope {
             libraries = TVLibraries(defaults: defaults, accountScope: scope)
         }
+        onFindsLibraryChange?(findsLibrary)
         findsSongIds = nil
         updatePlaysRule()
     }

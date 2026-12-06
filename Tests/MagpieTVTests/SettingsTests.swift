@@ -139,6 +139,23 @@ private struct FixedSnapshots: TVSnapshotSource {
         #expect(model.settings.libraries == nil)
         #expect(model.settings.plays.rule == .none)
     }
+
+    /// The Libraries chooser is the only source of the Finds library: Now Playing is given it (T3's `findsLibraryId`)
+    /// when chosen, at launch with a saved sign-in, and loses it on sign-out.
+    @Test func nowPlayingGetsTheFindsLibrary() async {
+        let store = defaults()
+        let first = TVModel(store: MemoryTVStore(saved: session), transport: FakeLibraryServer(), defaults: store)
+        #expect(await eventually { first.settings.libraries?.roles.libraryCount == 2 })
+        #expect(first.nowPlaying.findsLibraryId == nil)
+        first.settings.choose(.finds, for: 7)
+        #expect(first.nowPlaying.findsLibraryId == 7)
+        #expect(first.settings.plays.rule.findsLibrary == 7)
+
+        let relaunched = TVModel(store: MemoryTVStore(saved: session), transport: FakeLibraryServer(), defaults: store)
+        #expect(relaunched.nowPlaying.findsLibraryId == 7)
+        relaunched.signOut()
+        #expect(relaunched.nowPlaying.findsLibraryId == nil)
+    }
 }
 
 /// A session store in memory (the app's is the Keychain).
