@@ -9,6 +9,10 @@
 #                  generic/platform=tvOS; same bundle id, so it lands in the same app record: docs/TESTFLIGHT.md).
 #                  Round 32 T5 (D489): the TV build is signed while archiving, automatically, so its iCloud key-value
 #                  entitlement is carried; --carplay and --no-carplay don't apply. Default --out build/testflight-tvos.
+#   --sign-at-export  tvOS only, a fallback: archive unsigned and let the export sign it for App Store Connect (as the
+#                  phone's --no-carplay build), for when Xcode can't make the archive-time profile (it wants an Apple
+#                  TV registered to the team). That build carries no key-value entitlement: the TV can't offer the
+#                  iPhone's settings until a build signed the normal way.
 #   --team TEAMID  Apple Developer team id (10 characters; Xcode › Settings › Accounts). Or set MAGPIE_TEAM_ID.
 #   --build N      CFBundleVersion, must go up with every upload. Or set MAGPIE_BUILD_NUMBER. Default 1, except
 #                  with --upload, which needs it given (a repeated build number is rejected after the upload).
@@ -39,6 +43,7 @@ unsigned=no
 out=""
 platform=ios
 carplay_given=no
+sign_at_export=no
 while [ $# -gt 0 ]; do
   case "$1" in
     --team) [ $# -ge 2 ] || die "--team needs a team id"; team="$2"; shift 2 ;;
@@ -46,17 +51,20 @@ while [ $# -gt 0 ]; do
     --carplay) carplay=yes; carplay_given=yes; shift ;;
     --no-carplay) carplay=no; carplay_given=yes; shift ;;
     --platform) [ $# -ge 2 ] || die "--platform needs ios or tvos"; platform="$2"; shift 2 ;;
+    --sign-at-export) sign_at_export=yes; shift ;;
     --upload) upload=yes; shift ;;
     --skip-release-tests) skip_release_tests=yes; shift ;;
     --unsigned) unsigned=yes; shift ;;
     --out) [ $# -ge 2 ] || die "--out needs a directory"; out="$2"; shift 2 ;;
-    -h|--help) sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "unknown option $1 (see --help)" ;;
   esac
 done
 
 case "$platform" in
-  ios) [ -n "$out" ] || out="build/testflight" ;;
+  ios)
+    [ "$sign_at_export" = no ] || die "--sign-at-export is for --platform tvos"
+    [ -n "$out" ] || out="build/testflight" ;;
   tvos)
     [ "$carplay_given" = no ] || die "--carplay and --no-carplay are for the iPhone app; the TV app has no car"
     [ -n "$out" ] || out="build/testflight-tvos" ;;
@@ -129,6 +137,9 @@ if [ "$platform" = tvos ]; then
   settings=(CURRENT_PROJECT_VERSION="$build")
   if [ "$unsigned" = yes ]; then
     settings+=(CODE_SIGNING_ALLOWED=NO)
+  elif [ "$sign_at_export" = yes ]; then
+    echo "archive.sh: --sign-at-export: this TV build carries no iCloud key-value entitlement" >&2
+    settings+=(DEVELOPMENT_TEAM="$team" CODE_SIGNING_ALLOWED=NO)
   else
     settings+=(DEVELOPMENT_TEAM="$team" CODE_SIGN_STYLE=Automatic)
   fi
@@ -136,11 +147,11 @@ if [ "$platform" = tvos ]; then
     "${settings[@]}" 2>/dev/null | awk -F' = ' '$1 ~ /^ *CODE_SIGN_ENTITLEMENTS$/ {print $2}' > "$out/entitlements-path"
   echo "archive.sh: tvOS, Release, build $build, entitlements $(cat "$out/entitlements-path")"
   provisioning=()
-  [ "$unsigned" = yes ] || provisioning=(-allowProvisioningUpdates)
+  [ "$unsigned" = yes ] || [ "$sign_at_export" = yes ] || provisioning=(-allowProvisioningUpdates)
   xcodebuild archive -project Magpie.xcodeproj -scheme MagpieTV -configuration Release \
     -destination 'generic/platform=tvOS' -archivePath "$archive" ${provisioning[@]+"${provisioning[@]}"} \
     "${settings[@]}" -quiet || {
-    [ "$unsigned" = yes ] || echo "archive.sh: TV archive failed. If it names a missing device or profile, see docs/TESTFLIGHT.md (Apple TV)." >&2
+    [ "$unsigned" = yes ] || echo "archive.sh: TV archive failed. If it says \"Your team has no devices\" or names a missing profile, see docs/TESTFLIGHT.md (Apple TV): register the Apple TV, or use --sign-at-export." >&2
     exit 1
   }
 fi
