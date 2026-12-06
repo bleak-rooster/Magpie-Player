@@ -258,7 +258,7 @@ enum DiscoverPagesCopy {
     }
     static let chartsCountry = "Default chart"   // round 15 C2 fix round M5 (was "Charts country")
     static let chartsAutomatic = "Automatic"
-    static let chartsAutomaticNote = "Your phone\u{2019}s region, when it has a chart"
+    static let chartsAutomaticNote = "\(DeviceCopy.capitalised(DeviceCopy.yourPhone))\u{2019}s region, when it has a chart"
     static let chartsServer = "Your server\u{2019}s region"
     static let worldwide = "Worldwide"
     // Round 15 C2 (D132–D134): the chart picker and a chart's flow.
@@ -275,7 +275,7 @@ enum DiscoverPagesCopy {
     /// (3.0.1's track removal keeps library files).
     static let editFlowNoteSongsStay = "A flow can hold fewer songs than this: it skips songs you marked Not for me. Fewer songs: the ones that drop out stay in your library."
     static func pinnedNote(_ chart: String) -> String {
-        "Trending now opens on \(chart) wherever you are. Choose Automatic in Settings to follow your phone\u{2019}s region again."
+        "Trending now opens on \(chart) wherever you are. Choose Automatic in Settings to follow \(DeviceCopy.yourPhone)\u{2019}s region again."
     }
     static let create = "Create"
     static let save = "Save"

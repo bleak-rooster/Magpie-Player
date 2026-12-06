@@ -38,7 +38,7 @@ struct AppearanceView: View {
             } header: {
                 Text("App icon")
             } footer: {
-                Text("Your iPhone confirms the change.")
+                Text(AppearanceCopy.confirmsIcon)
             }
             Section {
                 Label(reduceMotion ? "Reduce Motion is on: records don't spin, and changes fade."
@@ -51,7 +51,7 @@ struct AppearanceView: View {
                         .font(.footnote)
                 }
             } footer: {
-                Text("Magpie follows your iPhone's accessibility settings.")
+                Text(AppearanceCopy.followsAccessibility)
             }
         }
         .navigationTitle("Appearance")
@@ -151,4 +151,10 @@ struct AccentSwatch: View {
         case .ultramarine: "Ultramarine"
         }
     }
+}
+
+/// Round 32 I2 (D450): the page's two lines that name the device.
+enum AppearanceCopy {
+    static let confirmsIcon = "\(DeviceCopy.capitalised(DeviceCopy.yourIPhone)) confirms the change."
+    static let followsAccessibility = "Magpie follows \(DeviceCopy.yourIPhone)'s accessibility settings."
 }

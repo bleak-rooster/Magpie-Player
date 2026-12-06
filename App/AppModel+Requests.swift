@@ -57,7 +57,7 @@ enum TryCopy {
     static let findsUnavailable = "Your Finds folder needs another look in Settings, so this went straight into your library."
     /// G7 / FL4: songs on their way and releases Bring in more is bringing in share the limit of five.
     static let tooMany = "Five songs and releases are already on their way. Try this one when one of them is home or has stopped."
-    static let unavailable = "Your requests can't be read right now. Unlock your iPhone and try again."
+    static let unavailable = "Your requests can't be read right now. Unlock \(DeviceCopy.yourIPhone) and try again."
     static let changesOff = TryAvailability.changesOff.message!
     /// R20: under the wait view's stages in the Try sheet, whose button says Done.
     static let keepBrowsing = "You can keep browsing. It plays next when it's here."

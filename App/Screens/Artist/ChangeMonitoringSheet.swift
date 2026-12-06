@@ -20,7 +20,7 @@ enum MonitoringCopy {
     static let deleteThem = "Delete them"
     static let keepThem = "Keep them"
     static let keptFavourite = "Kept because you favourited it"
-    static let keptSaved = "Kept because it\u{2019}s in a playlist or on this iPhone"
+    static let keptSaved = "Kept because it\u{2019}s in a playlist or on \(DeviceCopy.thisIPhone)"
     static let favouritesStay = "Songs you\u{2019}ve favourited or saved to a playlist stay."
     static let forGood = "They go from your library for good."
     static let done = "Done."

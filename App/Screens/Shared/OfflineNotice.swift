@@ -103,18 +103,18 @@ struct OfflineNotice: View {
 enum OfflineNoticeCopy {
     static let manual = "Offline mode is on"
     static let goOnline = "Go online"
-    static let automatic = "Your library is out of reach. Showing music on this phone."
+    static let automatic = "Your library is out of reach. Showing music on \(DeviceCopy.thisPhone)."
     /// Fix round 1 (design M2, approved): no network path at all.
-    static let noConnection = "No connection. Showing music on this phone."
+    static let noConnection = "No connection. Showing music on \(DeviceCopy.thisPhone)."
     static let tryAgain = "Try again"
     static let trying = "Trying…"
     /// Fix round 1 (design M1): a Try again that didn't reach the library.
     static let stillOutOfReach = "Still out of reach"
-    static let announceOffline = "Offline. Showing music on this phone."
+    static let announceOffline = "Offline. Showing music on \(DeviceCopy.thisPhone)."
     static let announceOnline = "Back online."
 }
 
 enum OfflineCopy {
     /// A page offline whose music isn't on the phone (it was removed, or never downloaded).
-    static let notOnPhone = "This isn't on this phone. It'll be here again when you're back online."
+    static let notOnPhone = "This isn't on \(DeviceCopy.thisPhone). It'll be here again when you're back online."
 }

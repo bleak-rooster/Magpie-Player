@@ -5,11 +5,57 @@ cd "$(dirname "$0")/.."
 
 # B1 (D120): `--release` runs the hosted suite in the optimised Release configuration (what TestFlight ships), with
 # testability on. Build 14's Home bug showed only there. UI tests are left to the Debug run.
+# Round 32 I2 (D453): `--ipad` runs on "Magpie Tests iPad" (scripts/test-sim.sh --ipad): the iPad suites (files under
+# Tests/MagpieTests/IPad/ or named *IPad*, and Tests/MagpieUITests/*IPad*) plus the smoke list below; with your own
+# -only-testing: arguments, only those. `-only-testing:<id>` and `-skip-testing:<id>` go to xcodebuild as they are
+# (e.g. `scripts/test-app.sh -only-testing:MagpieTests/DeviceCopyTests`); before round 32 they were ignored.
+# Fix round 1 (review I2, G0): nothing else is passed through. A `-destination` (or anything else) is refused with
+# the usage, exit 2, before a simulator, the project or the dev stack is touched: a second destination would run the
+# Keychain-resetting tests on a simulator that may be signed in to real servers. scripts/test-app-selftest.sh pins it.
+# MAGPIE_TEST_APP_DRY_RUN=1 prints the xcodebuild command instead of running it (no simulator is created).
+usage() {
+  echo "usage: $0 [--release] [--ipad] [-only-testing:<id> | -skip-testing:<id>]..." >&2
+  exit 2
+}
 release=()
-if [ "${1:-}" = "--release" ]; then
-  release=(-configuration Release ENABLE_TESTABILITY=YES SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG -skip-testing:MagpieUITests)
+ipad=0
+passthrough=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --release)
+      release=(-configuration Release ENABLE_TESTABILITY=YES SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG -skip-testing:MagpieUITests) ;;
+    --ipad) ipad=1 ;;
+    -only-testing:?*|-skip-testing:?*) passthrough+=("$1") ;;
+    *) echo "refusing \"$1\": only -only-testing:<id> and -skip-testing:<id> are passed to xcodebuild" >&2; usage ;;
+  esac
   shift
-fi
+done
+dry_run="${MAGPIE_TEST_APP_DRY_RUN:-0}"
+
+# The iPad smoke list: the app starts, Settings and the device words are the iPad's, a sign-in browses and plays
+# (the dev-stack ones skip without MAGPIE_IT=1).
+ipad_smoke=(
+  MagpieTests/AppSmokeTests
+  MagpieTests/DeviceCopyTests
+  MagpieTests/SettingsIPadTests
+  MagpieTests/SettingsTopLevelTests
+  MagpieUITests/AppLaunchTests
+  MagpieUITests/BrowseFlowTests/testSignInBrowsePlay
+  MagpieUITests/BrowseFlowTests/testAccountsAndServersPages
+)
+
+# The suites (struct or class names ending in Tests) declared in the iPad test files, as -only-testing: identifiers.
+ipad_suites() {
+  local target file
+  for target in MagpieTests MagpieUITests; do
+    for file in Tests/$target/IPad/*.swift Tests/$target/*IPad*.swift; do
+      [ -f "$file" ] || continue
+      # Fix round 1 (review M5): only a declaration line (attributes and modifiers allowed), never a comment.
+      grep -hE '^[[:space:]]*(@[A-Za-z]+(\([^)]*\))?[[:space:]]+)*((final|public|internal|private|fileprivate)[[:space:]]+)*(struct|class)[[:space:]]+[A-Za-z0-9_]+Tests\b' "$file" \
+        | grep -oE '(struct|class)[[:space:]]+[A-Za-z0-9_]+Tests\b' | awk -v t="$target" '{ print t "/" $2 }'
+    done
+  done
+}
 
 # MAGPIE_IT=1: hand the dev-stack address and credentials to the UI tests (xcodebuild passes
 # TEST_RUNNER_-prefixed variables to the test runner without the prefix). Guard G0: the file must
@@ -50,9 +96,34 @@ if [ "${MAGPIE_IT:-}" = "1" ]; then
 fi
 
 # C-I1 (G0): hosted tests launch the real app and UI tests reset its Keychain, so they run only on the dedicated
-# "Magpie Tests" simulator (created if missing), never on one that may be signed in to real servers.
-sim="$(scripts/test-sim.sh)"
+# "Magpie Tests" simulator (created if missing), never on one that may be signed in to real servers. Round 32 I2:
+# --ipad uses the dedicated "Magpie Tests iPad" the same way.
+selection=()
+if [ "$dry_run" = 1 ]; then
+  sim="<dry-run>"
+elif [ "$ipad" = 1 ]; then
+  sim="$(scripts/test-sim.sh --ipad)"
+else
+  sim="$(scripts/test-sim.sh)"
+fi
+if [ "$ipad" = 1 ]; then
+  chosen=0
+  for arg in ${passthrough[@]+"${passthrough[@]}"}; do
+    case "$arg" in -only-testing:*) chosen=1 ;; esac
+  done
+  if [ "$chosen" = 0 ]; then
+    for id in $( (printf '%s\n' "${ipad_smoke[@]}"; ipad_suites) | awk '!seen[$0]++'); do
+      selection+=("-only-testing:$id")
+    done
+  fi
+fi
+
+if [ "$dry_run" = 1 ]; then
+  echo xcodebuild test -project Magpie.xcodeproj -scheme Magpie -destination "platform=iOS Simulator,id=$sim" -quiet \
+    ${release[@]+"${release[@]}"} ${selection[@]+"${selection[@]}"} ${passthrough[@]+"${passthrough[@]}"}
+  exit 0
+fi
 
 xcodegen generate
 xcodebuild test -project Magpie.xcodeproj -scheme Magpie -destination "platform=iOS Simulator,id=$sim" -quiet \
-  ${release[@]+"${release[@]}"}
+  ${release[@]+"${release[@]}"} ${selection[@]+"${selection[@]}"} ${passthrough[@]+"${passthrough[@]}"}

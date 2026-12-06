@@ -65,7 +65,7 @@ struct OfflineModeSection: View {
 /// Round 28 O1 (D323): the switches' words (plan §8; no service named; fix round 1's approved copy).
 enum OfflineModeCopy {
     static let title = "Offline mode"
-    static let manual = "Only music on this phone plays"
+    static let manual = "Only music on \(DeviceCopy.thisPhone) plays"
     static let offlineNow = "Offline for now: your library is out of reach"
     /// Fix round 1 (design M2, approved): no network path at all.
     static let noConnection = "Offline for now: no connection"
@@ -73,7 +73,7 @@ enum OfflineModeCopy {
     static let automaticOff = "Stays online"
     static let automaticTitle = "Go offline automatically"
     /// Fix round 1 (design L1): names the no-connection case.
-    static let automaticFooter = "When your library can’t be reached for 30 seconds, or at once with no connection, Magpie plays what’s on this phone and keeps trying to reconnect. It switches back by itself."
+    static let automaticFooter = "When your library can’t be reached for 30 seconds, or at once with no connection, Magpie plays what’s on \(DeviceCopy.thisPhone) and keeps trying to reconnect. It switches back by itself."
 
     /// The line under the switch, with its symbol (D3).
     static func stateLine(_ state: OfflineState, automatic: Bool, noConnection: Bool = false) -> SettingsSummary {
