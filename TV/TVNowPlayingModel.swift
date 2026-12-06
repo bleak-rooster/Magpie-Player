@@ -48,6 +48,9 @@ final class TVNowPlayingModel {
     func sessionChanged(client: NavidromeClient?) {
         if client == nil { player.play([], startAt: 0) }   // signing out stops the music
         clients.set(client)
+        #if DEBUG
+        if client != nil { seedUITestQueue() }   // Round 32 T3 (D476): UI tests only
+        #endif
     }
 
     func qualityChanged(_ quality: StreamQuality) {

@@ -35,7 +35,6 @@ struct TVNowPlayingScreen: View {
         .defaultFocus($focus, .playPause)
         .onChange(of: player.queue.current?.id) { _, _ in np.scrub.cancel() }
         .sheet(isPresented: $showsUpNext) { TVUpNextList(isPresented: $showsUpNext) }
-        .accessibilityIdentifier("tv-now-playing")
     }
 
     // MARK: - Parts
@@ -68,22 +67,20 @@ struct TVNowPlayingScreen: View {
         VStack(alignment: .leading, spacing: 16) {
             if let song = player.queue.current?.song {
                 Text(song.title).font(.title2.weight(.semibold)).lineLimit(2)
-                    .accessibilityIdentifier("tv-now-playing-title")
                 Text(TVNowPlayingCopy.subtitle(artist: song.artist, album: song.album))
                     .font(.headline).foregroundStyle(.secondary).lineLimit(2)
             }
             if let line = np.findLine {
                 Label(line, systemImage: TVNowPlayingCopy.findSymbol)
                     .font(.callout).foregroundStyle(.secondary)
-                    .accessibilityIdentifier("tv-now-playing-find")
             }
             if player.lastError != nil {
                 Label(TVNowPlayingCopy.didntPlay, systemImage: TVNowPlayingCopy.didntPlaySymbol)
                     .font(.callout).foregroundStyle(.secondary)
-                    .accessibilityIdentifier("tv-now-playing-error")
             }
         }
         .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("tv-now-playing")
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
