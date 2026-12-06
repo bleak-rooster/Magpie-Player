@@ -143,7 +143,9 @@ import UIKit
         let rows = (0..<list.numberOfSections).reduce(0) { $0 + list.numberOfItems(inSection: $1) }
         // Round 28 O1 (D323): Offline mode first, in a section of its own; then the five accounts and servers.
         // Round 32 I2 (D452): six pages on an iPhone (CarPlay among them), five on an iPad.
-        #expect(rows == (DeviceCopy.current == .pad ? 11 : 12), "Offline mode, five accounts and servers, then the pages")
+        // Round 32 C1 (D432, D433): then Your settings, here its switch and the "nothing from other devices yet" line.
+        #expect(rows == (DeviceCopy.current == .pad ? 11 : 12) + 2,
+                "Offline mode, five accounts and servers, the pages, then Your settings")
         #expect(list.numberOfItems(inSection: 0) == 1, "Offline mode, alone at the top")
         let visible = list.bounds.height - list.adjustedContentInset.top - list.adjustedContentInset.bottom
         print("T21b settings: content \(list.contentSize.height) pt in \(visible) pt visible (sheet \(sheet.view.frame))")
