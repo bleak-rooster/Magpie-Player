@@ -52,7 +52,7 @@ public struct SettingsSnapshot: Hashable, Sendable {
                 stallLimit: Double? = nil, account: AccountChoices? = nil) {
         self.playback = playback.normalised()
         self.layout = layout.normalised()
-        self.genres = genres.normalised()
+        self.genres = SnapshotValue.bounded(genres.normalised())
         self.scrobbling = scrobbling.normalised()
         self.carPlay = carPlay.normalised()
         self.character = SnapshotValue.word(character)
@@ -70,9 +70,10 @@ public struct SettingsSnapshot: Hashable, Sendable {
     static let automixLengths = 1...1_000
     static let stallLimits = 1.0...3_600.0
 
-    /// The choices for `account`'s key, only when they are that account's (PD20); nil signed out.
-    public func accountChoices(for account: SnapshotAccountKey?) -> AccountChoices? {
-        guard let account, let choices = self.account, choices.key == account else { return nil }
+    /// The choices for the account `scope` (`AppModel.navidromeScope`), only when they are that account's (PD20); nil
+    /// signed out. Derives the key again with the record's salt (slow by design: call it off the main actor).
+    public func accountChoices(forScope scope: String?) -> AccountChoices? {
+        guard let scope, let choices = account, choices.key.matches(accountScope: scope) else { return nil }
         return choices
     }
 
@@ -165,6 +166,8 @@ public struct SettingsSnapshot: Hashable, Sendable {
         }
         guard area(playback, .playback), area(layout, .layout), area(genres, .genres), area(scrobbling, .scrobbling),
               area(carPlay, .carPlay) else { return nil }
+        if let bounded = try? JSONEncoder().encode(SnapshotValue.bounded(genres)),
+           let json = try? JSONSerialization.jsonObject(with: bounded) { object[Field.genres.rawValue] = json }   // L1
         object[Field.character.rawValue] = character
         object[Field.accent.rawValue] = accent
         object[Field.countPlays.rawValue] = countPlays
@@ -182,7 +185,10 @@ public struct SettingsSnapshot: Hashable, Sendable {
     /// value of the wrong type or past its bound dropped on its own, unknown fields ignored.
     init(jsonObject object: [String: Any]) {
         func area<A: PreferenceArea>(_ field: Field) -> A {
-            guard let sub = object[field.rawValue] as? [String: Any], JSONSerialization.isValidJSONObject(sub),
+            // Fix round 1 (security H1): an area with more keys than any area has is refused; the rest keep only the
+            // area's own keys before the lossy decode.
+            guard let sub = object[field.rawValue] as? [String: Any], sub.count <= SnapshotValue.maxAreaKeys,
+                  JSONSerialization.isValidJSONObject(sub),
                   let data = try? JSONSerialization.data(withJSONObject: sub) else { return A.defaultValue }
             return A.decode(data)
         }
@@ -202,7 +208,8 @@ public struct SettingsSnapshot: Hashable, Sendable {
 }
 
 /// Round 32 C1 (owner, 2026-12-06): the choices for your account (plan §7.2, D431): Library › Playlists All or Yours,
-/// Show everyone's flows, where Aurral playlists show, Discover's hidden playlists, and the library roles (the main and
+/// Show everyone's flows, where Aurral playlists show, the playlists Discover never lists (as last worked out from a read,
+/// D273, D362: so a new device hides them before its own first read), and the library roles (the main and
 /// Finds libraries, by id). Applied only where the receiving device is signed in to the same account (`key`).
 public struct AccountChoices: Hashable, Sendable {
     public var key: SnapshotAccountKey
@@ -215,7 +222,7 @@ public struct AccountChoices: Hashable, Sendable {
     public var mainLibrary: Int?
     public var findsLibrary: Int?
 
-    /// At most this many hidden playlist ids, each at most `maxIdLength` characters.
+    /// At most this many hidden playlist ids, each at most `maxIdLength` characters and `SnapshotValue.maxTextBytes` bytes.
     public static let maxHidden = 500
     public static let maxIdLength = 100
 
@@ -234,29 +241,30 @@ public struct AccountChoices: Hashable, Sendable {
     /// Unique, non-empty ids no longer than `maxIdLength`, the first `maxHidden` of them in order.
     static func boundedIds(_ ids: [String]) -> [String] {
         var seen = Set<String>()
-        return Array(ids.filter { !$0.isEmpty && $0.count <= maxIdLength && seen.insert($0).inserted }.prefix(maxHidden))
+        return Array(ids.filter { !$0.isEmpty && $0.count <= maxIdLength && $0.utf8.count <= SnapshotValue.maxTextBytes && seen.insert($0).inserted }.prefix(maxHidden))
     }
 
     static func libraryId(_ id: Int) -> Int? { (0...Int(Int32.max)).contains(id) ? id : nil }
 
     private enum Field: String {
-        case key, playlistShow, everyonesFlows, aurralPlaylists, hiddenDiscoverPlaylists, mainLibrary, findsLibrary
+        case key, salt, playlistShow, everyonesFlows, aurralPlaylists, hiddenDiscoverPlaylists, mainLibrary, findsLibrary
     }
 
     func jsonObject() -> [String: Any] {
-        var object: [String: Any] = [Field.key.rawValue: key.rawValue]
+        var object: [String: Any] = [Field.key.rawValue: key.hash, Field.salt.rawValue: key.salt]
         object[Field.playlistShow.rawValue] = playlistShow
         object[Field.everyonesFlows.rawValue] = everyonesFlows
         object[Field.aurralPlaylists.rawValue] = aurralPlaylists
-        object[Field.hiddenDiscoverPlaylists.rawValue] = hiddenDiscoverPlaylists
+        object[Field.hiddenDiscoverPlaylists.rawValue] = hiddenDiscoverPlaylists.map(Self.boundedIds)
         object[Field.mainLibrary.rawValue] = mainLibrary
         object[Field.findsLibrary.rawValue] = findsLibrary
         return object
     }
 
-    /// nil without a well-formed key: choices that belong to no one are never applied.
+    /// nil without a well-formed key and salt: choices that belong to no one are never applied.
     init?(jsonObject object: [String: Any]) {
-        guard let key = (object[Field.key.rawValue] as? String).flatMap(SnapshotAccountKey.init(rawValue:)) else { return nil }
+        guard let hash = object[Field.key.rawValue] as? String, let salt = object[Field.salt.rawValue] as? String,
+              let key = SnapshotAccountKey(hash: hash, salt: salt) else { return nil }
         let hidden = (object[Field.hiddenDiscoverPlaylists.rawValue] as? [Any])?.prefix(Self.maxHidden * 4)
             .compactMap { $0 as? String }
         self.init(key: key, playlistShow: object[Field.playlistShow.rawValue] as? String,
@@ -270,7 +278,26 @@ public struct AccountChoices: Hashable, Sendable {
 
 /// Bounded readers for one JSON value (D430): never a trap, never a value past its bound.
 enum SnapshotValue {
+    /// Fix round 1 (security H1): no area has more than a dozen or so fields; one with more than this is refused.
+    static let maxAreaKeys = 64
+    /// Fix round 1 (security L1): text (ids, genre names, groups, members) is bounded in bytes, not only characters (one
+    /// character can be thousands of bytes of combining marks).
+    static let maxTextBytes = 400
+
     static func isBool(_ n: NSNumber) -> Bool { CFGetTypeID(n) == CFBooleanGetTypeID() }
+
+    /// The genre choices with every name over `maxTextBytes` dropped (and the groups and members that named it).
+    static func bounded(_ genres: GenrePreferences) -> GenrePreferences {
+        func fits(_ text: String) -> Bool { text.utf8.count <= maxTextBytes }
+        var g = genres
+        g.assignments = g.assignments.filter { fits($0.key) && fits($0.value) }
+        g.groupNames = g.groupNames.filter { fits($0.key) && fits($0.value) }
+        g.hidden = g.hidden.filter(fits)
+        g.customGroups = g.customGroups.filter(fits)
+        g.customMembers = g.customMembers.filter { fits($0.key) && g.customGroups.contains($0.key) }
+            .mapValues { $0.filter(fits) }.filter { !$0.value.isEmpty }
+        return g
+    }
 
     /// A JSON true or false (not a number).
     static func bool(_ value: Any?) -> Bool? {

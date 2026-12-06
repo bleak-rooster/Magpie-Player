@@ -17,8 +17,8 @@ struct MagpieApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                .modifier(SettingsOfferPresenter(transfer: transfer))   // Round 32 C1 (inside the model's environment)
                 .environment(model)
-                .modifier(SettingsOfferPresenter(transfer: transfer))   // Round 32 C1
                 .task { transfer.start() }   // Round 32 C1: once, whichever window comes first
         }
         .onChange(of: scenePhase) { _, phase in

@@ -71,7 +71,8 @@ import Testing
         #expect(cloud.keys() == ["v1.settings.\(Self.phone)"])
     }
 
-    /// Bounded: at most `maxEntries` of the store's keys are read, newest first.
+    /// Bounded: every snapshot key is read (the store itself holds at most 1,024 keys, 1 MB), at most `maxEntries` are
+    /// listed, newest first.
     @Test func manyKeysAreBounded() {
         let cloud = FakeSettingsCloud()
         for i in 0..<100 {

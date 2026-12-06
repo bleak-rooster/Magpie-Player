@@ -71,6 +71,8 @@ public enum CarPlayHomeShelf: String, CaseIterable, Codable, Hashable, Sendable 
 public struct CarPlayPreferences: PreferenceArea {
     public static let key = "magpie.prefs.carplay"
     public static let defaultValue = CarPlayPreferences(thirdTab: .playlists, home: nil)
+    /// Round 32 C1 fix round 1 (H1): the car's own Home is left out of the default's encoding (nil), so it is named here.
+    public static let optionalKeys: Set<String> = ["home"]
     /// The phone's default Home before round 14, which the car keeps following while the phone's is the default.
     static let build13Phone = OrderedVisibility(HomeSection.build13Order.map {
         .init(item: $0, visible: HomeSection.build13Visible.contains($0))

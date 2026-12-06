@@ -61,6 +61,13 @@ public struct SnapshotShelf: Sendable {
         return Array(entries.sorted { ($0.at ?? .distantPast, $0.id) > ($1.at ?? .distantPast, $1.id) }.prefix(Self.maxEntries))
     }
 
+    /// Fix round 1 (security L2): takes one listed snapshot out of iCloud (Settings › Your settings › Remove). Only a
+    /// snapshot key is ever removed.
+    public func remove(_ entry: SnapshotEntry) {
+        guard Self.schemeVersion(of: entry.id) != nil else { return }
+        cloud.setData(nil, forKey: entry.id)
+    }
+
     /// The newest snapshot that can be used (the one offered).
     public func newest(excluding installId: String) -> SnapshotEntry? {
         entries(excluding: installId).first { $0.record != nil }
@@ -117,4 +124,7 @@ public final class MemorySettingsCloud: SettingsCloud {
     public func keys() -> [String] { values.withLock { $0.keys.sorted() } }
 
     public func synchronize() {}
+
+    /// Nothing arrives from elsewhere.
+    public func observeExternalChanges(_ handler: @escaping @Sendable () -> Void) -> AnyObject { NSObject() }
 }

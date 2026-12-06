@@ -8,12 +8,18 @@ public final class FakeSettingsCloud: SettingsCloud {
     public struct Write: Sendable, Equatable {
         public let key: String
         public let data: Data?
+
+        public init(key: String, data: Data?) {
+            self.key = key
+            self.data = data
+        }
     }
 
     private struct State {
         var values: [String: Data]
         var writes: [Write] = []
         var synchronizes = 0
+        var handlers: [@Sendable () -> Void] = []
     }
 
     private let state: Mutex<State>
@@ -32,6 +38,16 @@ public final class FakeSettingsCloud: SettingsCloud {
     public func keys() -> [String] { state.withLock { $0.values.keys.sorted() } }
 
     public func synchronize() { state.withLock { $0.synchronizes += 1 } }
+
+    public func observeExternalChanges(_ handler: @escaping @Sendable () -> Void) -> AnyObject {
+        state.withLock { $0.handlers.append(handler) }
+        return NSObject()
+    }
+
+    /// Round 32 C1 fix round 1: another device's change arrives (what the system announces after pulling from iCloud).
+    public func simulateExternalChange() {
+        for handler in state.withLock({ $0.handlers }) { handler() }
+    }
 
     /// Every write so far, in order (a removal has nil data).
     public var writes: [Write] { state.withLock { $0.writes } }

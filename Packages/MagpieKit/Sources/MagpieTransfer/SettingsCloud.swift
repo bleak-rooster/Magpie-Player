@@ -11,6 +11,9 @@ public protocol SettingsCloud: AnyObject, Sendable {
     func keys() -> [String]
     /// Asks the store to exchange with iCloud soon (the system decides when).
     func synchronize()
+    /// Fix round 1 (task review M1): calls `handler` whenever another device's change arrives; keep the token to keep
+    /// watching.
+    func observeExternalChanges(_ handler: @escaping @Sendable () -> Void) -> AnyObject
 }
 
 /// Round 32 C1 (D429): the iCloud key-value store (`com.apple.developer.ubiquity-kvstore-identifier`). This file is
@@ -32,4 +35,16 @@ public final class UbiquitousSettingsCloud: SettingsCloud, @unchecked Sendable {
     public func keys() -> [String] { Array(store.dictionaryRepresentation.keys) }
 
     public func synchronize() { store.synchronize() }
+
+    public func observeExternalChanges(_ handler: @escaping @Sendable () -> Void) -> AnyObject {
+        ExternalChangeToken(NotificationCenter.default.addObserver(
+            forName: NSUbiquitousKeyValueStore.didChangeExternallyNotification, object: store, queue: nil) { _ in handler() })
+    }
+}
+
+/// Stops watching when released.
+final class ExternalChangeToken: @unchecked Sendable {
+    private let observer: any NSObjectProtocol
+    init(_ observer: any NSObjectProtocol) { self.observer = observer }
+    deinit { NotificationCenter.default.removeObserver(observer) }
 }

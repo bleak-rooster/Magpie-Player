@@ -9,25 +9,24 @@ import Requests
 ///   settings screens save; the account's choices from the signed-in account's keys (`currentAccountChoices`).
 /// - Applying replaces those choices here (PD20): the app-wide ones are written back to their keys and every feature
 ///   reacts as to any change (`reloadTransferredSettings`); CarPlay's only on an iPhone; the account's only when this
-///   device is signed in to the same account (the key's hash matches). The library roles are only ever set, never
-///   cleared (a Finds library known here stays known: D29).
+///   device is signed in to the same account (the record's salted key matches). The Finds library is set only where
+///   none is known here and never to this device's main library; the library roles are never cleared (D29).
 /// - Applying never sends anything to a server and never touches a per-device choice: downloads and their settings,
 ///   offline mode, Local Network, plain-http consent, any Allow changes switch, Lidarr and Finds set-up, the library
 ///   source (PD23). The main library is adopted only where Finds set-up already exists here, after a read of the
 ///   server's libraries (a read, never a write).
 extension AppModel {
-    /// The key of the signed-in account's choices; nil signed out.
-    var settingsAccountKey: SnapshotAccountKey? { navidromeScope.map(SnapshotAccountKey.init(accountScope:)) }
-
-    /// This device's settings as a snapshot (what `SettingsTransfer` publishes).
-    func settingsSnapshot() -> SettingsSnapshot {
-        SettingsSnapshot.capture(from: appDefaults, account: currentAccountChoices())
+    /// This device's settings as a snapshot (what `SettingsTransfer` publishes), the account's choices under `accountKey`
+    /// (derived off the main actor for the signed-in account; nil: no account part).
+    func settingsSnapshot(accountKey: SnapshotAccountKey?) -> SettingsSnapshot {
+        SettingsSnapshot.capture(from: appDefaults, account: accountKey.flatMap(currentAccountChoices(key:)))
     }
 
     /// The signed-in account's choices: Playlists All or Yours, Show everyone's flows, where Aurral playlists show,
-    /// Discover's hidden playlists (as saved), the main library when the owner chose it, and the Finds library.
-    func currentAccountChoices() -> AccountChoices? {
-        guard let scope = navidromeScope, let key = settingsAccountKey else { return nil }
+    /// the playlists Discover never lists (Aurral's empty unclaimed ones and Aurral 3's old copies, as last worked out from
+    /// a read: not a choice the owner made, D273, D362), the main library when the owner chose it, and the Finds library.
+    func currentAccountChoices(key: SnapshotAccountKey) -> AccountChoices? {
+        guard let scope = navidromeScope else { return nil }
         return AccountChoices(key: key, playlistShow: playlistShow.rawValue, everyonesFlows: showEveryonesFlows,
                               aurralPlaylists: aurralPlaylistPlacement.rawValue,
                               hiddenDiscoverPlaylists: appDefaults.stringArray(forKey: Self.discoverHiddenPlaylistsKey(scope)),
@@ -35,13 +34,18 @@ extension AppModel {
                               findsLibrary: findsLibraryId)
     }
 
-    /// Applies another device's snapshot here (D434).
-    func applySettings(_ snapshot: SettingsSnapshot, includingCarPlay: Bool) {
+    /// Applies another device's snapshot here (D434). The app-wide choices at once; the account's once the record's key
+    /// is found to be this account's (derived again off the main actor, fix round 1 security M2), and only if this
+    /// device is still signed in to that account then.
+    func applySettings(_ snapshot: SettingsSnapshot, includingCarPlay: Bool) async {
         reloadPreferences()   // a launch before first unlock: what was saved first, so nothing older is written over
         let old = preferences
         snapshot.applyAppWide(to: appDefaults, includingCarPlay: includingCarPlay)
         reloadTransferredSettings(from: old, includingCarPlay: includingCarPlay)
-        if let choices = snapshot.accountChoices(for: settingsAccountKey) { applyAccountChoices(choices) }
+        guard let scope = navidromeScope, snapshot.account != nil else { return }
+        let choices = await Task.detached(priority: .userInitiated) { snapshot.accountChoices(forScope: scope) }.value
+        guard let choices, navidromeScope == scope else { return }
+        applyAccountChoices(choices)
     }
 
     /// Everything in memory follows the defaults just written, and reacts as to any change. Count plays changes without
@@ -84,7 +88,10 @@ extension AppModel {
         if let hidden = choices.hiddenDiscoverPlaylists {
             appDefaults.set(hidden, forKey: Self.discoverHiddenPlaylistsKey(scope))
         }
-        if let finds = choices.findsLibrary, appDefaults.object(forKey: Self.findsLibraryKey(scope)) as? Int != finds {
+        // Fix round 1 (security M1, review I1): a Finds library already known here is never replaced (D29: its songs
+        // must stay finds), and this device's main library never becomes the Finds library.
+        if let finds = choices.findsLibrary, appDefaults.object(forKey: Self.findsLibraryKey(scope)) == nil,
+           findsSetup?.library == nil, finds != mainLibraryId {
             appDefaults.set(finds, forKey: Self.findsLibraryKey(scope))
             syncFindsIdentity()
             findsLibraryLearned()

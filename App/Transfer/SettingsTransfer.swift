@@ -14,10 +14,13 @@ import UIKit
 ///   once the settings have been quiet for 5 s and at once when Magpie goes to the background. Only a change to a
 ///   transferred setting starts the wait (any other write to the app's defaults is ignored). Turning sharing off takes
 ///   this install's snapshot out of iCloud. Signed out, or before the first unlock (settings unreadable), nothing is
-///   published.
+///   published. The account's key is derived off the main actor, once per account (fix round 1, security M2), and
+///   this install's own record is read off it too (H1).
 /// - **Read only when asked** (D433): once, right after this install's first sign-in, when another device's snapshot is
-///   there ("Use settings from your iPhone?"); and from Settings › Your settings whenever the owner likes. An install
-///   already signed in when this starts (an update from an earlier build) is never offered. Nothing follows afterwards.
+///   there ("Use settings from your iPhone?"); if none has arrived from iCloud yet, the offer waits up to a minute for
+///   the store's change notice (fix round 1); and from Settings › Your settings whenever the owner likes. An install
+///   already signed in when this starts, by any launch path (an update from an earlier build), is never offered.
+///   Nothing follows afterwards.
 /// - **Apply** (`AppModel.applySettings`, D434): replaces the listed settings here; the account's choices only on the
 ///   same account; never a download, offline, consent or Allow changes setting; nothing is sent to any server.
 @MainActor @Observable final class SettingsTransfer {
@@ -29,6 +32,8 @@ import UIKit
     nonisolated static let offerConsideredKey = "magpie.transfer.offerConsidered"
     /// §7.1: published once the settings have been quiet this long.
     nonisolated static let quietTime: Duration = .seconds(5)
+    /// Fix round 1: how long after the first sign-in the offer waits for another device's snapshot to arrive.
+    nonisolated static let offerWait: Duration = .seconds(60)
 
     @ObservationIgnored let model: AppModel
     @ObservationIgnored let cloud: any SettingsCloud
@@ -38,6 +43,7 @@ import UIKit
     /// CarPlay's choices are applied on iPhones only (§7.2).
     @ObservationIgnored let appliesCarPlay: Bool
     @ObservationIgnored private let sleep: @Sendable (Duration) async throws -> Void
+    @ObservationIgnored private let offerSleep: @Sendable (Duration) async throws -> Void
     @ObservationIgnored private let now: @Sendable () -> Date
     @ObservationIgnored private var defaults: UserDefaults { model.appDefaults }
 
@@ -68,6 +74,7 @@ import UIKit
 
     @ObservationIgnored private var started = false
     @ObservationIgnored private var observer: (any NSObjectProtocol)?
+    @ObservationIgnored private var externalToken: AnyObject?
     @ObservationIgnored private var sessionWatch: Task<Void, Never>?
     /// A look at the settings is already on its way to the main actor.
     @ObservationIgnored private nonisolated let checkQueued = Atomic<Bool>(false)
@@ -76,21 +83,33 @@ import UIKit
     @ObservationIgnored private var pendingSnapshot: SettingsSnapshot?
     /// What this install last published (or found already published).
     @ObservationIgnored private var lastPublished: SettingsSnapshot?
+    /// This install's own record has been read (off the main actor) at start.
+    @ObservationIgnored private var ownLoaded = false
+    /// The signed-in account's key, derived off the main actor, and the account it is for.
+    @ObservationIgnored private var accountKey: (scope: String, key: SnapshotAccountKey)?
+    @ObservationIgnored private var deriving: String?
     @ObservationIgnored private var lastSession: SessionMark?
+    /// Fix round 1: the first sign-in found nothing yet; another device's snapshot arriving now is still offered.
+    @ObservationIgnored private var offerOpen: Task<Void, Never>?
     /// Tests: how many times a change to the app's defaults, and to the session, has been looked at.
     @ObservationIgnored private(set) var changesSeen = 0
     @ObservationIgnored private(set) var sessionChangesSeen = 0
+    @ObservationIgnored private(set) var externalChangesSeen = 0
     /// Tests: the last session change looked at was signed in.
     var seesSignedIn: Bool { lastSession?.signedIn == true }
+    /// Tests: the account key for the signed-in account is ready.
+    var hasAccountKey: Bool { accountKey != nil && accountKey?.scope == model.navidromeScope }
 
     init(model: AppModel, cloud: any SettingsCloud,
          sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+         offerSleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
          device: SnapshotDevice = SettingsTransfer.thisDevice, appliesCarPlay: Bool = SettingsTransfer.thisDevice == .iPhone,
          vendor: String? = SettingsTransfer.vendorId, now: @escaping @Sendable () -> Date = { Date() }) {
         self.model = model
         self.cloud = cloud
         self.shelf = SnapshotShelf(cloud: cloud)
         self.sleep = sleep
+        self.offerSleep = offerSleep
         self.device = device
         self.appliesCarPlay = appliesCarPlay
         self.now = now
@@ -100,14 +119,20 @@ import UIKit
 
     // MARK: - Start
 
+    /// Whether this launch finds a sign-in already there (or on its way): saved, waiting for the Keychain, for plain-http
+    /// consent, or for a library switch to finish (fix round 1, task review I2). Such an install isn't at its first
+    /// sign-in.
+    var launchFindsASignIn: Bool {
+        model.session != nil || model.isWaitingForUnlock || model.savedSessionAwaitingConsent != nil
+            || model.librarySource.finishingSwitch || model.librarySource.waitingForUnlock || model.hasSavedSignIn
+    }
+
     /// Starts watching the settings and the session (once; every window calls it).
     func start() {
         guard !started else { return }
         started = true
-        // An install signed in (or about to be, once unlocked) when this starts isn't at its first sign-in.
-        if model.session != nil || model.isWaitingForUnlock { defaults.set(true, forKey: Self.offerConsideredKey) }
+        if launchFindsASignIn { defaults.set(true, forKey: Self.offerConsideredKey) }
         lastSession = SessionMark(model)
-        lastPublished = shelf.ownRecord(installId: installId)?.body
         // Any thread may write the defaults; a burst of writes is looked at once, on the main actor.
         observer = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification,
                                                           object: model.appDefaults, queue: nil) { [weak self] _ in
@@ -117,6 +142,9 @@ import UIKit
                 self?.settingsMayHaveChanged()
             }
         }
+        externalToken = cloud.observeExternalChanges { [weak self] in
+            Task { @MainActor [weak self] in self?.externalChange() }
+        }
         sessionWatch = Task { [weak self, model] in
             let marks = Observations { @MainActor in SessionMark(model) }
             for await mark in marks {
@@ -124,7 +152,22 @@ import UIKit
                 self.sessionChanged(mark)
             }
         }
-        settingsMayHaveChanged()
+        // This install's own record, read off the main actor (H1); its key is reused when it is this account's.
+        let shelf = self.shelf, installId = self.installId, scope = model.navidromeScope
+        Task { [weak self] in
+            let (own, matches) = await Task.detached(priority: .utility) { () -> (SnapshotRecord?, Bool) in
+                let own = shelf.ownRecord(installId: installId)
+                let matches = scope.map { own?.body.account?.key.matches(accountScope: $0) ?? false } ?? false
+                return (own, matches)
+            }.value
+            guard let self else { return }
+            if let own, matches, let scope, self.model.navidromeScope == scope, let key = own.body.account?.key {
+                self.accountKey = (scope, key)
+            }
+            self.lastPublished = own?.body
+            self.ownLoaded = true
+            self.settingsMayHaveChanged()
+        }
     }
 
     // MARK: - Publish
@@ -165,10 +208,29 @@ import UIKit
         cloud.synchronize()
     }
 
-    /// The snapshot to publish now, or nil: sharing off, signed out, or the settings not readable yet.
+    /// The snapshot to publish now, or nil: sharing off, signed out, the settings not readable yet, this install's own
+    /// record not read yet, or the account's key still being derived (it publishes once the key is ready).
     private func publishable() -> SettingsSnapshot? {
-        guard isSharing, model.session != nil, model.preferencesReadLocked == nil else { return nil }
-        return model.settingsSnapshot()
+        guard isSharing, ownLoaded, let scope = model.navidromeScope, model.preferencesReadLocked == nil else { return nil }
+        guard let accountKey, accountKey.scope == scope else {
+            deriveAccountKey(for: scope)
+            return nil
+        }
+        return model.settingsSnapshot(accountKey: accountKey.key)
+    }
+
+    /// Derives the account's key under a new random salt, off the main actor, then looks at the settings again.
+    private func deriveAccountKey(for scope: String) {
+        guard deriving != scope else { return }
+        deriving = scope
+        Task { [weak self] in
+            let key = await Task.detached(priority: .utility) { SnapshotAccountKey(accountScope: scope) }.value
+            guard let self, self.deriving == scope else { return }
+            self.deriving = nil
+            guard self.model.navidromeScope == scope else { return }
+            self.accountKey = (scope, key)
+            self.settingsMayHaveChanged()
+        }
     }
 
     private func cancelPending() {
@@ -184,17 +246,44 @@ import UIKit
         let previous = lastSession
         lastSession = mark
         guard mark != previous else { return }
+        if !mark.signedIn { closeOfferWindow(considered: offerOpen != nil) }
         if mark.signedIn, previous?.signedIn != true { considerOffer() }
         settingsMayHaveChanged()   // signed in, out or to another account: the account's part changed
     }
 
-    /// Once, right after this install's first sign-in: another device's newest usable snapshot, if there is one.
+    /// Once, right after this install's first sign-in: another device's newest usable snapshot. When none is there yet
+    /// (the store may not have pulled from iCloud on a new device), the offer stays open for `offerWait` for the store's
+    /// change notice, then this install counts as offered.
     private func considerOffer() {
-        guard !defaults.bool(forKey: Self.offerConsideredKey) else { return }
-        defaults.set(true, forKey: Self.offerConsideredKey)
+        guard !defaults.bool(forKey: Self.offerConsideredKey), offerOpen == nil else { return }
         cloud.synchronize()
-        guard let entry = shelf.newest(excluding: installId) else { return }
+        if offerNewest() { return }
+        offerOpen = Task { [weak self, offerSleep] in
+            try? await offerSleep(Self.offerWait)
+            self?.closeOfferWindow(considered: true)
+        }
+    }
+
+    /// Offers the newest usable snapshot, if there is one, and counts this install as offered.
+    @discardableResult
+    private func offerNewest() -> Bool {
+        guard let entry = shelf.newest(excluding: installId) else { return false }
+        defaults.set(true, forKey: Self.offerConsideredKey)
         offer = SettingsOffer(entry: entry)
+        return true
+    }
+
+    private func closeOfferWindow(considered: Bool) {
+        offerOpen?.cancel()
+        offerOpen = nil
+        if considered { defaults.set(true, forKey: Self.offerConsideredKey) }
+    }
+
+    /// Another device's change arrived: while the first sign-in's offer is open, offer it now.
+    private func externalChange() {
+        externalChangesSeen += 1
+        guard offerOpen != nil, model.session != nil, !defaults.bool(forKey: Self.offerConsideredKey) else { return }
+        if offerNewest() { closeOfferWindow(considered: true) }
     }
 
     func dismissOffer() {
@@ -210,12 +299,24 @@ import UIKit
         return shelf.entries(excluding: installId)
     }
 
-    func refreshListed() { listed = entries() }
+    /// Lists the other devices' snapshots for Settings, read off the main actor.
+    func refreshListed() async {
+        cloud.synchronize()
+        let shelf = self.shelf, installId = self.installId
+        listed = await Task.detached(priority: .userInitiated) { shelf.entries(excluding: installId) }.value
+    }
 
     /// Applies a listed snapshot here (D434). A newer one is never applied.
-    func apply(_ entry: SnapshotEntry) {
+    func apply(_ entry: SnapshotEntry) async {
         guard let record = entry.record else { return }
-        model.applySettings(record.body, includingCarPlay: appliesCarPlay)
+        await model.applySettings(record.body, includingCarPlay: appliesCarPlay)
+    }
+
+    /// Fix round 1 (security L2): Settings › Your settings › Remove takes that device's snapshot out of iCloud.
+    func remove(_ entry: SnapshotEntry) {
+        shelf.remove(entry)
+        listed.removeAll { $0.id == entry.id }
+        cloud.synchronize()
     }
 
     // MARK: - This device

@@ -26,14 +26,16 @@ public struct SnapshotRecord: Hashable, Sendable {
     }
 
     /// The bytes to keep, sorted keys; nil (nothing is written) when they'd be over `maxBytes`.
-    public func encoded() -> Data? {
+    public func encoded(maxBytes: Int = SnapshotRecord.maxBytes) -> Data? {
         guard let body = body.jsonObject() else { return nil }
-        let ms = Int64((at.timeIntervalSince1970 * 1000).rounded())
-        let object: [String: Any] = ["v": Self.version, "at": Self.atRange.contains(ms) ? ms : 0,
+        // Fix round 1 (review M2): a time that isn't finite, or past any Int64 of milliseconds, writes 0; never a trap.
+        let raw = (at.timeIntervalSince1970 * 1000).rounded()
+        let ms = raw.isFinite ? Int64(exactly: raw) : nil
+        let object: [String: Any] = ["v": Self.version, "at": ms.flatMap { Self.atRange.contains($0) ? $0 : nil } ?? 0,
                                      "device": device.rawValue, "body": body]
         guard JSONSerialization.isValidJSONObject(object),
               let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]),
-              data.count <= Self.maxBytes else { return nil }
+              data.count <= maxBytes else { return nil }
         return data
     }
 

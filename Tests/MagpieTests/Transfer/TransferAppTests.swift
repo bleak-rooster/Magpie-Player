@@ -3,10 +3,13 @@ import LidarrKit
 import MagpieCore
 import MagpieTestSupport
 import MagpieTransfer
+import NavidromeKit
 import Requests
 import Search
 import Synchronization
+import SwiftUI
 import Testing
+import UIKit
 @testable import Magpie
 
 private let ok = Data(#"{"subsonic-response":{"status":"ok","version":"1.16.1"}}"#.utf8)
@@ -65,6 +68,8 @@ final class TransferSleeper: Sendable {
     let transport = HostSwitchTransport()
     let cloud = FakeSettingsCloud()
     let sleeper = TransferSleeper()
+    /// Fix round 1: the minute the first sign-in's offer waits for iCloud, let go of by hand.
+    let offerSleeper = TransferSleeper()
 
     init() {
         transport.inner.stub(pathSuffix: "/rest/ping", body: ok)
@@ -80,8 +85,9 @@ final class TransferSleeper: Sendable {
     }
 
     func makeTransfer(_ model: AppModel, device: SnapshotDevice = .iPad, carPlay: Bool = false) -> SettingsTransfer {
-        let sleeper = self.sleeper
-        return SettingsTransfer(model: model, cloud: cloud, sleep: { try await sleeper.sleep($0) }, device: device,
+        let sleeper = self.sleeper, offerSleeper = self.offerSleeper
+        return SettingsTransfer(model: model, cloud: cloud, sleep: { try await sleeper.sleep($0) },
+                                offerSleep: { try await offerSleeper.sleep($0) }, device: device,
                                 appliesCarPlay: carPlay, vendor: "vendor-a")
     }
 
@@ -240,7 +246,7 @@ final class TransferSleeper: Sendable {
         putPhone(snapshot)
         let transfer = makeTransfer(model, device: .iPad, carPlay: false)
         let entry = try #require(transfer.entries().first)
-        transfer.apply(entry)
+        await transfer.apply(entry)
 
         // Replaced.
         #expect(model.preferences.playback == snapshot.playback)
@@ -270,7 +276,9 @@ final class TransferSleeper: Sendable {
         #expect(gate.dictionaryRepresentation().filter { $0.key.hasPrefix("magpie") || $0.key.contains("Lidarr") }.keys.sorted()
                 == gateBefore.keys.sorted())
         #expect(gate.bool(forKey: LidarrWriteGate.enabledKey(scope: "lidarr-scope")))
-        #expect(transport.inner.requests.count == requestsBefore, "applying sends nothing")
+        // Applying writes to no server: anything sent since is a read (the Finds library, now known, is read as usual).
+        let sent = transport.inner.requests.dropFirst(requestsBefore)
+        #expect(sent.allSatisfy { ($0.httpMethod ?? "GET") == "GET" }, "applying writes nothing: \(sent.map { $0.httpMethod ?? "" })")
         // Only the transferred keys changed.
         let after = defaults.dictionaryRepresentation()
         func same(_ a: Any?, _ b: Any?) -> Bool {
@@ -355,7 +363,7 @@ final class TransferSleeper: Sendable {
         let scope = try #require(model.navidromeScope)
         putPhone(phoneSnapshot(accountScope: "another-account"))
         let transfer = makeTransfer(model)
-        transfer.apply(try #require(transfer.entries().first))
+        await transfer.apply(try #require(transfer.entries().first))
         #expect(model.playlistShow == .all)
         #expect(!model.showEveryonesFlows)
         #expect(defaults.object(forKey: AppModel.findsLibraryKey(scope)) == nil)
@@ -368,7 +376,7 @@ final class TransferSleeper: Sendable {
         try await signIn(model)
         putPhone(phoneSnapshot(accountScope: nil))
         let transfer = makeTransfer(model, device: .iPhone, carPlay: true)
-        transfer.apply(try #require(transfer.entries().first))
+        await transfer.apply(try #require(transfer.entries().first))
         #expect(model.preferences.carPlay.flowsWithPlaylists)
     }
 
@@ -379,7 +387,7 @@ final class TransferSleeper: Sendable {
         let model = makeModel(tokens: MemoryTokenStore("test-token"), lidarr: lidarr)
         try await signIn(model, password: "test-password")
         model.updatePreferences { $0.genres.groupNames = ["g": "Late night"] }
-        let snapshot = model.settingsSnapshot()
+        let snapshot = model.settingsSnapshot(accountKey: SnapshotAccountKey(accountScope: try #require(model.navidromeScope)))
         #expect(snapshot.account != nil)
         let data = try #require(SnapshotRecord(at: Date(), device: .iPhone, body: snapshot).encoded())
         let text = String(decoding: data, as: UTF8.self)
@@ -407,7 +415,9 @@ final class TransferSleeper: Sendable {
         #expect(SettingsTransfer.cloudChoice(environment: [:], arguments: "YES") == .memory)
         #expect(SettingsTransfer.cloudChoice(environment: [:], arguments: nil, uiTesting: true) == .memory)
         #expect(SettingsTransfer.cloudChoice(environment: [:], arguments: nil) == .iCloud)
-        #expect(SettingsTransfer.shared.cloud is MemorySettingsCloud, "the test host's own transfer is in memory")
+        // By name: the test bundle links its own copy of MagpieTransfer, so `is` compares two different classes.
+        #expect(String(reflecting: type(of: SettingsTransfer.shared.cloud)) == "MagpieTransfer.MemorySettingsCloud",
+                "the test host's own transfer is in memory")
     }
 
     /// One install id per install; a backup restored onto another device makes a new one (so two devices never share a
@@ -430,11 +440,162 @@ final class TransferSleeper: Sendable {
         #expect(TransferCopy.copied == "Settings copied.")
         #expect(TransferCopy.shareTitle == "Share my settings through iCloud")
         #expect(TransferCopy.copyTitle(.iPad) == "Copy settings from your iPad")
-        #expect(TransferCopy.footer == "Your layout, genre groups, sound and look are kept in iCloud so your iPad or TV can copy them. Passwords and server addresses never are.")
+        // Fix round 1 (review I3, controller ruling).
+        #expect(TransferCopy.footer == "Your layout, genre groups, sound and look are kept in iCloud so your other devices can copy them. Passwords and server addresses never are.")
+        #expect(TransferCopy.none == "No settings from your other devices yet. Open Magpie on another iPhone or iPad signed in to iCloud, then try again.")
+        // Fix round 1 (review M6): a record that doesn't say which device it came from.
+        #expect(TransferCopy.offerTitle(nil) == "Use settings from another device?")
+        #expect(TransferCopy.copyTitle(nil) == "Copy settings from another device")
+        #expect(TransferCopy.offerMessage(nil).contains("will match that device."))
+        #expect(TransferCopy.removeTitle == "Remove these settings from iCloud?")
+        #expect(TransferCopy.remove == "Remove" && TransferCopy.cancel == "Cancel")
         let gb = Locale(identifier: "en_GB")
         let line = TransferCopy.fromLine(.iPhone, at: Date(), locale: gb)
         #expect(line.hasPrefix("From your iPhone \u{00B7} today at "), "\(line)")
         let old = TransferCopy.fromLine(.iPad, at: Date(timeIntervalSince1970: 1_700_000_000), locale: gb)
         #expect(old.hasPrefix("From your iPad \u{00B7} ") && old.contains("2023"), "\(old)")
+    }
+
+    // MARK: - Fix round 1
+
+    /// Security M1 / review I1: a Finds library already known here is never replaced; its songs stay finds (D29).
+    @Test func findsLibraryKnownHereIsNeverReplaced() async throws {
+        let model = makeModel()
+        try await signIn(model)
+        let scope = try #require(model.navidromeScope)
+        defaults.set(5, forKey: AppModel.findsLibraryKey(scope))
+        model.syncFindsIdentity()
+        let find = Song(id: "s5", title: "Harbour", artist: "Corin Hale", album: "Saltwater", duration: 200, libraryId: 5)
+        #expect(model.isFind(find))
+        putPhone(phoneSnapshot(accountScope: scope))   // names library 7 as the Finds library
+        let transfer = makeTransfer(model)
+        await transfer.apply(try #require(transfer.entries().first))
+        #expect(model.playlistShow == .yours, "the account's other choices did apply")
+        #expect(defaults.object(forKey: AppModel.findsLibraryKey(scope)) as? Int == 5)
+        #expect(model.isFind(find), "a library-5 song is still a find")
+    }
+
+    /// Security M1 / review I1: this device's main library never becomes the Finds library.
+    @Test func findsLibraryNeverThisDevicesMainLibrary() async throws {
+        let model = makeModel()
+        try await signIn(model)
+        let scope = try #require(model.navidromeScope)
+        defaults.set([7, 8], forKey: AppModel.musicFoldersKey(scope))
+        defaults.set(7, forKey: AppModel.autoMainLibraryKey(scope))
+        #expect(model.mainLibraryId == 7)
+        putPhone(phoneSnapshot(accountScope: scope))   // names library 7 as the Finds library
+        let transfer = makeTransfer(model)
+        await transfer.apply(try #require(transfer.entries().first))
+        #expect(model.playlistShow == .yours, "the account's other choices did apply")
+        #expect(defaults.object(forKey: AppModel.findsLibraryKey(scope)) == nil)
+        #expect(model.mainLibraryId == 7)
+    }
+
+    /// Review I2: an install that finds a sign-in at launch by any path is never offered: here one waiting for plain-http
+    /// consent (no session yet, but a saved sign-in).
+    @Test func noOfferWhenLaunchWaitsForConsent() async throws {
+        putPhone(phoneSnapshot(accountScope: nil))
+        try store.save(endpoint: ServerEndpoint(bases: [URL(string: "http://music.example:4533")!]),
+                       credentials: NavidromeCredentials(username: "jordan", password: "pw"))
+        let model = makeModel()
+        model.resumeSavedSession()
+        #expect(model.session == nil && model.savedSessionAwaitingConsent != nil)
+        let transfer = makeTransfer(model)
+        #expect(transfer.launchFindsASignIn)
+        transfer.start()
+        #expect(defaults.bool(forKey: SettingsTransfer.offerConsideredKey))
+        let seen = transfer.sessionChangesSeen
+        try await signIn(model)
+        #expect(await eventually { transfer.sessionChangesSeen > seen && transfer.seesSignedIn })
+        #expect(transfer.offer == nil)
+    }
+
+    /// Review I2: a saved sign-in the model hasn't opened yet counts too.
+    @Test func noOfferWithASavedSignIn() async throws {
+        try store.save(endpoint: ServerEndpoint(bases: [home]), credentials: NavidromeCredentials(username: "jordan", password: "pw"))
+        let model = makeModel()
+        #expect(model.session == nil)
+        #expect(makeTransfer(model).launchFindsASignIn)
+        store.clear()
+        #expect(!makeTransfer(model).launchFindsASignIn, "a fresh install with nothing saved is at its first sign-in")
+    }
+
+    /// Task review M1 / security note: on a new device the store may not have pulled from iCloud by the first sign-in;
+    /// another device's snapshot arriving within the minute is offered once, and after the minute nothing is.
+    @Test func offerWaitsForICloudAfterFirstSignIn() async throws {
+        let model = makeModel()
+        let transfer = makeTransfer(model)
+        transfer.start()
+        let seen = transfer.sessionChangesSeen
+        try await signIn(model)
+        #expect(await eventually { transfer.sessionChangesSeen > seen && transfer.seesSignedIn })
+        #expect(transfer.offer == nil)
+        #expect(await eventually { self.offerSleeper.pending == 1 }, "the offer waits for iCloud")
+        #expect(offerSleeper.requested == [.seconds(60)])
+        #expect(!defaults.bool(forKey: SettingsTransfer.offerConsideredKey))
+        putPhone(phoneSnapshot(accountScope: nil))
+        cloud.simulateExternalChange()
+        #expect(await eventually { transfer.offer != nil })
+        #expect(defaults.bool(forKey: SettingsTransfer.offerConsideredKey))
+        #expect(await eventually { self.offerSleeper.pending == 0 }, "the wait is over")
+        transfer.dismissOffer()
+        let changes = transfer.externalChangesSeen
+        cloud.simulateExternalChange()
+        #expect(await eventually { transfer.externalChangesSeen > changes })
+        #expect(transfer.offer == nil, "offered once")
+    }
+
+    /// The minute passes with nothing from iCloud: the install counts as offered, and a later arrival offers nothing.
+    @Test func offerWindowCloses() async throws {
+        let model = makeModel()
+        let transfer = makeTransfer(model)
+        transfer.start()
+        try await signIn(model)
+        #expect(await eventually { self.offerSleeper.pending == 1 })
+        offerSleeper.fire()
+        #expect(await eventually { self.defaults.bool(forKey: SettingsTransfer.offerConsideredKey) })
+        putPhone(phoneSnapshot(accountScope: nil))
+        let changes = transfer.externalChangesSeen
+        cloud.simulateExternalChange()
+        #expect(await eventually { transfer.externalChangesSeen > changes })
+        #expect(transfer.offer == nil)
+    }
+
+    /// Security L2: Remove takes one device's snapshot out of iCloud, nothing else.
+    @Test func removeTakesThatSnapshotOutOfICloud() async throws {
+        let model = makeModel()
+        try await signIn(model)
+        putPhone(phoneSnapshot(accountScope: nil))
+        let other = "33333333-3333-4333-8333-333333333333"
+        cloud.put(SnapshotRecord(at: Date(timeIntervalSince1970: 1), device: .iPad, body: phoneSnapshot(accountScope: nil)),
+                  installId: other)
+        let transfer = makeTransfer(model)
+        await transfer.refreshListed()
+        #expect(transfer.listed.count == 2)
+        let phone = try #require(transfer.listed.first { $0.device == .iPhone })
+        transfer.remove(phone)
+        #expect(cloud.writes.last == FakeSettingsCloud.Write(key: "v1.settings.\(otherInstall)", data: nil))
+        #expect(transfer.listed.map(\.device) == [.iPad])
+        #expect(cloud.keys() == ["v1.settings.\(other)"])
+    }
+
+    /// Security M3: Settings › Your settings shows the switch, and turning it off there takes this install's snapshot
+    /// out of iCloud (pinned before the section reaches SettingsView at merge).
+    @Test func shareSwitchInYourSettingsWithdraws() async throws {
+        let model = makeModel()
+        try await signIn(model)
+        let transfer = makeTransfer(model)
+        transfer.start()
+        #expect(await eventually { self.sleeper.pending == 1 })
+        sleeper.fire()
+        #expect(await eventually { self.ownRecord(transfer) != nil })
+        // The section's switch, by the identifier UI tests use once the section is in Settings.
+        #expect(YourSettingsSection.shareIdentifier == "settings-share-settings")
+        #expect(YourSettingsSection.shareBinding(transfer).wrappedValue)
+        // Turning it off (the section's own binding, the one its switch uses).
+        YourSettingsSection.shareBinding(transfer).wrappedValue = false
+        #expect(!transfer.isSharing)
+        #expect(cloud.writes.last == FakeSettingsCloud.Write(key: "v1.settings.\(transfer.installId)", data: nil))
+        #expect(ownRecord(transfer) == nil)
     }
 }

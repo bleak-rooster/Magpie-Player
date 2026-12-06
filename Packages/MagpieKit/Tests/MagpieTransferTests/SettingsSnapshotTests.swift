@@ -71,7 +71,7 @@ import Testing
                                    "addWithMyDefaults", "whenYouAdd", "stallLimit", "account"])
         let account = try #require(body["account"] as? [String: Any])
         #expect(Set(account.keys) == ["key", "playlistShow", "everyonesFlows", "aurralPlaylists",
-                                      "hiddenDiscoverPlaylists", "mainLibrary", "findsLibrary"])
+                                      "hiddenDiscoverPlaylists", "mainLibrary", "findsLibrary", "salt"])
         // Each area carries its own fields, as the app saves them.
         let playback = try #require(body["playback"] as? [String: Any])
         #expect(Set(playback.keys) == ["wifi", "cellular", "replayGain", "sleepTimer", "swipeRight", "swipeLeft",
@@ -144,11 +144,14 @@ import Testing
         let big = try JSONSerialization.data(withJSONObject: padded)
         #expect(big.count > SnapshotRecord.maxBytes)
         #expect(SnapshotRecord.read(big) == .refused(.oversize))
-        // A body too big to write: a whenYouAdd past its own bound is dropped, so build one from many hidden ids.
-        var huge = Self.full()
-        huge.account?.hiddenDiscoverPlaylists = (0..<20_000).map { "playlist-\($0)-\(String(repeating: "y", count: 40))" }
-        let encoded = SnapshotRecord(at: Date(), device: .iPhone, body: huge).encoded()
-        if let encoded { #expect(encoded.count <= SnapshotRecord.maxBytes) }   // bounded on the way out, or refused
+        // Fix round 1 (review M3): a record over the cap is never written (the cap lowered to reach it).
+        #expect(SnapshotRecord(at: Date(), device: .iPhone, body: Self.full()).encoded(maxBytes: ok.count - 1) == nil)
+        #expect(SnapshotRecord(at: Date(), device: .iPhone, body: Self.full()).encoded(maxBytes: ok.count) != nil)
+        // A time that isn't one (not finite, or past any Int64 of milliseconds) writes 0, never traps (review M2).
+        for at in [Date(timeIntervalSince1970: .infinity), Date(timeIntervalSince1970: .nan), Date(timeIntervalSince1970: 1e300)] {
+            let data = try #require(SnapshotRecord(at: at, device: .iPhone, body: Self.full()).encoded())
+            #expect(try Self.object(data)["at"] as? Int == 0)
+        }
         // Nesting past the limit is unreadable, never a crash.
         let deep = Data((String(repeating: "[", count: 5_000) + String(repeating: "]", count: 5_000)).utf8)
         #expect(SnapshotRecord.read(deep) == .refused(.unreadable))
@@ -253,5 +256,69 @@ import Testing
         #expect(SettingsSnapshot.capture(from: defaults, account: nil).playback == Self.full().playback)
         Self.full().applyAppWide(to: defaults, includingCarPlay: true)
         #expect(CarPlayPreferences.decode(defaults.data(forKey: CarPlayPreferences.key)).flowsWithPlaylists)
+    }
+
+    // MARK: - Fix round 1
+
+    /// Security H1: thousands of unknown keys in an area (under the 256 KB cap) read at once, not in quadratic time; the
+    /// area reads as its default.
+    @Test func hostileUnknownKeysReadFast() throws {
+        var top = try Self.object(SnapshotRecord(at: Date(), device: .iPhone, body: Self.full()).encoded())
+        var body = try #require(top["body"] as? [String: Any])
+        var layout = try #require(body["layout"] as? [String: Any])
+        for i in 0..<20_000 { layout["u\(i)"] = 0 }
+        body["layout"] = layout
+        top["body"] = body
+        let data = try JSONSerialization.data(withJSONObject: top)
+        #expect(data.count <= SnapshotRecord.maxBytes)
+        let clock = ContinuousClock()
+        var reading: SnapshotReading?
+        let took = clock.measure { reading = SnapshotRecord.read(data) }
+        #expect(took < .milliseconds(500), "took \(took)")
+        let record = try #require(reading?.record)
+        #expect(record.body.layout == .defaultValue, "an area with more keys than any area has is refused")
+        #expect(record.body.playback == Self.full().playback, "the other areas still read")
+    }
+
+    /// Security H1, the local path too: `PreferenceArea.decode` reads only the area's own keys.
+    @Test func preferenceAreaDecodeIgnoresUnknownKeysFast() throws {
+        var object: [String: Any] = ["showsRecentlyAdded": false, "albumCovers": "small"]
+        for i in 0..<20_000 { object["u\(i)"] = 0 }
+        let data = try JSONSerialization.data(withJSONObject: object)
+        let clock = ContinuousClock()
+        var layout = LayoutPreferences.defaultValue
+        let took = clock.measure { layout = LayoutPreferences.decode(data) }
+        #expect(took < .milliseconds(500), "took \(took)")
+        #expect(!layout.showsRecentlyAdded && layout.albumCovers == .small, "the area's own keys still read")
+        // An optional field the default leaves out (the car's own Home) still reads.
+        var car = CarPlayPreferences.defaultValue
+        car.home = OrderedVisibility(CarPlayHomeShelf.allCases.map { .init(item: $0, visible: true) })
+        let back = CarPlayPreferences.decode(car.encoded())
+        #expect(back.home != nil)
+    }
+
+    /// Security L1: text is bounded in bytes, not characters: a one-character 50 KB genre name is dropped.
+    @Test func overlongTextIsDropped() throws {
+        let huge = "e" + String(repeating: "\u{0301}", count: 25_000)
+        #expect(huge.count == 1 && huge.utf8.count > 50_000)
+        var genres = GenrePreferences.defaultValue
+        genres.groupNames = ["g": huge, "h": "Late night"]
+        genres.customGroups = [huge, "g"]
+        genres.hidden = [huge, "polka"]
+        genres.assignments = [huge: "rock", "dub": "reggae"]
+        genres.customMembers = ["g": [huge, "ambient"]]
+        var snapshot = Self.full()
+        snapshot.genres = genres
+        snapshot.account?.hiddenDiscoverPlaylists = [huge, "pl-1"]
+        let data = try #require(SnapshotRecord(at: Date(), device: .iPhone, body: snapshot).encoded())
+        let back = try #require(SnapshotRecord.read(data).record)
+        let g = back.body.genres
+        let text = [g.groupNames.keys.joined(), g.groupNames.values.joined(), g.customGroups.joined(), g.hidden.joined(),
+                    g.assignments.keys.joined(), g.customMembers.values.flatMap { $0 }.joined(),
+                    (back.body.account?.hiddenDiscoverPlaylists ?? []).joined()].joined()
+        #expect(!text.contains(huge))
+        #expect(g.groupNames["h"] == "Late night" && g.hidden.contains("polka"))
+        #expect(back.body.account?.hiddenDiscoverPlaylists == ["pl-1"])
+        #expect(data.count < 20_000, "never written either")
     }
 }

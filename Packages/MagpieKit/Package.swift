@@ -5,9 +5,8 @@ let package = Package(
     name: "MagpieKit",
     platforms: [.iOS(.v26), .macOS(.v27)],
     products: [
-        // Round 32 C1 (owner, 2026-12-06): MagpieTransfer rides in the MagpieCore product too, so the app (which links
-        // MagpieCore through project.yml) can import it without a project change; the TV links it on its own (D429).
-        .library(name: "MagpieCore", targets: ["MagpieCore", "MagpieTransfer"]),
+        .library(name: "MagpieCore", targets: ["MagpieCore"]),
+        // Round 32 C1 (owner, 2026-12-06): the settings transfer; the app and its hosted tests link it (D429).
         .library(name: "MagpieTransfer", targets: ["MagpieTransfer"]),
         .library(name: "NavidromeKit", targets: ["NavidromeKit"]),
         .library(name: "ListenBrainzKit", targets: ["ListenBrainzKit"]),
