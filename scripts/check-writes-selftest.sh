@@ -892,6 +892,22 @@ pd10_inplace=(
   "project.yml|sed|/^  MagpieTV:$/,/^  [A-Za-z]/s/^\(        product: \)TVCore$/\1LidarrKit # planted/"
   "project.yml|sed|/^  MagpieTV:$/,/^  [A-Za-z]/s/^      - package: MagpieKit$/      - target: Search # planted/"
   "project.yml|sed|/^  MagpieTV:$/,/^  [A-Za-z]/s/^\(        product: \)TVCore$/\1MagpieTestSupport/"
+  # Round 32 TV security fix round (H1, M2; D454): a NavidromeKit write called from anything the TV compiles; a play
+  # counted outside T4's counting; a cover through AsyncImage or URLSession.shared.
+  "TV/TVModel.swift|append|        try await client.star(id: \"s1\")"
+  "TV/TVModel.swift|append|        try await client?.unstar(id: \"s1\")"
+  "TV/TVModel.swift|append|        _ = try await client.createPlaylist(name: \"North\", songIds: [])"
+  "Packages/MagpieKit/Sources/TVCore/TVCore.swift|append|    try await client.deletePlaylist(id: \"p1\")"
+  "Packages/MagpieKit/Sources/Browse/LetterIndex.swift|append|    try await client.startScan()"
+  "App/ServerAddress.swift|append|    try await client.setRating(id: \"s1\", rating: 5)"
+  "TV/TVModel.swift|append|        try await client.savePlayQueue(ids: [], current: nil)"
+  "TV/TVModel.swift|append|        try await client.updatePlaylist(id: \"p1\")"
+  "TV/TVModel.swift|append|        try await client.createShare(id: \"s1\")"
+  "TV/TVModel.swift|append|        try await client.scrobble(songId: \"s1\", submission: true, at: nil)"
+  "Packages/MagpieKit/Sources/TVCore/TVCore.swift|append|    try await sender.scrobble(songId: id, submission: true, at: nil)"
+  "TV/TVModel.swift|append|        try await scrobbler.scrobble(song, submission: true, at: nil)"
+  "TV/TVModel.swift|append|        AsyncImage(url: url) { _ in EmptyView() }"
+  "TV/TVModel.swift|append|        let (data, _) = try await URLSession.shared.data(from: url)"
 )
 for entry in "${pd10_inplace[@]}"; do
   rel="${entry%%|*}" rest="${entry#*|}"

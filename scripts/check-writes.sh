@@ -2265,6 +2265,35 @@ if [ -z "${G1_SRC:-}" ]; then
     pd10_hits=$(grep -rnE --include='*.swift' "$pd10_import" "${pd10_dirs[@]}" | sort -u || true)
     [ -z "$pd10_hits" ] || { echo "G1: the TV links a write-capable or discovery module (PD10): $(head -3 <<< "$pd10_hits" | tr '\n' ' ')" >&2; bad=1; }
   fi
+  # Round 32 TV security fix round (H1, M2; D454): what the TV compiles never calls NavidromeKit's writes, and its
+  # cover URLs (which carry the sign-in) never reach the disk.
+  #   - TV/, Tests/MagpieTVTests, Tests/MagpieTVUITests, TVCore's and Browse's Sources and MagpieTV's `sources:` App
+  #     files call none of star, unstar, createPlaylist, updatePlaylist, deletePlaylist, startScan, setRating,
+  #     savePlayQueue or createShare;
+  #   - a play is counted only by T4's counting (PD17): `.scrobble(` (product code) and `scrobble(songId:` (tests too,
+  #     NavidromeKit's own write) only in TV/TVScrobbling.swift and TVCore's Plays/; a `func scrobble(` declaration
+  #     (a Scrobbler conformance or fake) isn't a call;
+  #   - no `AsyncImage(` and no `URLSession.shared` under TV/ (covers go through TVArtworkLoader: memory only, an
+  #     ephemeral session with no URL cache or cookies).
+  pd10_tv=()
+  for d in TV Tests/MagpieTVTests Tests/MagpieTVUITests Packages/MagpieKit/Sources/TVCore Packages/MagpieKit/Sources/Browse; do
+    [ -e "$d" ] && pd10_tv+=("$d")
+  done
+  for src in ${pd10_srcs:-}; do [ -e "$src" ] && pd10_tv+=("$src"); done
+  if [ "${#pd10_tv[@]}" -gt 0 ]; then
+    pd10_writes=$(grep -rnE --include='*.swift' '\.(star|unstar|createPlaylist|updatePlaylist|deletePlaylist|startScan|setRating|savePlayQueue|createShare)\(' "${pd10_tv[@]}" | sort -u || true)
+    [ -z "$pd10_writes" ] || { echo "G1: the TV calls a music-server write (PD10): $(head -3 <<< "$pd10_writes" | tr '\n' ' ')" >&2; bad=1; }
+    pd10_scrobbles=$( { grep -rnE --include='*.swift' 'scrobble\(songId:' "${pd10_tv[@]}" || true
+                        grep -rnE --include='*.swift' '\.scrobble\(' "${pd10_tv[@]}" | grep -vE '^Tests/' || true; } \
+      | grep -vE '^(TV/TVScrobbling\.swift|Packages/MagpieKit/Sources/TVCore/Plays/)' \
+      | grep -vE '^[^:]+:[0-9]+:[[:space:]]*((public|private|fileprivate|internal|nonisolated)[[:space:]]+)*func[[:space:]]+scrobble\(' \
+      | sort -u || true)
+    [ -z "$pd10_scrobbles" ] || { echo "G1: the TV counts a play outside TV/TVScrobbling.swift and TVCore's Plays/ (PD10, PD17): $(head -3 <<< "$pd10_scrobbles" | tr '\n' ' ')" >&2; bad=1; }
+  fi
+  if [ -d TV ]; then
+    pd10_disk=$(grep -rnE --include='*.swift' 'AsyncImage\(|URLSession\.shared' TV | sort -u || true)
+    [ -z "$pd10_disk" ] || { echo "G1: a TV cover could reach the disk: AsyncImage or URLSession.shared under TV/ (PD10, PD12): $(head -3 <<< "$pd10_disk" | tr '\n' ' ')" >&2; bad=1; }
+  fi
 fi
 
 [ "$bad" = 0 ] || { echo "G1 check failed: route Lidarr writes through LidarrWriteGate (or extend the allowlist in $0)" >&2; exit 1; }

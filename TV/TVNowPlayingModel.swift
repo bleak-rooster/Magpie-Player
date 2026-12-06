@@ -36,6 +36,11 @@ final class TVNowPlayingModel {
     static let doublePressWindow: Duration = .milliseconds(300)
     /// When the remote's Play/Pause last toggled; nil: never.
     @ObservationIgnored private(set) var lastRemoteToggle: ContinuousClock.Instant?
+    /// Round 32 TV security fix round (L2): when a system play or pause command last acted; nil: never.
+    @ObservationIgnored private(set) var lastSystemToggle: ContinuousClock.Instant?
+    /// Round 32 TV security fix round (H1): where every cover the TV shows or publishes comes from. The session goes to
+    /// it with every sign-in, restore and sign-out (`sessionChanged`).
+    @ObservationIgnored let artwork = TVArtworkLoader.shared
     /// The clock the window is measured on (tests move it by hand).
     @ObservationIgnored var now: @MainActor () -> ContinuousClock.Instant = { ContinuousClock.now }
 
@@ -84,6 +89,7 @@ final class TVNowPlayingModel {
     func sessionChanged(client: NavidromeClient?) {
         if client == nil { player.play([], startAt: 0) }   // signing out stops the music
         clients.set(client)
+        artwork.sessionChanged(client: client)   // H1: the old account's covers leave memory
         #if DEBUG
         if client != nil { seedUITestQueue() }   // Round 32 T3 (D476): UI tests only
         #endif
@@ -99,8 +105,11 @@ final class TVNowPlayingModel {
     /// never starts the focused item (the window takes the press before any tile or row sees it).
     /// Fix round 1 (M2): while the player waits on a song it can't play, the press does nothing (as the bridge's
     /// Play answers that there is nothing to play).
+    /// Round 32 TV security fix round (L2): a press within `doublePressWindow` of a system command is the same press
+    /// arriving the other way round, and is ignored too.
     func playPausePressed() {
         guard player.queue.current != nil, !player.isHeldUnplayable else { return }
+        if let last = lastSystemToggle, now() - last < Self.doublePressWindow { return }
         lastRemoteToggle = now()
         player.toggle()
     }
@@ -115,6 +124,7 @@ final class TVNowPlayingModel {
     func remoteCommand(_ command: RemoteCommand) -> RemoteCommandResult {
         if let last = lastRemoteToggle, now() - last < Self.doublePressWindow { return .ignored }
         if command != .pause, player.queue.current == nil || player.isHeldUnplayable { return .nothingToPlay }
+        lastSystemToggle = now()   // L2
         switch command {
         case .toggle: player.toggle()
         case .play: if !player.isPlaying { player.toggle() }
@@ -146,24 +156,16 @@ final class TVNowPlayingModel {
     /// Plan §5.9: "✦ Find · not counted" under the title, only for a find.
     var findLine: String? { currentIsFind ? TVNowPlayingCopy.findLine : nil }
 
-    /// The current song's cover through the session's client (memory and the purgeable Caches only: PD12).
-    func coverURL(for song: Song, size: Int) -> URL? {
-        guard let id = song.coverArtId else { return nil }
-        return clients.client?.coverArtURL(id: id, size: size)
-    }
-
     private func publish() {
 #if os(tvOS)
         // Control Center's Now Playing and the iPhone's Apple TV Remote (plan §5.9 "TV button"). The TV keeps no
         // favourites, so the like command is switched off rather than left doing nothing (no dead buttons).
-        bridge = NowPlayingBridge(player: player, artworkURL: { [clients] song in
-            song.coverArtId.flatMap { clients.client?.coverArtURL(id: $0, size: TVNowPlayingModel.coverSize) }
-        }, onLike: { _ in }, isLiked: { _ in false }, artworkImage: { [weak self] song in
-            // The cover for Control Center, through the session's client (URLSession's memory and Caches only: PD12).
-            guard let url = self?.coverURL(for: song, size: TVNowPlayingModel.coverSize),
-                  let (data, response) = try? await URLSession.shared.data(from: url),
-                  (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-            return UIImage(data: data)
+        // Round 32 TV security fix round (H1): no cover URL is handed over (the bridge doesn't fetch it, and it carries
+        // the sign-in); the cover comes from `TVArtworkLoader` (memory only, no URL cache or cookies).
+        bridge = NowPlayingBridge(player: player, artworkURL: { _ in nil },
+                                  onLike: { _ in }, isLiked: { _ in false }, artworkImage: { [artwork] song in
+            guard let id = song.coverArtId else { return nil }
+            return await artwork.image(id, pixelSize: TVNowPlayingModel.coverSize)
         })
         MPRemoteCommandCenter.shared().likeCommand.isEnabled = false
         takePlayPauseCommands()

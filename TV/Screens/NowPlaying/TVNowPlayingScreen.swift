@@ -40,22 +40,27 @@ struct TVNowPlayingScreen: View {
     // MARK: - Parts
 
     private func background(_ np: TVNowPlayingModel, _ song: Song?) -> some View {
-        AsyncImage(url: song.flatMap { np.coverURL(for: $0, size: TVNowPlayingModel.coverSize) }) { image in
-            image.resizable().scaledToFill().blur(radius: 80).opacity(0.55)
-        } placeholder: {
-            Color.clear
+        // Round 32 TV security fix round (H1): covers through `TVArtworkLoader` only (memory, no URL cache or cookies).
+        TVCover(coverId: song?.coverArtId, pixelSize: TVNowPlayingModel.coverSize) { image in
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill().blur(radius: 80).opacity(0.55)
+            } else {
+                Color.clear
+            }
         }
         .ignoresSafeArea()
         .accessibilityHidden(true)
     }
 
     private func cover(_ np: TVNowPlayingModel, _ song: Song?) -> some View {
-        AsyncImage(url: song.flatMap { np.coverURL(for: $0, size: TVNowPlayingModel.coverSize) }) { image in
-            image.resizable().scaledToFit()
-        } placeholder: {
-            ZStack {
-                RoundedRectangle(cornerRadius: 12).fill(.quaternary)
-                Image(systemName: "music.note").font(.system(size: 120)).foregroundStyle(.secondary)
+        TVCover(coverId: song?.coverArtId, pixelSize: TVNowPlayingModel.coverSize) { image in
+            if let image {
+                Image(uiImage: image).resizable().scaledToFit()
+            } else {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12).fill(.quaternary)
+                    Image(systemName: "music.note").font(.system(size: 120)).foregroundStyle(.secondary)
+                }
             }
         }
         .frame(width: 640, height: 640)

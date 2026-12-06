@@ -23,7 +23,7 @@ extension NavidromeClient {
                 rows.append(playlist)
             }
             start += pageSize
-            let total = response.value(forHTTPHeaderField: "X-Total-Count").flatMap { Int($0) }
+            let total = Self.totalCount(response)
             if page.count < pageSize || total.map({ start >= $0 }) == true { break }
         }
         return rows
