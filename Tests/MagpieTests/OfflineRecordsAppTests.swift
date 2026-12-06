@@ -299,8 +299,13 @@ private let extensionsJSON = Data(#"""
         #expect(await records(model).isEmpty)
         #expect(await model.offlineCatalog.albums().isEmpty)
         #expect(model.downloads!.store.directory != first, "another server is another folder")
-        // Round 32 (controller): the old folder's removal finishes off the main actor, so poll with a deadline.
-        #expect(await eventually { !FileManager.default.fileExists(atPath: first.path) }, "the other server's folder went")
+        // Round 32 gate: written in round 28, when R1's sweep removed every scope folder but the signed-in one. Round 30
+        // C (D408) superseded that sweep: a sign-in over a session writes no tombstone, so the other server's folder is
+        // kept on the phone (it comes back if that server is signed in to again) and nothing of it shows here (above).
+        // It fails the same way at 9c32949. A sign-out tombstones it and its erase takes it (sign-out tests, D408).
+        let scope = first.lastPathComponent
+        #expect(!AudioScopes.isTombstoned(root: tmp, scope: scope), "a sign-in over a session tombstones nothing (D408)")
+        #expect(FileManager.default.fileExists(atPath: first.path), "the other server's folder is kept, unseen (D408)")
     }
 
     /// Task I1: a recorded album's cover is saved for offline; a song whose cover changed gets the new one.
