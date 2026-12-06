@@ -2162,51 +2162,94 @@ if [ -z "${G1_SRC:-}" ]; then
   # SettingsTransfer.swift, and the iCloud store is made on one line: SettingsTransfer.makeLaunchCloud's.
   c1_kvs="Packages/MagpieKit/Sources/MagpieTransfer/SettingsCloud.swift"
   c1_launch="App/Transfer/SettingsTransfer.swift"
-  c1_hits=$(grep -rlE --include='*.swift' 'NSUbiquitous|ubiquitousKeyValue' \
-    App Packages/MagpieKit/Sources Packages/MagpieKit/Tests Tests | sort -u || true)
+  # R32T01 fix round 1 (controller): the Apple TV's sources (TV/) are read too; the TV reaches iCloud only through
+  # MagpieTransfer like the phone. `c1_roots` drops a root that isn't there (a selftest copy without one).
+  c1_roots=()
+  for d in App TV Packages/MagpieKit/Sources Packages/MagpieKit/Tests Tests; do [ -d "$d" ] && c1_roots+=("$d"); done
+  c1_hits=$(grep -rlE --include='*.swift' 'NSUbiquitous|ubiquitousKeyValue' "${c1_roots[@]}" | sort -u || true)
   [ "$c1_hits" = "$c1_kvs" ] || {
     echo "G1: iCloud's key-value store named outside $c1_kvs (D429): $(echo $c1_hits)" >&2; bad=1; }
-  c1_any=$(grep -rliE --include='*.swift' 'Ubiquitous' App Packages/MagpieKit/Sources Packages/MagpieKit/Tests Tests | sort -u || true)
+  c1_any=$(grep -rliE --include='*.swift' 'Ubiquitous' "${c1_roots[@]}" | sort -u || true)
   [ "$c1_any" = "$(printf '%s\n' "$c1_launch" "$c1_kvs" | sort)" ] || {
     echo "G1: Ubiquitous named outside $c1_kvs and $c1_launch (D429): $(echo $c1_any)" >&2; bad=1; }
   c1_made=$(grep -rnE --include='*.swift' 'UbiquitousSettingsCloud[[:space:]]*(\(|\.init)' \
-    App Packages/MagpieKit/Sources Packages/MagpieKit/Tests Tests | sed -E 's/^([^:]+):[0-9]+:[[:space:]]*/\1|/' || true)
+    "${c1_roots[@]}" | sed -E 's/^([^:]+):[0-9]+:[[:space:]]*/\1|/' || true)
   [ "$c1_made" = "$c1_launch|case .iCloud: return UbiquitousSettingsCloud()" ] || {
     echo "G1: the iCloud store is made off SettingsTransfer.makeLaunchCloud's one line (D429): $(echo $c1_made)" >&2; bad=1; }
   grep -q 'store = NSUbiquitousKeyValueStore.default' "$c1_kvs" 2>/dev/null \
     || { echo "G1: $c1_kvs no longer holds the one key-value store (D429)" >&2; bad=1; }
   # Round 32 T0 (owner, 2026-12-06, PD10; D454): the Apple TV is never a writer. Nothing the TV app builds links a
   # write-capable or discovery module: LidarrKit, AurralKit, SlskdKit, Requests, MatchIndex, Search, ListenBrainzKit or
-  # CarPlayUI. Pinned four ways:
-  #   - no file under TV/ or Tests/MagpieTVTests, Tests/MagpieTVUITests imports one (any spelling: `@testable`,
-  #     `@_exported`, `import struct X.Y`);
-  #   - no file in the TV's package modules (Sources/TVCore, Sources/Browse) imports one;
-  #   - Package.swift's `TVCore` and `Browse` targets depend on none of them;
-  #   - project.yml's MagpieTV target names none of them as a product or dependency.
+  # CarPlayUI. R32T01 fix round 1 (I1, M8, M9): pinned over everything the TV links, not just its own modules:
+  #   - project.yml's MagpieTV target links only the modules on `pd10_modules` (a product off the list fails, so a new
+  #     one is added here, and checked, on purpose) and names no forbidden product, target, framework or package (a
+  #     trailing `# comment` too);
+  #   - in Package.swift each listed module depends only on modules on the list, so nothing forbidden arrives
+  #     transitively; each target's `dependencies: [ … ]` is read to its matching `]`, `.product(…)` entries included;
+  #   - no file under TV/, Tests/MagpieTVTests, Tests/MagpieTVUITests, the Sources of each listed module, or any path
+  #     in MagpieTV's `sources:` (the shared App files) imports a forbidden module (any spelling: `@testable`,
+  #     `@_exported`, `import struct X.Y`).
   pd10_forbidden='LidarrKit|AurralKit|SlskdKit|Requests|MatchIndex|Search|ListenBrainzKit|CarPlayUI'
+  pd10_modules='MagpieCore NavidromeKit Playback DesignSystem Browse TVCore MagpieTransfer'
   pd10_import="^[[:space:]]*(@[_a-zA-Z]+[[:space:]]+)*import[[:space:]]+((struct|class|enum|protocol|func|var|let|typealias)[[:space:]]+)?($pd10_forbidden)([[:space:].;]|$)"
-  pd10_dirs=()
-  for d in TV Tests/MagpieTVTests Tests/MagpieTVUITests Packages/MagpieKit/Sources/TVCore Packages/MagpieKit/Sources/Browse; do
-    [ -d "$d" ] && pd10_dirs+=("$d")
-  done
-  if [ "${#pd10_dirs[@]}" -gt 0 ]; then
-    pd10_hits=$(grep -rnE --include='*.swift' "$pd10_import" "${pd10_dirs[@]}" || true)
-    [ -z "$pd10_hits" ] || { echo "G1: the TV links a write-capable or discovery module (PD10): $(head -3 <<< "$pd10_hits" | tr '\n' ' ')" >&2; bad=1; }
-  fi
   pd10_pkg="Packages/MagpieKit/Package.swift"
-  for t in TVCore Browse; do
-    pd10_line=$(tr '\n' ' ' < "$pd10_pkg" | grep -oE "\.target\([[:space:]]*name:[[:space:]]*\"$t\"[^)]*\)" || true)
-    if [ -z "$pd10_line" ]; then
-      echo "G1: $pd10_pkg: no $t target to check (PD10)" >&2; bad=1
-    elif grep -qE "\"($pd10_forbidden)\"" <<< "$pd10_line"; then
-      echo "G1: $pd10_pkg: the $t target depends on a write-capable or discovery module (PD10): $pd10_line" >&2; bad=1
+  # One target's dependency names: comments and `package: "…"` dropped, every quoted name inside the bracket-matched
+  # `dependencies: [ … ]` of `.target(name: "<module>"` (up to the next target); MISSING when there is no such target.
+  pd10_deps_of() {
+    M="$1" perl -0777 -ne '
+      s{//[^\n]*}{}g;
+      my $m = $ENV{M};
+      if (!/\.target\(\s*name:\s*"\Q$m\E"(.*?)(?=\.(?:testT|t)arget\(|\z)/s) { print "MISSING\n"; exit }
+      my $body = $1;
+      exit unless $body =~ /dependencies:\s*\[/g;
+      my ($depth, $start, $list) = (1, pos($body), undef);
+      while ($body =~ /([\[\]])/g) {
+        $depth += $1 eq "[" ? 1 : -1;
+        if ($depth == 0) { $list = substr($body, $start, pos($body) - 1 - $start); last }
+      }
+      $list = substr($body, $start) unless defined $list;
+      $list =~ s/package:\s*"[^"]*"//g;
+      print "$1\n" while $list =~ /"([^"]+)"/g;' "$pd10_pkg" 2>/dev/null || echo MISSING
+  }
+  pd10_dirs=()
+  for d in TV Tests/MagpieTVTests Tests/MagpieTVUITests; do [ -d "$d" ] && pd10_dirs+=("$d"); done
+  for m in $pd10_modules; do
+    [ -d "Packages/MagpieKit/Sources/$m" ] && pd10_dirs+=("Packages/MagpieKit/Sources/$m")
+    pd10_deps=$(pd10_deps_of "$m")
+    if [ "$pd10_deps" = MISSING ]; then
+      echo "G1: $pd10_pkg: no $m target to check (PD10)" >&2; bad=1; continue
     fi
+    for dep in $pd10_deps; do
+      if grep -qxE "$pd10_forbidden" <<< "$dep"; then
+        echo "G1: $pd10_pkg: the $m target depends on a write-capable or discovery module (PD10): $dep" >&2; bad=1
+      elif ! grep -qw -- "$dep" <<< "$pd10_modules"; then
+        echo "G1: $pd10_pkg: the $m target depends on $dep, which isn't on the TV's module list in $0 (PD10)" >&2; bad=1
+      fi
+    done
   done
   if [ -f project.yml ] && grep -qE '^  MagpieTV:' project.yml; then
     # The MagpieTV target's block: from its line to the next two-space key (another target) or a top-level key.
     pd10_block=$(awk '/^  MagpieTV:/{f=1; next} f && (/^  [A-Za-z]/ || /^[A-Za-z]/){exit} f' project.yml)
-    pd10_yml=$(grep -nE "(product|target|framework|package):[[:space:]]*\"?($pd10_forbidden)\"?[[:space:]]*$" <<< "$pd10_block" || true)
+    pd10_yml=$(grep -nE "(product|target|framework|package):[[:space:]]*\"?($pd10_forbidden)\"?[[:space:]]*(#.*)?$" <<< "$pd10_block" || true)
     [ -z "$pd10_yml" ] || { echo "G1: project.yml: the MagpieTV target links a write-capable or discovery module (PD10): $(tr '\n' ' ' <<< "$pd10_yml")" >&2; bad=1; }
+    pd10_products=$(sed -nE 's/^[[:space:]]*(-[[:space:]]+)?product:[[:space:]]*"?([A-Za-z0-9_]+)"?[[:space:]]*(#.*)?$/\2/p' <<< "$pd10_block")
+    [ -n "$pd10_products" ] || { echo "G1: project.yml: no MagpieTV product to check (PD10)" >&2; bad=1; }
+    for p in $pd10_products; do
+      grep -qw -- "$p" <<< "$pd10_modules" || {
+        echo "G1: project.yml: the MagpieTV target links $p, which isn't on the TV's module list in $0 (PD10)" >&2; bad=1; }
+    done
+    # Every path MagpieTV compiles (`- path: X` or `- X` under `sources:`), so the shared App files are read too.
+    pd10_srcs=$(awk '/^    sources:/{f=1; next} f && /^    [A-Za-z]/{exit} f' <<< "$pd10_block" \
+      | sed -nE 's/^      -[[:space:]]+(path:[[:space:]]*)?"?([^"#[:space:]]+)"?.*$/\2/p')
+    [ -n "$pd10_srcs" ] || { echo "G1: project.yml: no MagpieTV sources to check (PD10)" >&2; bad=1; }
+    for src in $pd10_srcs; do
+      if [ -e "$src" ]; then pd10_dirs+=("$src")
+      else echo "G1: project.yml: the MagpieTV source $src isn't there to check (PD10)" >&2; bad=1; fi
+    done
+  fi
+  if [ "${#pd10_dirs[@]}" -gt 0 ]; then
+    pd10_hits=$(grep -rnE --include='*.swift' "$pd10_import" "${pd10_dirs[@]}" | sort -u || true)
+    [ -z "$pd10_hits" ] || { echo "G1: the TV links a write-capable or discovery module (PD10): $(head -3 <<< "$pd10_hits" | tr '\n' ' ')" >&2; bad=1; }
   fi
 fi
 
