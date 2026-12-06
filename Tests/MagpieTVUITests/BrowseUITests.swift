@@ -68,6 +68,37 @@ final class BrowseUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(library.playlistReads, 1)
     }
 
+    /// Fix round 1 (I4): a song row's long-press Go to Album opens the album's page in the same tab.
+    @MainActor
+    func testGoToAlbumOpensTheAlbum() throws {
+        let (app, remote) = signedIn()
+        focusTab(app.tabBars.buttons["Playlists"], remote)
+        let tile = app.buttons["tv-playlist-p1"]
+        XCTAssertTrue(tile.waitForExistence(timeout: 15))
+        for direction in [XCUIRemote.Button.down, .down, .left] where !tile.hasFocus { remote.press(direction) }
+        XCTAssertTrue(tile.hasFocus)
+        remote.press(.select)
+
+        let row = app.buttons["tv-song-s1"]
+        XCTAssertTrue(row.waitForExistence(timeout: 15), "the playlist's page")
+        // In a list, focus lands on the row's cell.
+        let rowCell = app.cells.containing(.button, identifier: "tv-song-s1").firstMatch
+        let rowFocused = { row.hasFocus || (rowCell.exists && rowCell.hasFocus) }
+        for _ in 0..<6 where !rowFocused() { remote.press(.down) }
+        XCTAssertTrue(rowFocused(), "the first song row has focus")
+        remote.press(.select, forDuration: 1.5)
+        let item = app.cells.containing(NSPredicate(format: "label == %@", "Go to Album")).firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 10), "Go to Album in the row's menu")
+        for _ in 0..<6 where !item.hasFocus { remote.press(.down) }
+        XCTAssertTrue(item.hasFocus)
+        remote.press(.select)
+
+        XCTAssertTrue(app.staticTexts["North"].waitForExistence(timeout: 15), "the album's page")
+        XCTAssertGreaterThanOrEqual(library.albumReads, 1)
+        remote.press(.menu)
+        XCTAssertTrue(app.staticTexts["Weekly Flow"].waitForExistence(timeout: 10), "Menu goes back to the playlist")
+    }
+
     // MARK: - Helpers
 
     /// Launches signed out, signs in to the fake by typing, and waits for Home.
@@ -132,9 +163,11 @@ final class TVBrowseLibrary: @unchecked Sendable {
     private let queue = DispatchQueue(label: "tv-browse-library")
     private let lock = NSLock()
     private var playlists = 0
+    private var albums = 0
     private(set) var url = ""
 
     var playlistReads: Int { lock.withLock { playlists } }
+    var albumReads: Int { lock.withLock { albums } }
 
     private init(listener: NWListener) { self.listener = listener }
 
@@ -219,6 +252,7 @@ final class TVBrowseLibrary: @unchecked Sendable {
             lock.withLock { playlists += 1 }
             return Self.ok(#","playlist":{"id":"p1","name":"Weekly Flow","songCount":2,"duration":400,"owner":"jordan","entry":\#(Self.songs)}"#)
         case "getAlbum":
+            lock.withLock { albums += 1 }
             return Self.ok(#","album":{"id":"al1","name":"North","artist":"Sam","songCount":2,"duration":400,"song":\#(Self.songs)}"#)
         default:
             return Self.ok("")

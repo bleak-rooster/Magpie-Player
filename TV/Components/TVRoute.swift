@@ -11,6 +11,27 @@ enum TVRoute: Hashable {
     case row(LibraryRow)
 }
 
+extension TVRoute {
+    /// A song's album page (Go to Album), when the server named its album.
+    static func album(of song: Song) -> TVRoute? {
+        song.albumId.map { .album(Album(id: $0, name: song.album, artist: song.artist, artistId: song.artistId,
+                                        songCount: 0, duration: 0, coverArtId: song.coverArtId)) }
+    }
+
+    /// A song's artist page (Go to Artist), when the server named its artist.
+    static func artist(of song: Song) -> TVRoute? {
+        song.artistId.map { .artist(Artist(id: $0, name: song.artist, albumCount: 0)) }
+    }
+}
+
+extension Sequence {
+    /// Fix round 1 (M5): the first of each id, so a server that repeats an id can't confuse a `ForEach`.
+    func uniqued<ID: Hashable>(by id: (Element) -> ID) -> [Element] {
+        var seen = Set<ID>()
+        return filter { seen.insert(id($0)).inserted }
+    }
+}
+
 extension View {
     /// The pages any tab can open.
     func tvRoutes() -> some View {

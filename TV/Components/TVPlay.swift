@@ -62,8 +62,12 @@ struct TVPlayMenu: View {
         Button(TVBrowseCopy.playLater, systemImage: "text.line.last.and.arrowtriangle.forward") { run { $0.playLater($1) } }
     }
 
+    /// Fix round 1 (M6): when the songs can't be read, the tab says so for a moment instead of doing nothing.
     private func run(_ action: @escaping @MainActor (TVPlay, [Song]) -> Void) {
-        let play = TVPlay(model: model), item = item
-        Task { @MainActor in action(play, await play.songs(of: item)) }
+        let play = TVPlay(model: model), item = item, library = model.library
+        Task { @MainActor in
+            let songs = await play.songs(of: item)
+            if songs.isEmpty { library.notice = TVBrowseCopy.couldNotPlay } else { action(play, songs) }
+        }
     }
 }

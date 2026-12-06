@@ -24,8 +24,8 @@ final class TVLibraryModel {
     /// What browsing takes from the phone's settings (D465–D467); the defaults until a transfer gives it.
     /// Round 32 T4 feeds it with `apply(_:)`.
     private(set) var layout = TVBrowseLayout()
-    /// The Finds library (a Navidrome library id), from the settings transfer or chosen on the TV (T4 feeds it with
-    /// `setFindsLibrary(_:)`). Kept in the TV's UserDefaults.
+    /// The Finds library (a Navidrome library id). Round 32 T4's Settings › Libraries chooser (or the settings copy)
+    /// owns it and tells this model through `setFindsLibrary(_:)` (fix round 1 ruling); nothing here stores it.
     private(set) var findsLibraryId: Int?
 
     // Home (D465): each shelf's read, refreshed at each launch and sign-in.
@@ -35,22 +35,22 @@ final class TVLibraryModel {
     // Playlists (D467).
     private(set) var playlists: Load<[Playlist]> = .loading
     // Finds (D470).
-    private(set) var finds: Load<[TVFinds.Row]> = .loading
+    private(set) var finds: Load<[TVFindsList.Row]> = .loading
     private var played: TVFindsPlayed
+    /// A short line the tab shows for a moment (fix round 1, M6: a long-press Play that couldn't read its songs).
+    var notice: String?
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let now: () -> Date
     /// Bumped on every session change, so a read that outlives its session drops its answer.
     @ObservationIgnored private var generation = 0
 
-    static let findsLibraryKey = "magpie.tv.findsLibrary"
     static let findsPlayedKey = "magpie.tv.findsPlayed"
     static let playlistShowKey = "magpie.tv.playlistShow"
 
     init(defaults: UserDefaults = .standard, now: @escaping () -> Date = Date.init) {
         self.defaults = defaults
         self.now = now
-        findsLibraryId = defaults.object(forKey: Self.findsLibraryKey) as? Int
         played = TVFindsPlayed(stored: defaults.stringArray(forKey: Self.findsPlayedKey))
         layout.playlistShow = TVPlaylistShow(stored: defaults.string(forKey: Self.playlistShowKey))
     }
@@ -68,15 +68,22 @@ final class TVLibraryModel {
 
     // MARK: - What the phone's settings say (Round 32 T4 feeds these)
 
-    /// A transferred layout (Home order and switches, Library order, All / Yours, genre groups).
+    /// A transferred layout (Home order and switches, Library order, All / Yours, genre groups). Fix round 1 (I2): a
+    /// read in flight for the old layout drops its answer; Home's `.task` is keyed on the layout, so `loadHome` runs
+    /// again and reads every shelf that isn't read yet (a shelf turned on, or one whose read was dropped).
     func apply(_ layout: TVBrowseLayout) {
+        guard layout != self.layout else { return }
+        generation += 1
         self.layout = layout
         defaults.set(layout.playlistShow.rawValue, forKey: Self.playlistShowKey)
     }
 
+    /// Fix round 1 (I2): a new Finds library drops what was read for the old one and reads again (Home's `.task` is
+    /// keyed on it too).
     func setFindsLibrary(_ id: Int?) {
+        guard id != findsLibraryId else { return }
+        generation += 1
         findsLibraryId = id
-        if let id { defaults.set(id, forKey: Self.findsLibraryKey) } else { defaults.removeObject(forKey: Self.findsLibraryKey) }
         finds = .loading
     }
 
@@ -86,25 +93,32 @@ final class TVLibraryModel {
     }
 
     /// Finds show only with a Finds library, and never in Aurral only (D387, D470).
-    var showsFinds: Bool { TVFinds.isShown(findsLibraryId: findsLibraryId, source: source) }
+    var showsFinds: Bool { TVFindsList.isShown(findsLibraryId: findsLibraryId, source: source) }
 
-    var homeShelves: [TVHomeShelf] { layout.homeShelves(hasFinds: showsFinds && newFindsCount > 0) }
+    /// New finds joins Home with at least one find (plan §5.4).
+    var homeShelves: [TVHomeShelf] { layout.homeShelves(hasFinds: showsFinds && findsCount > 0) }
     var libraryRows: [LibraryRow] { layout.libraryRows(hasFinds: showsFinds) }
 
+    var findsCount: Int {
+        if case .loaded(let rows) = finds { return rows.count }
+        return 0
+    }
+
     var newFindsCount: Int {
-        if case .loaded(let rows) = finds { return TVFinds.newCount(rows) }
+        if case .loaded(let rows) = finds { return TVFindsList.newCount(rows) }
         return 0
     }
 
     // MARK: - Home
 
-    /// Reads every shelf Home shows, side by side; a shelf that fails says so on its own.
+    /// Reads every shelf Home shows that isn't read yet, side by side; a shelf that fails says so on its own. A
+    /// shelf with no entry has never been read (fix round 1, I2).
     func loadHome() async {
         guard let client else { return }
         let token = generation
-        if showsFinds { await loadFinds() }
+        if showsFinds, !Self.isLoaded(finds) { await loadFinds() }
         await withTaskGroup(of: Void.self) { group in
-            for shelf in layout.homeShelves(hasFinds: false) {
+            for shelf in layout.homeShelves(hasFinds: false) where !isRead(shelf) {
                 group.addTask { await self.loadShelf(shelf, client: client, token: token) }
             }
         }
@@ -126,6 +140,20 @@ final class TVLibraryModel {
             let result = await Self.read { try await client.albumList(type, size: 20, offset: 0) }
             if token == generation { albumShelves[shelf] = result }
         }
+    }
+
+    private func isRead(_ shelf: TVHomeShelf) -> Bool {
+        switch shelf {
+        case .playlists: Self.isLoaded(homePlaylists)
+        case .genres: Self.isLoaded(homeGenres)
+        case .newFinds: true
+        default: albumShelves[shelf].map(Self.isLoaded) ?? false
+        }
+    }
+
+    private static func isLoaded<Value>(_ load: Load<Value>) -> Bool {
+        if case .loaded = load { return true }
+        return false
     }
 
     static func listType(_ shelf: TVHomeShelf) -> AlbumListType? {
@@ -158,7 +186,7 @@ final class TVLibraryModel {
         let result = await Self.read { try await client.songs(inLibrary: library).songs }
         guard token == generation else { return }
         switch result {
-        case .loaded(let songs): finds = .loaded(TVFinds.rows(songs, played: played.set, now: now()))
+        case .loaded(let songs): finds = .loaded(TVFindsList.rows(songs, played: played.set, now: now()))
         case .failed: finds = .failed
         case .loading: break
         }
@@ -172,7 +200,7 @@ final class TVLibraryModel {
         guard !started.isEmpty else { return }
         for song in started { played.insert(song.id) }
         defaults.set(played.stored, forKey: Self.findsPlayedKey)
-        finds = .loaded(TVFinds.rows(rows.map(\.song), played: played.set, now: now()))
+        finds = .loaded(TVFindsList.rows(rows.map(\.song), played: played.set, now: now()))
     }
 
     // MARK: - Pages and lists (read on demand by each screen)

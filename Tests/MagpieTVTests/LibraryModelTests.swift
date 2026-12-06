@@ -104,12 +104,59 @@ private final class FakeLibrary: HTTPTransport, @unchecked Sendable {
         #expect(after.first { $0.id == rows[0].id }?.status == .daysLeft(7))
         #expect(library.newFindsCount == 1)
 
-        // Another launch on this TV remembers it.
+        // Another launch on this TV remembers what was played; the Finds library itself comes from Settings (T4's
+        // chooser calls `setFindsLibrary`), never from this model's own storage.
         let relaunched = TVLibraryModel(defaults: d)
         relaunched.sessionChanged(client: client(transport), source: .navidrome)
-        #expect(relaunched.findsLibraryId == 3)
+        #expect(relaunched.findsLibraryId == nil)
+        relaunched.setFindsLibrary(3)
         await relaunched.loadFinds()
         #expect(relaunched.newFindsCount == 1)
+        // New finds stays on Home while any find is there, new or not (plan §5.4).
+        relaunched.markPlayed([rows[1].song])
+        #expect(relaunched.newFindsCount == 0)
+        #expect(relaunched.homeShelves.contains(.newFinds))
+    }
+
+    /// Fix round 1 (I2): a layout applied after Home was read reads the shelves it turns on (and drops answers for the
+    /// old layout); a new Finds library reads its finds.
+    @Test func applyAfterLoadHomeReadsTheNewShelves() async throws {
+        let transport = FakeLibrary()
+        let library = TVLibraryModel(defaults: defaults())
+        library.sessionChanged(client: client(transport), source: .navidrome)
+        await library.loadHome()
+        #expect(library.albumShelves[.randomAlbums] == nil, "off by default: not read")
+        let readsBefore = transport.requests.count
+
+        library.apply(TVBrowseLayout(home: OrderedVisibility([.init(item: .randomAlbums, visible: true),
+                                                              .init(item: .genres, visible: true)])))
+        #expect(library.homeShelves == [.randomAlbums, .genres])
+        await library.loadHome()   // Home's `.task` runs this again when the layout changes
+        guard case .loaded(let albums) = library.albumShelves[.randomAlbums] else {
+            Issue.record("Random albums not read after apply"); return
+        }
+        #expect(albums.map(\.id) == ["al1"])
+        let types = transport.requests.dropFirst(readsBefore).compactMap { r in
+            URLComponents(url: r.url!, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "type" }?.value
+        }
+        #expect(types == ["random"], "only the shelf not read yet is read")
+
+        library.setFindsLibrary(3)
+        #expect(library.findsCount == 0)
+        await library.loadHome()
+        #expect(library.findsCount == 2)
+        #expect(library.homeShelves == [.newFinds, .randomAlbums, .genres])
+    }
+
+    /// Fix round 1 (I4): Go to Album and Go to Artist push onto the tab's own path.
+    @Test func goToAlbumPushesOntoTheTabsPath() throws {
+        let navigator = TVNavigator()
+        let song = Song(id: "s1", title: "One", artist: "Sam", artistId: "r1", album: "North", albumId: "al1", duration: 200)
+        navigator.open(try #require(TVRoute.album(of: song)))
+        #expect(navigator.path.count == 1)
+        navigator.open(try #require(TVRoute.artist(of: song)))
+        #expect(navigator.path.count == 2)
+        #expect(TVRoute.album(of: Song(id: "s2", title: "T", artist: "S", album: "A", duration: 1)) == nil)
     }
 
     /// In Aurral only there are no Finds (D387): no row, no shelf, no read.

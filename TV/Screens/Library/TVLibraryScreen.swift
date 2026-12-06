@@ -9,7 +9,7 @@ struct TVLibraryScreen: View {
     @Environment(TVModel.self) private var model
 
     var body: some View {
-        NavigationStack {
+        TVTabStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 40) {
                     Text("Library").font(.title.weight(.semibold)).accessibilityAddTraits(.isHeader)
@@ -31,7 +31,6 @@ struct TVLibraryScreen: View {
                 .padding(.horizontal, 80)
                 .padding(.vertical, 60)
             }
-            .tvRoutes()
         }
         .accessibilityIdentifier("tv-library")
     }

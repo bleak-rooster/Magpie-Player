@@ -44,7 +44,7 @@ public enum TVHomeShelf: String, CaseIterable, Hashable, Sendable {
 /// Round 32 T2 (owner, 2026-12-06): what the TV takes from the phone's settings for browsing (plan §5.4–§5.6; D465,
 /// D466, D467). Each part is nil until a transfer gives it (Round 32 T4 feeds it from C1's snapshot); nil means the
 /// phone's default. One value, so a settings copy changes Home, Library and Playlists together.
-public struct TVBrowseLayout: Equatable, Sendable {
+public struct TVBrowseLayout: Hashable, Sendable {
     /// The phone's Home layout (order and switches).
     public var home: OrderedVisibility<HomeSection>?
     /// The phone's Library layout (only its order counts on the TV: every one of the six rows stays reachable).

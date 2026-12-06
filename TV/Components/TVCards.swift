@@ -56,12 +56,15 @@ struct TVTileLabel: View {
     let line: String?
     var symbol = "music.note"
     var round = false
+    /// A find's state under its tile (text plus a symbol, D470).
+    var status: TVFindStatus?
 
     var body: some View {
         VStack(alignment: round ? .center : .leading, spacing: 8) {
             TVArtwork(coverId: coverId, size: size, symbol: symbol, round: round)
             Text(title).font(.callout).lineLimit(1)
             if let line { Text(line).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+            if let status { Label(status.text, systemImage: status.symbol).font(.caption).lineLimit(1) }
         }
         .frame(width: size)
     }
@@ -71,6 +74,7 @@ struct TVTileLabel: View {
 /// long-press offers Play Next, Play Later, Go to Album and Go to Artist (D471).
 struct TVSongRow: View {
     @Environment(TVModel.self) private var model
+    @Environment(TVNavigator.self) private var navigator: TVNavigator?
     let songs: [Song]
     let index: Int
     var number: Int?
@@ -101,17 +105,12 @@ struct TVSongRow: View {
             Button(TVBrowseCopy.playLater, systemImage: "text.line.last.and.arrowtriangle.forward") {
                 TVPlay(model: model).playLater([song])
             }
-            if let albumId = song.albumId {
-                NavigationLink(value: TVRoute.album(Album(id: albumId, name: song.album, artist: song.artist,
-                                                          artistId: song.artistId, songCount: 0, duration: 0,
-                                                          coverArtId: song.coverArtId))) {
-                    Label(TVBrowseCopy.goToAlbum, systemImage: "square.stack")
-                }
+            // Fix round 1 (I4): Buttons that push onto the tab's own path (no NavigationLink inside a menu).
+            if let navigator, let album = TVRoute.album(of: song) {
+                Button(TVBrowseCopy.goToAlbum, systemImage: "square.stack") { navigator.open(album) }
             }
-            if let artistId = song.artistId {
-                NavigationLink(value: TVRoute.artist(Artist(id: artistId, name: song.artist, albumCount: 0))) {
-                    Label(TVBrowseCopy.goToArtist, systemImage: "music.mic")
-                }
+            if let navigator, let artist = TVRoute.artist(of: song) {
+                Button(TVBrowseCopy.goToArtist, systemImage: "music.mic") { navigator.open(artist) }
             }
         }
         .accessibilityIdentifier("tv-song-\(song.id)")

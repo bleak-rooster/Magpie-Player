@@ -10,7 +10,7 @@ struct TVPlaylistsScreen: View {
     var body: some View {
         let library = model.library
         let show = library.layout.playlistShow
-        NavigationStack {
+        TVTabStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 40) {
                     Picker("Show", selection: Binding(get: { show }, set: { library.setPlaylistShow($0) })) {
@@ -30,7 +30,7 @@ struct TVPlaylistsScreen: View {
                         } else {
                             LazyVGrid(columns: Array(repeating: GridItem(.fixed(260), spacing: 40), count: 6),
                                       alignment: .leading, spacing: 48) {
-                                ForEach(lists, id: \.id) { TVPlaylistCard(playlist: $0) }
+                                ForEach(lists.uniqued(by: \.id), id: \.id) { TVPlaylistCard(playlist: $0) }
                             }
                         }
                     }
@@ -38,7 +38,6 @@ struct TVPlaylistsScreen: View {
                 .padding(.horizontal, 80)
                 .padding(.vertical, 60)
             }
-            .tvRoutes()
         }
         .accessibilityIdentifier("tv-playlists")
         .task(id: library.client.map(ObjectIdentifier.init)) { await library.loadPlaylists() }

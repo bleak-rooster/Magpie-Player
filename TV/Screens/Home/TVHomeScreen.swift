@@ -11,7 +11,7 @@ struct TVHomeScreen: View {
 
     var body: some View {
         let library = model.library
-        NavigationStack {
+        TVTabStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 48) {
                     Text(TVHomeGreeting.line(Date())).font(.title.weight(.semibold)).accessibilityAddTraits(.isHeader)
@@ -22,11 +22,18 @@ struct TVHomeScreen: View {
                 .padding(.horizontal, 80)
                 .padding(.vertical, 60)
             }
-            .tvRoutes()
         }
         .accessibilityIdentifier("tv-home")
-        .task(id: library.client.map(ObjectIdentifier.init)) { await library.loadHome() }
+        // Fix round 1 (I2): read again when the session, the layout or the Finds library changes.
+        .task(id: HomeKey(client: library.client.map(ObjectIdentifier.init), layout: library.layout,
+                          finds: library.findsLibraryId)) { await library.loadHome() }
     }
+}
+
+private struct HomeKey: Hashable {
+    var client: ObjectIdentifier?
+    var layout: TVBrowseLayout
+    var finds: Int?
 }
 
 /// One shelf of Home.
@@ -38,11 +45,12 @@ private struct TVHomeShelfView: View {
         let library = model.library
         switch shelf {
         case .newFinds:
+            // Fix round 1 (M9): every find, newest first, with how many are new (plan §5.4).
             if case .loaded(let rows) = library.finds {
-                let new = rows.filter { $0.status == .new }
-                TVShelf(title: shelf.title, detail: (TVFinds.newLine(new.count), "sparkle")) {
-                    let songs = new.map(\.song)
-                    ForEach(songs.indices, id: \.self) { i in TVFindTile(songs: songs, index: i) }
+                let new = TVFindsList.newCount(rows)
+                TVShelf(title: shelf.title, detail: new > 0 ? (TVFindsList.newLine(new), "sparkle") : nil) {
+                    let songs = rows.map(\.song)
+                    ForEach(rows.indices, id: \.self) { i in TVFindTile(songs: songs, index: i, status: rows[i].status) }
                 }
             }
         case .playlists:
@@ -50,7 +58,7 @@ private struct TVHomeShelfView: View {
                 switch library.homePlaylists {
                 case .loading: TVLoadingView()
                 case .failed: Label(TVBrowseCopy.unreachableTitle, systemImage: "wifi.exclamationmark")
-                case .loaded(let lists): ForEach(lists.prefix(20), id: \.id) { TVPlaylistCard(playlist: $0) }
+                case .loaded(let lists): ForEach(lists.prefix(20).uniqued(by: \.id), id: \.id) { TVPlaylistCard(playlist: $0) }
                 }
             }
         case .genres:
@@ -59,9 +67,9 @@ private struct TVHomeShelfView: View {
                 case .loading: TVLoadingView()
                 case .failed: Label(TVBrowseCopy.unreachableTitle, systemImage: "wifi.exclamationmark")
                 case .loaded(let genres):
-                    ForEach(genres.prefix(20), id: \.name) { genre in
+                    ForEach(genres.prefix(20).uniqued(by: \.name), id: \.name) { genre in
                         NavigationLink(value: TVRoute.genre(genre.name)) {
-                            Label(genre.name, systemImage: "guitars").frame(width: 300, height: 120)
+                            Label(genre.name, systemImage: "guitars").lineLimit(2).frame(width: 300, height: 120)
                         }
                         .buttonStyle(.card)
                     }
@@ -76,7 +84,7 @@ private struct TVHomeShelfView: View {
                     if albums.isEmpty {
                         Label(TVBrowseCopy.nothingHere, systemImage: "square.stack").foregroundStyle(.secondary)
                     }
-                    ForEach(albums, id: \.id) { TVAlbumCard(album: $0) }
+                    ForEach(albums.uniqued(by: \.id), id: \.id) { TVAlbumCard(album: $0) }
                 }
             }
         }
@@ -88,15 +96,17 @@ private struct TVFindTile: View {
     @Environment(TVModel.self) private var model
     let songs: [Song]
     let index: Int
+    let status: TVFindStatus
 
     var body: some View {
         let song = songs[index]
         Button { TVPlay(model: model).play(songs, at: index) } label: {
-            TVTileLabel(coverId: song.coverArtId, size: 300, title: song.title, line: song.artist, symbol: "record.circle")
+            TVTileLabel(coverId: song.coverArtId, size: 300, title: song.title, line: song.artist, symbol: "record.circle",
+                        status: status)
         }
         .buttonStyle(.borderless)
         .contextMenu { TVPlayMenu(item: .songs([song])) }
-        .accessibilityLabel("\(song.title), \(song.artist), \(TVFindStatus.new.text)")
+        .accessibilityLabel("\(song.title), \(song.artist), \(status.text)")
     }
 }
 

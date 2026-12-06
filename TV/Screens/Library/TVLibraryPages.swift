@@ -22,6 +22,11 @@ struct TVAlbumPage: View {
 struct TVArtistPage: View {
     @Environment(TVModel.self) private var model
     let artist: Artist
+    /// The Play or Shuffle being gathered (fix round 1, M1): a second press cancels the first.
+    @State private var gathering: Task<Void, Never>?
+
+    /// Fix round 1 (M1): Play and Shuffle gather at most this many releases' songs.
+    static let maxReleases = 30
 
     struct Loaded {
         var artist: Artist
@@ -39,10 +44,15 @@ struct TVArtistPage: View {
                     HStack(spacing: 48) {
                         TVArtwork(coverId: loaded.artist.coverArtId, size: 300, symbol: "music.mic", round: true)
                         VStack(alignment: .leading, spacing: 24) {
-                            Text(loaded.artist.name).font(.title.weight(.semibold)).accessibilityAddTraits(.isHeader)
-                            HStack(spacing: 32) {
-                                Button(TVBrowseCopy.play, systemImage: "play.fill") { Task { TVPlay(model: model).play(await allSongs(loaded)) } }
-                                Button(TVBrowseCopy.shuffle, systemImage: "shuffle") { Task { TVPlay(model: model).shuffle(await allSongs(loaded)) } }
+                            Text(loaded.artist.name).font(.title.weight(.semibold)).lineLimit(2)
+                                .accessibilityAddTraits(.isHeader)
+                            // Fix round 1 (I5): no releases and no top songs, no Play (no dead buttons); top songs alone
+                            // play those.
+                            if !loaded.releases.albums.isEmpty || !loaded.releases.singlesAndEPs.isEmpty || !loaded.top.isEmpty {
+                                HStack(spacing: 32) {
+                                    Button(TVBrowseCopy.play, systemImage: "play.fill") { gather(loaded) { $0.play($1) } }
+                                    Button(TVBrowseCopy.shuffle, systemImage: "shuffle") { gather(loaded) { $0.shuffle($1) } }
+                                }
                             }
                         }
                     }
@@ -56,11 +66,11 @@ struct TVArtistPage: View {
                         .focusSection()
                     }
                     if !loaded.releases.albums.isEmpty {
-                        TVShelf(title: TVBrowseCopy.albums) { ForEach(loaded.releases.albums, id: \.id) { TVAlbumCard(album: $0) } }
+                        TVShelf(title: TVBrowseCopy.albums) { ForEach(loaded.releases.albums.uniqued(by: \.id), id: \.id) { TVAlbumCard(album: $0) } }
                     }
                     if !loaded.releases.singlesAndEPs.isEmpty {
                         TVShelf(title: TVBrowseCopy.singlesAndEPs) {
-                            ForEach(loaded.releases.singlesAndEPs, id: \.id) { TVAlbumCard(album: $0) }
+                            ForEach(loaded.releases.singlesAndEPs.uniqued(by: \.id), id: \.id) { TVAlbumCard(album: $0) }
                         }
                     }
                 }
@@ -71,10 +81,24 @@ struct TVArtistPage: View {
         .accessibilityIdentifier("tv-artist-page")
     }
 
-    /// Every song of the artist's albums, in page order (a release that can't be read is left out).
+    private func gather(_ loaded: Loaded, _ action: @escaping @MainActor (TVPlay, [Song]) -> Void) {
+        gathering?.cancel()
+        let play = TVPlay(model: model)
+        gathering = Task {
+            let songs = await allSongs(loaded)
+            guard !Task.isCancelled else { return }
+            action(play, songs)
+        }
+    }
+
+    /// Every song of the artist's releases, in page order, at most `maxReleases` of them (a release that can't be read
+    /// is left out); the top songs when there are no releases.
     private func allSongs(_ loaded: Loaded) async -> [Song] {
+        let releases = loaded.releases.albums + loaded.releases.singlesAndEPs
+        guard !releases.isEmpty else { return loaded.top }
         var songs: [Song] = []
-        for album in loaded.releases.albums + loaded.releases.singlesAndEPs {
+        for album in releases.prefix(Self.maxReleases) {
+            if Task.isCancelled { return [] }
             songs += (try? await model.library.album(id: album.id).songs) ?? []
         }
         return songs
@@ -94,9 +118,9 @@ struct TVGenresScreen: View {
                     if groups.isEmpty { TVEmptyView(title: TVBrowseCopy.nothingHere, line: nil, symbol: "guitars") }
                     ForEach(groups, id: \.group.id) { section in
                         TVShelf(title: section.group.name) {
-                            ForEach(section.genres, id: \.name) { genre in
+                            ForEach(section.genres.uniqued(by: \.name), id: \.name) { genre in
                                 NavigationLink(value: TVRoute.genre(genre.name)) {
-                                    Label(genre.name, systemImage: "guitars").frame(width: 300, height: 120)
+                                    Label(genre.name, systemImage: "guitars").lineLimit(2).frame(width: 300, height: 120)
                                 }
                                 .buttonStyle(.card)
                             }
@@ -122,7 +146,7 @@ struct TVGenrePage: View {
                 if albums.isEmpty { TVEmptyView(title: TVBrowseCopy.nothingHere, line: nil, symbol: "square.stack") }
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(240), spacing: 40), count: 6),
                           alignment: .leading, spacing: 48) {
-                    ForEach(albums, id: \.id) { TVAlbumCard(album: $0, size: 240) }
+                    ForEach(albums.uniqued(by: \.id), id: \.id) { TVAlbumCard(album: $0, size: 240) }
                 }
                 .padding(.horizontal, 80)
                 .padding(.vertical, 60)
@@ -139,22 +163,22 @@ struct TVFavouritesScreen: View {
     var body: some View {
         TVLoaded(load: { try await model.library.starred() }) { starred in
             ScrollView {
-                VStack(alignment: .leading, spacing: 48) {
+                LazyVStack(alignment: .leading, spacing: 48) {
                     if starred.songs.isEmpty && starred.albums.isEmpty && starred.artists.isEmpty {
                         TVEmptyView(title: TVBrowseCopy.nothingHere, line: nil, symbol: "heart")
                     }
                     if !starred.songs.isEmpty {
-                        VStack(alignment: .leading, spacing: 12) {
+                        LazyVStack(alignment: .leading, spacing: 12) {   // fix round 1 (M2): many favourites
                             Text(TVBrowseCopy.songs).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
                             ForEach(starred.songs.indices, id: \.self) { TVSongRow(songs: starred.songs, index: $0) }
                         }
                         .focusSection()
                     }
                     if !starred.albums.isEmpty {
-                        TVShelf(title: TVBrowseCopy.albums) { ForEach(starred.albums, id: \.id) { TVAlbumCard(album: $0) } }
+                        TVShelf(title: TVBrowseCopy.albums) { ForEach(starred.albums.uniqued(by: \.id), id: \.id) { TVAlbumCard(album: $0) } }
                     }
                     if !starred.artists.isEmpty {
-                        TVShelf(title: TVBrowseCopy.artists) { ForEach(starred.artists, id: \.id) { TVArtistCard(artist: $0) } }
+                        TVShelf(title: TVBrowseCopy.artists) { ForEach(starred.artists.uniqued(by: \.id), id: \.id) { TVArtistCard(artist: $0) } }
                     }
                 }
                 .padding(.horizontal, 80)

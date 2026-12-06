@@ -9,25 +9,28 @@ struct TVSearchScreen: View {
     @Environment(TVModel.self) private var model
     @State private var query = ""
     @State private var result: TVLibraryModel.Load<LibrarySearchResult>?
+    /// The query `result` answers (fix round 1, M4): "Nothing in your library for …" names what was searched, not
+    /// what is being typed.
+    @State private var resultQuery = ""
 
     var body: some View {
-        NavigationStack {
+        TVTabStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 48) {
                     switch result {
                     case nil: EmptyView()
                     case .loading: TVLoadingView()
-                    case .failed: TVUnreachableView { await run(query) }
+                    case .failed: TVUnreachableView { await run(resultQuery) }
                     case .loaded(let found):
                         if found.songs.isEmpty && found.albums.isEmpty && found.artists.isEmpty {
-                            TVEmptyView(title: TVBrowseCopy.nothingFound(query.trimmingCharacters(in: .whitespacesAndNewlines)),
+                            TVEmptyView(title: TVBrowseCopy.nothingFound(resultQuery),
                                         line: nil, symbol: "magnifyingglass")
                         }
                         if !found.artists.isEmpty {
-                            TVShelf(title: TVBrowseCopy.artists) { ForEach(found.artists, id: \.id) { TVArtistCard(artist: $0) } }
+                            TVShelf(title: TVBrowseCopy.artists) { ForEach(found.artists.uniqued(by: \.id), id: \.id) { TVArtistCard(artist: $0) } }
                         }
                         if !found.albums.isEmpty {
-                            TVShelf(title: TVBrowseCopy.albums) { ForEach(found.albums, id: \.id) { TVAlbumCard(album: $0) } }
+                            TVShelf(title: TVBrowseCopy.albums) { ForEach(found.albums.uniqued(by: \.id), id: \.id) { TVAlbumCard(album: $0) } }
                         }
                         if !found.songs.isEmpty {
                             VStack(alignment: .leading, spacing: 12) {
@@ -47,14 +50,15 @@ struct TVSearchScreen: View {
                 guard !Task.isCancelled else { return }
                 await run(query)
             }
-            .tvRoutes()
         }
         .accessibilityIdentifier("tv-search")
     }
 
     private func run(_ text: String) async {
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { result = nil; return }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { result = nil; return }
         result = .loading
+        resultQuery = trimmed
         do {
             let found = try await model.library.search(text)
             if text == query { result = found.map { .loaded($0) } }

@@ -26,7 +26,7 @@ public enum TVFindStatus: Hashable, Sendable {
 /// Round 32 T2 (owner, 2026-12-06): Finds on the TV (plan §2.3, §5.7, PD16; D470). Only what is already in the Finds
 /// library, read with one Navidrome read (`songs(inLibrary:)`), play only: no Keep, no Let go, no requests (PD10:
 /// the TV links no writer). Shown only with a Finds library and never when the library comes from Aurral (D387).
-public enum TVFinds {
+public enum TVFindsList {
     public struct Row: Hashable, Sendable, Identifiable {
         public var song: Song
         public var status: TVFindStatus

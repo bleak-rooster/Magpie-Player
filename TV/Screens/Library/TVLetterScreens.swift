@@ -26,54 +26,6 @@ struct TVLetterRail: View {
     }
 }
 
-/// A server-paged list from one offset on: the rail's jump replaces the window; reaching the end reads the next page.
-@MainActor @Observable
-final class TVPagedWindow<Item: Sendable> {
-    private(set) var items: [Item] = []
-    private(set) var failed = false
-    private(set) var loading = false
-    private var next = 0
-    private var end = false
-    private var jumps = 0
-    let list: TVLetterList<Item>
-
-    init(_ list: TVLetterList<Item>) { self.list = list }
-
-    func start(at offset: Int = 0) async {
-        jumps += 1
-        let jump = jumps
-        loading = true
-        failed = false
-        do {
-            let page = try await list.page(offset)
-            guard jump == jumps else { return }
-            items = page.items
-            next = page.next
-            end = page.end
-        } catch {
-            if jump == jumps { failed = true }
-        }
-        if jump == jumps { loading = false }
-    }
-
-    func more() async {
-        guard !end, !loading else { return }
-        let jump = jumps
-        loading = true
-        defer { if jump == jumps { loading = false } }
-        guard let page = try? await list.page(next), jump == jumps else { return }
-        items += page.items
-        next = page.next
-        end = page.end
-    }
-
-    func jump(to letter: String) async {
-        let jump = jumps
-        guard let offset = try? await list.offset(for: letter), jump == jumps else { return }
-        await start(at: offset)
-    }
-}
-
 struct TVSongsScreen: View {
     @Environment(TVModel.self) private var model
     @State private var window: TVPagedWindow<Song>?
@@ -99,6 +51,7 @@ struct TVSongsScreen: View {
                                         .focused($focused, equals: songs[i].id)
                                         .onAppear { if i == songs.count - 1 { Task { await window.more() } } }
                                 }
+                                TVMoreFailed(window: window)
                             }
                             .padding(.vertical, 40)
                         }
@@ -148,6 +101,7 @@ struct TVAlbumsScreen: View {
                                         .onAppear { if i == albums.count - 1 { Task { await window.more() } } }
                                 }
                             }
+                            TVMoreFailed(window: window)
                             .padding(.vertical, 40)
                         }
                     }
@@ -174,7 +128,7 @@ struct TVArtistsScreen: View {
     @FocusState private var focused: String?
 
     var body: some View {
-        TVLoaded(load: { try await model.library.artists() }) { artists in
+        TVLoaded(load: { try await model.library.artists().uniqued(by: \.id) }) { artists in
             HStack(alignment: .top, spacing: 24) {
                 TVLetterRail { letter in
                     if let i = TVLetterList<Artist>.index(of: letter, in: artists.map(\.name)) { focused = artists[i].id }
@@ -194,5 +148,22 @@ struct TVArtistsScreen: View {
         }
         .navigationTitle(TVBrowseCopy.artists)
         .accessibilityIdentifier("tv-artists")
+    }
+}
+
+/// Fix round 1 (M3): a later page that couldn't be read says so at the end of the list, with Try Again.
+private struct TVMoreFailed<Item: Sendable>: View {
+    let window: TVPagedWindow<Item>
+
+    var body: some View {
+        if window.moreFailed {
+            VStack(spacing: 16) {
+                Label(TVBrowseCopy.unreachableTitle, systemImage: "wifi.exclamationmark")
+                Button(TVBrowseCopy.tryAgain) { Task { await window.more() } }
+                    .accessibilityIdentifier("tv-more-try-again")
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 24)
+        }
     }
 }

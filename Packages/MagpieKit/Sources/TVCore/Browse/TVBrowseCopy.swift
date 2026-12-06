@@ -30,6 +30,8 @@ public enum TVBrowseCopy {
     public static let unreachableTitle = "Can\u{2019}t reach your music"
     public static let unreachableLine = "Your music server isn\u{2019}t answering right now. Magpie keeps trying."
     public static let tryAgain = "Try Again"
+    /// Fix round 1 (M6): a long-press Play whose songs couldn't be read.
+    public static let couldNotPlay = "Couldn\u{2019}t start that music. Try again in a moment."
 
     public static func songCount(_ n: Int) -> String { n == 1 ? "1 song" : "\(n) songs" }
 

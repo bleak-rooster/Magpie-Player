@@ -17,7 +17,7 @@ import Testing
     @Test func newestFirstNewAndDaysLeft() {
         let songs = [song("old", daysAgo: 6.5), song("undated", daysAgo: nil), song("new", daysAgo: 0.2),
                      song("mid", daysAgo: 4.1), song("gone", daysAgo: 12), song("future", daysAgo: -3)]
-        let rows = TVFinds.rows(songs, played: ["old", "mid", "gone", "undated"], now: now)
+        let rows = TVFindsList.rows(songs, played: ["old", "mid", "gone", "undated"], now: now)
         #expect(rows.map(\.song.id) == ["future", "new", "mid", "old", "gone", "undated"])
         #expect(rows.map(\.status) == [.new, .new, .daysLeft(3), .daysLeft(1), .daysLeft(0), .daysLeft(7)])
         #expect(TVFindStatus.new.text == "New")
@@ -26,11 +26,11 @@ import Testing
         #expect(TVFindStatus.daysLeft(1).text == "1 day left")
         #expect(TVFindStatus.daysLeft(0).text == "0 days left")
         #expect(TVFindStatus.daysLeft(3).symbol == "hourglass")
-        #expect(TVFinds.newCount(rows) == 2)
-        #expect(TVFinds.newLine(2) == "2 new")
+        #expect(TVFindsList.newCount(rows) == 2)
+        #expect(TVFindsList.newLine(2) == "2 new")
         // A bad date never traps (crash hunt 4: the server's value is bounded).
         let wild = Song(id: "w", title: "W", artist: "S", album: "A", duration: 1, createdAt: Date(timeIntervalSince1970: -1e300))
-        #expect(TVFinds.rows([wild], played: ["w"], now: now).first?.status == .daysLeft(0))
+        #expect(TVFindsList.rows([wild], played: ["w"], now: now).first?.status == .daysLeft(0))
         // The copy.
         #expect(TVFindsCopy.emptyTitle == "No finds right now")
         #expect(TVFindsCopy.emptyLine == "New music you try on your iPhone or iPad lands here, ready to play.")
@@ -40,12 +40,12 @@ import Testing
 
     /// Finds shows only with a Finds library, and never when the library comes from Aurral only (D387).
     @Test func hiddenWithoutLibraryAndInAurralOnly() {
-        #expect(!TVFinds.isShown(findsLibraryId: nil, source: .navidrome))
-        #expect(TVFinds.isShown(findsLibraryId: 3, source: .navidrome))
-        #expect(!TVFinds.isShown(findsLibraryId: 3, source: .aurral))
-        #expect(!TVFinds.isShown(findsLibraryId: nil, source: .aurral))
-        #expect(!TVFinds.isShown(findsLibraryId: 3, source: nil))
-        #expect(!TVBrowseLayout().libraryRows(hasFinds: TVFinds.isShown(findsLibraryId: 3, source: .aurral)).contains(.finds))
+        #expect(!TVFindsList.isShown(findsLibraryId: nil, source: .navidrome))
+        #expect(TVFindsList.isShown(findsLibraryId: 3, source: .navidrome))
+        #expect(!TVFindsList.isShown(findsLibraryId: 3, source: .aurral))
+        #expect(!TVFindsList.isShown(findsLibraryId: nil, source: .aurral))
+        #expect(!TVFindsList.isShown(findsLibraryId: 3, source: nil))
+        #expect(!TVBrowseLayout().libraryRows(hasFinds: TVFindsList.isShown(findsLibraryId: 3, source: .aurral)).contains(.finds))
     }
 
     /// The played-on-this-TV list keeps only the newest ids it was given, bounded, and survives a round trip.
