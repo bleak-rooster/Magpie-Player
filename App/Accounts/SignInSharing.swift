@@ -215,10 +215,15 @@ private final class SharedFlag: @unchecked Sendable {
     var mode: KeychainStore.Mode? {
         if LocalOnly.isActive(defaults) { return .local }
         if let value = defaults.object(forKey: SignInSharing.defaultsKey) as? Bool { return value ? .shared : .local }
-        do { _ = try probe.get(SessionStore.endpointKey) } catch let error as KeychainError where error.isLocked {
+        let found: Bool
+        do { found = try probe.get(SessionStore.endpointKey) != nil } catch let error as KeychainError where error.isLocked {
             return nil
-        } catch {}
-        defaults.set(false, forKey: SignInSharing.defaultsKey)   // never chose: separate, said explicitly
+        } catch {
+            return .local   // re-review P2: an odd answer is read as separate here, never written down
+        }
+        // Re-review P2: written only when this device's own item answered, so the Keychain was readable for certain
+        // (a "not found" before first unlock, or with unreadable preferences, writes nothing).
+        if found { defaults.set(false, forKey: SignInSharing.defaultsKey) }   // never chose: separate, said explicitly
         return .local
     }
 }
