@@ -81,7 +81,9 @@ struct TVSongsScreen: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 24) {
-            TVLetterRail { letter in Task { await window?.jump(to: letter); focused = window?.items.first?.id } }
+            if window?.list.hasRail ?? false {   // Songs in Aurral only have no seek, so no rail (D386)
+                TVLetterRail { letter in Task { await window?.jump(to: letter); focused = window?.items.first?.id } }
+            }
             Group {
                 if let window {
                     if window.failed {
@@ -126,7 +128,9 @@ struct TVAlbumsScreen: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 24) {
-            TVLetterRail { letter in Task { await window?.jump(to: letter); focused = window?.items.first?.id } }
+            if window?.list.hasRail ?? false {   // Songs in Aurral only have no seek, so no rail (D386)
+                TVLetterRail { letter in Task { await window?.jump(to: letter); focused = window?.items.first?.id } }
+            }
             Group {
                 if let window {
                     if window.failed {

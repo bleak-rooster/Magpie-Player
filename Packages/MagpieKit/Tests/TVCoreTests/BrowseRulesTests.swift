@@ -192,6 +192,25 @@ private final class SongsByTitle: @unchecked Sendable {
                        Artist(id: "3", name: "Cher", albumCount: 1)]
         #expect(TVLetterList<Artist>.index(of: "B", in: artists.map(\.name)) == 1)
         #expect(TVLetterList<Artist>.index(of: "D", in: artists.map(\.name)) == 2)
+        #expect(songs.hasRail)
+    }
+
+    /// In Aurral only there is no native API (D386): Songs pages through search3 in the library's order, with no
+    /// letter rail (no seek to offer), and never asks the native API.
+    @Test func aurralSongsPageWithoutARail() async throws {
+        let stub = StubAurralSubsonic()
+        let client = NavidromeClient(endpoint: ServerEndpoint(bases: [stub.base]),
+                                     credentials: NavidromeCredentials(username: "", password: ""), transport: stub,
+                                     flavour: .aurral(username: StubAurralSubsonic.defaultUsername,
+                                                      password: StubAurralSubsonic.defaultPassword))
+        let songs = TVLetterList<Song>.songs(client, pageSize: 50)
+        #expect(!songs.hasRail)
+        let page = try await songs.page(0)
+        #expect(page.items.map(\.id) == ["song:s1", "song:s2"])
+        #expect(page.end)
+        #expect(!stub.requests.contains { $0.url?.path.contains("/api/") == true })
+        #expect(stub.methods.contains("search3"))
+        #expect(TVLetterList<Album>.albums(client).hasRail)
     }
 }
 

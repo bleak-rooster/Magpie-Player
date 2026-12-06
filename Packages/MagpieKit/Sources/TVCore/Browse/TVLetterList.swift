@@ -16,6 +16,8 @@ public struct TVLetterList<Item: Sendable>: Sendable {
     }
 
     public let pageSize: Int
+    /// Whether the list offers a letter rail (not Songs in Aurral only, which has no seek; D386).
+    public var hasRail = true
     let read: @Sendable (_ start: Int, _ size: Int) async throws -> Page
     let seek: @Sendable (_ letter: String) async throws -> Int
 
@@ -27,9 +29,16 @@ public struct TVLetterList<Item: Sendable>: Sendable {
 }
 
 extension TVLetterList where Item == Song {
-    /// Songs by title (`/api/song?_sort=title`, which keeps articles); the seek reads `songTitle(at:)`.
+    /// Songs by title (`/api/song?_sort=title`, which keeps articles); the seek reads `songTitle(at:)`. In Aurral only
+    /// (no native API, D386) the library's order through `search3` with an empty query, as the phone does, and no rail.
     public static func songs(_ client: NavidromeClient, pageSize: Int = 100) -> TVLetterList<Song> {
-        TVLetterList(pageSize: pageSize, read: { start, size in
+        if client.flavour.isAurral {
+            return TVLetterList(pageSize: pageSize, hasRail: false, read: { start, size in
+                let songs = try await client.search("", songCount: size, albumCount: 0, artistCount: 0, songOffset: start).songs
+                return Page(items: songs, next: start + size, end: songs.count < size)
+            }, seek: { _ in throw NavidromeError.notOnThisServer })
+        }
+        return TVLetterList(pageSize: pageSize, read: { start, size in
             let page = try await client.songsPage(start: start, end: start + size, sort: "title")
             return Page(items: page.songs, next: start + size, end: start + size >= page.total)
         }, seek: { letter in
