@@ -101,7 +101,13 @@ final class TVNowPlayingModel {
         // favourites, so the like command is switched off rather than left doing nothing (no dead buttons).
         bridge = NowPlayingBridge(player: player, artworkURL: { [clients] song in
             song.coverArtId.flatMap { clients.client?.coverArtURL(id: $0, size: 600) }
-        }, onLike: { _ in }, isLiked: { _ in false })
+        }, onLike: { _ in }, isLiked: { _ in false }, artworkImage: { [weak self] song in
+            // The cover for Control Center, through the session's client (URLSession's memory and Caches only: PD12).
+            guard let url = self?.coverURL(for: song, size: 600),
+                  let (data, response) = try? await URLSession.shared.data(from: url),
+                  (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+            return UIImage(data: data)
+        })
         MPRemoteCommandCenter.shared().likeCommand.isEnabled = false
         // The remote's Play/Pause, taken by each window as it becomes key (the app's, and any it opens later).
         windowObserver = NotificationCenter.default.addObserver(forName: UIWindow.didBecomeKeyNotification, object: nil,
