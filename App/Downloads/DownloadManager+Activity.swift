@@ -211,6 +211,7 @@ extension DownloadManager {
         guard isCurrent(id, run) else { return }
         let value = DownloadProgress(received: received, expected: expected > 0 ? expected : nil)
         if progress[id] != value { progress[id] = value }
+        runStarts[id] = nil   // R32 gate (D499): bytes are moving, so this run is never quiet and `isQuiet` stops here
     }
 
     // MARK: - Keep screen on
