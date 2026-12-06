@@ -197,6 +197,14 @@ print("\n".join(sorted({a.get("Name", "") for a in json.load(sys.stdin) if a.get
       [ ! -e "$app/Frameworks/$m.framework" ] || fail "tvos: embeds $m.framework"
     done
   fi
+  # Round 32 TV security fix round (L3; D454): the UI tests' launch switch (`-MagpieTVUITest`: its own settings and
+  # Keychain, a seeded queue) is DEBUG-only; a Release binary that still carries the string fails.
+  local bin="$app/Magpie"
+  if [ ! -f "$bin" ]; then
+    fail "tvos: no binary at $bin to check for the UI tests' launch switch"
+  elif strings -a "$bin" 2>/dev/null | grep -q 'MagpieTVUITest'; then
+    fail "tvos: the Release binary carries the UI tests' launch switch (MagpieTVUITest)"
+  fi
   echo "   bundle id $(pb CFBundleIdentifier "$plist"), entitlements $ent, linked: none of ${tv_forbidden_modules[*]}"
 }
 

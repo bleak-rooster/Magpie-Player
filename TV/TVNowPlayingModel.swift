@@ -88,7 +88,6 @@ final class TVNowPlayingModel {
         if client == nil { player.play([], startAt: 0) }   // signing out stops the music
         clients.set(client)
         artwork.sessionChanged(client: client)   // H1: the old account's covers leave memory
-
         #if DEBUG
         if client != nil { seedUITestQueue() }   // Round 32 T3 (D476): UI tests only
         #endif
