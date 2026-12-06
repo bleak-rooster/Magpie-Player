@@ -58,9 +58,12 @@ extension DownloadManager {
     }
 
     /// D403: a run started and given time to start, with no byte yet.
+    /// R32 gate (D499): `progress` is read last, only for a run 10 s in with no byte, so Downloading now (which calls
+    /// this) doesn't observe progress: a tick re-renders the row alone (review M4). `noteProgress` drops the run's
+    /// start at its first byte, so a run that is receiving never reads it again.
     func isQuiet(_ job: Job) -> Bool {
-        guard job.isRunning, progress[job.id] == nil, let start = runStarts[job.id] else { return false }
-        return quietClock() - start >= Self.quietStart
+        guard job.isRunning, let start = runStarts[job.id], quietClock() - start >= Self.quietStart else { return false }
+        return progress[job.id] == nil
     }
 
     /// D403: a run that needs the network started now: after `quietStart` Downloading now looks again.
