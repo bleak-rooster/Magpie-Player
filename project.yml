@@ -143,7 +143,90 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.bleak-rooster.magpie.uitests
         GENERATE_INFOPLIST_FILE: YES
+  # Round 32 T1 (owner, 2026-12-06): the Apple TV app (PD9–PD14, D458–D464). Same bundle id as the phone (universal
+  # purchase). Links only MagpieCore, NavidromeKit, Playback, DesignSystem and TVCore (with Browse): never a writer
+  # (PD10, pinned by scripts/check-writes.sh). Shared App files: only the pure ones the TV needs.
+  MagpieTV:
+    type: application
+    platform: tvOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: TV
+        excludes:
+          - Info.plist
+      - path: App/ServerAddress.swift
+      - path: App/Playback/NavidromeAdapters.swift
+    dependencies:
+      - package: MagpieKit
+        product: MagpieCore
+      - package: MagpieKit
+        product: NavidromeKit
+      - package: MagpieKit
+        product: Playback
+      - package: MagpieKit
+        product: DesignSystem
+      - package: MagpieKit
+        product: TVCore
+      # Round 32 T4 hook: MagpieTransfer (C1's settings snapshot) is added here when T4 brings the settings offer.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.bleak-rooster.magpie
+        PRODUCT_NAME: Magpie
+        CODE_SIGN_ENTITLEMENTS: TV/MagpieTV.entitlements
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: TV/Info.plist
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        TARGETED_DEVICE_FAMILY: "3"
+        # Round 32 T5 hook: the TV's app icon and top shelf (ASSETCATALOG_COMPILER_APPICON_NAME) once rendered.
+    info:
+      path: TV/Info.plist
+      properties:
+        CFBundleDisplayName: Magpie
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        UIBackgroundModes: [audio]
+        NSLocalNetworkUsageDescription: Magpie connects to your music server on your home network.
+        # As the phone (T2, spec §8): plain http anywhere; Magpie's plain-http consent gate is the control. Never add
+        # NSAllowsLocalNetworking (or the web-content/media keys): the system would then ignore arbitrary loads.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        UILaunchScreen: {}
+  MagpieTVTests:
+    type: bundle.unit-test
+    platform: tvOS
+    deploymentTarget: "26.0"
+    sources: [Tests/MagpieTVTests]
+    dependencies:
+      - target: MagpieTV
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.bleak-rooster.magpie.tvtests
+        GENERATE_INFOPLIST_FILE: YES
+        # The TV app's product is "Magpie" (as the phone's), not its target name.
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Magpie.app/Magpie
+        BUNDLE_LOADER: $(TEST_HOST)
+  MagpieTVUITests:
+    type: bundle.ui-testing
+    platform: tvOS
+    deploymentTarget: "26.0"
+    sources: [Tests/MagpieTVUITests]
+    dependencies:
+      - target: MagpieTV
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.bleak-rooster.magpie.tvuitests
+        GENERATE_INFOPLIST_FILE: YES
 schemes:
+  # Round 32 T1 (D458): the Apple TV app and its tests.
+  MagpieTV:
+    build:
+      targets:
+        MagpieTV: all
+    test:
+      targets:
+        - MagpieTVTests
+        - MagpieTVUITests
   Magpie:
     build:
       targets:

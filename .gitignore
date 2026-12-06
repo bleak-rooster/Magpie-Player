@@ -22,3 +22,4 @@ ios_crash_reports/
 
 # Per-worktree DerivedData used by parallel agents
 /dd/
+TV/Info.plist

@@ -4,6 +4,7 @@ import MagpieTestSupport
 import Testing
 @testable import LidarrKit
 @testable import Search
+@testable import Browse   // Round 32 T0 (D455): GenreGroups moved to Browse
 @testable import MatchIndex
 
 /// Crash hunt 4: each crash the fuzzers found, reduced to the smallest input that trapped.

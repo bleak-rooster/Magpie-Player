@@ -3,7 +3,8 @@ import PackageDescription
 
 let package = Package(
     name: "MagpieKit",
-    platforms: [.iOS(.v26), .macOS(.v27)],
+    // Round 32 T0 (owner, 2026-12-06): the Apple TV app builds on the same core (PD9, PD11; D454).
+    platforms: [.iOS(.v26), .macOS(.v27), .tvOS(.v26)],
     products: [
         .library(name: "MagpieCore", targets: ["MagpieCore"]),
         // Round 32 C1 (owner, 2026-12-06): the settings transfer; the app and its hosted tests link it (D429).
@@ -20,6 +21,9 @@ let package = Package(
         .library(name: "DesignSystem", targets: ["DesignSystem"]),
         .library(name: "CarPlayUI", targets: ["CarPlayUI"]),
         .library(name: "MagpieTestSupport", targets: ["MagpieTestSupport"]),
+        // Round 32 T0 (D455, D456): browse rules shared by the phone and the TV; the TV's own pure rules.
+        .library(name: "Browse", targets: ["Browse"]),
+        .library(name: "TVCore", targets: ["TVCore"]),
     ],
     targets: [
         .target(name: "MagpieCore"),
@@ -32,7 +36,10 @@ let package = Package(
         // artist's leftover downloads).
         .target(name: "SlskdKit", dependencies: ["MagpieCore"]),
         .target(name: "MatchIndex", dependencies: ["MagpieCore", "NavidromeKit"]),
-        .target(name: "Search", dependencies: ["MagpieCore", "MatchIndex", "ListenBrainzKit", "LidarrKit", "AurralKit"]),
+        // Round 32 T0 (D455): Search re-exports Browse (A–Z index, genre groups, library pager) so the TV can link
+        // the browse rules without Search's Lidarr, Aurral and ListenBrainz weight (PD10).
+        .target(name: "Browse", dependencies: ["MagpieCore"]),
+        .target(name: "Search", dependencies: ["MagpieCore", "Browse", "MatchIndex", "ListenBrainzKit", "LidarrKit", "AurralKit"]),
         .target(name: "Requests", dependencies: ["MagpieCore", "LidarrKit", "ListenBrainzKit", "NavidromeKit", "MatchIndex", "SlskdKit"]),
         // Round 14 A7: the preview engine plays the bytes Aurral sent (AurralKit's `PreviewResolver` fetches them).
         .target(name: "Playback", dependencies: ["MagpieCore"]),
@@ -42,6 +49,9 @@ let package = Package(
         // key-value store). MagpieCore only: the TV links it and never a write-capable module (D429).
         .target(name: "MagpieTransfer", dependencies: ["MagpieCore"]),
         .target(name: "MagpieTestSupport", dependencies: ["MagpieCore", "AurralKit", "MagpieTransfer"]),
+        // Round 32 T0 (D456): the TV's pure rules (sign-in, and what later TV workstreams add). Never a writer:
+        // no Lidarr, Aurral, slskd, ListenBrainz, Requests, MatchIndex or Search (PD10, scripts/check-writes.sh).
+        .target(name: "TVCore", dependencies: ["MagpieCore", "NavidromeKit", "Browse"]),
         .testTarget(name: "MagpieCoreTests", dependencies: ["MagpieCore", "MagpieTestSupport"]),
         .testTarget(name: "MagpieTransferTests", dependencies: ["MagpieTransfer", "MagpieCore", "MagpieTestSupport"]),
         .testTarget(name: "NavidromeKitTests",
@@ -71,6 +81,9 @@ let package = Package(
         .testTarget(name: "SearchTests",
                     dependencies: ["Search", "MatchIndex", "MagpieCore", "LidarrKit", "ListenBrainzKit", "AurralKit", "Requests",
                                    "MagpieTestSupport"]),
+        // Round 32 T0 (D455, D456).
+        .testTarget(name: "BrowseTests", dependencies: ["Browse", "MagpieCore"]),
+        .testTarget(name: "TVCoreTests", dependencies: ["TVCore", "NavidromeKit", "MagpieCore", "MagpieTestSupport"]),
     ],
     swiftLanguageModes: [.v6]
 )
