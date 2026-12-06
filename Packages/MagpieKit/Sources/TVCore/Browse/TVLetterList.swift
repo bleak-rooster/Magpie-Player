@@ -1,0 +1,63 @@
+import Foundation
+import MagpieCore
+import NavidromeKit
+
+/// Round 32 T2 (owner, 2026-12-06): a server-paged list with a letter rail (plan §5.6; D469). `LibraryPager` stays in
+/// Search, which the TV may not link (PD10, D455), so the TV pages its Songs and Albums here against NavidromeKit, as
+/// the phone's `AppModel+LetterIndex` does: a window read from any offset of the server's own order, and a letter's
+/// first offset found by `LetterIndex.seek` (single-row reads, about 2·log2 of the count; D424, D425).
+public struct TVLetterList<Item: Sendable>: Sendable {
+    public struct Page: Sendable {
+        public var items: [Item]
+        /// The offset of the next page.
+        public var next: Int
+        /// No more after this page.
+        public var end: Bool
+    }
+
+    public let pageSize: Int
+    let read: @Sendable (_ start: Int, _ size: Int) async throws -> Page
+    let seek: @Sendable (_ letter: String) async throws -> Int
+
+    /// The page from `start`.
+    public func page(_ start: Int) async throws -> Page { try await read(max(0, start), pageSize) }
+
+    /// The first offset filed at or after `letter` in the server's order.
+    public func offset(for letter: String) async throws -> Int { try await seek(letter) }
+}
+
+extension TVLetterList where Item == Song {
+    /// Songs by title (`/api/song?_sort=title`, which keeps articles); the seek reads `songTitle(at:)`.
+    public static func songs(_ client: NavidromeClient, pageSize: Int = 100) -> TVLetterList<Song> {
+        TVLetterList(pageSize: pageSize, read: { start, size in
+            let page = try await client.songsPage(start: start, end: start + size, sort: "title")
+            return Page(items: page.songs, next: start + size, end: start + size >= page.total)
+        }, seek: { letter in
+            let total = try await client.songTitle(at: 0).total
+            return try await LetterIndex.seek(letter, total: total) { try await client.songTitle(at: $0).title }
+        })
+    }
+}
+
+extension TVLetterList where Item == Album {
+    /// Albums A–Z (`getAlbumList2?type=alphabeticalByName`, Navidrome's articles dropped); a short page is the end.
+    public static func albums(_ client: NavidromeClient, pageSize: Int = 60) -> TVLetterList<Album> {
+        TVLetterList(pageSize: pageSize, read: { start, size in
+            let albums = try await client.albumList(.alphabeticalByName, size: size, offset: start)
+            return Page(items: albums, next: start + size, end: albums.count < size)
+        }, seek: { letter in
+            try await LetterIndex.seek(letter, total: nil, ignoringArticles: LetterIndex.navidromeArticles) {
+                try await client.albumList(.alphabeticalByName, size: 1, offset: $0).first?.name
+            }
+        })
+    }
+}
+
+extension TVLetterList {
+    /// A list the server gives whole (Artists): the index of `letter`'s first run, else the nearest letter after it,
+    /// else before (`LetterIndex.target`), with Navidrome's articles ignored as it files artists.
+    public static func index(of letter: String, in names: [String]) -> Int? {
+        let sections = LetterIndex.sections(names, ignoringArticles: LetterIndex.navidromeArticles) { $0 }
+        return LetterIndex.target(letter, in: sections)?.range.lowerBound
+    }
+}
