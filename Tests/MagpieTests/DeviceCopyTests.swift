@@ -168,6 +168,9 @@ import Testing
         "App/CarPlay/", "Packages/MagpieKit/Sources/CarPlayUI/", "App/Screens/Settings/CarPlaySettingsView.swift",
         // The words themselves.
         "App/Screens/Shared/DeviceCopy.swift",
+        // Round 32 T2–T4 (D451): the Apple TV's own copy names the iPhone and iPad on purpose ("Use settings from your
+        // iPhone"); a TV is never "this iPhone", so its rules module isn't scanned (TV/ never was).
+        "Packages/MagpieKit/Sources/TVCore/",
         // I1 (iPad layout; its RootView unlock line now takes `DeviceCopy`, so RootView is scanned).
         "App/Screens/NowPlaying/NowPlayingLayout.swift",
         "App/Screens/NowPlaying/NowPlayingView.swift", "App/Screens/Shared/StackSwipe.swift",
