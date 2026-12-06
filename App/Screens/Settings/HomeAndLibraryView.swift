@@ -112,20 +112,30 @@ enum HomeFlowsCopy {
     /// D190's footer, and (fix round 1, design M4) what else the one switch governs.
     static var everyoneFooter: String { everyoneFooter(on: DeviceCopy.current) }
 
+    /// Round 32 I2 (PD7, D452): on an iPad, which has no car, the switch applies to Discover only.
     static func everyoneFooter(on device: DeviceCopy.Device) -> String {
-        EveryonesFlowsCopy.footer + " This also applies to Discover and the car."
+        EveryonesFlowsCopy.footer
+            + (device == .pad ? " This also applies to Discover." : " This also applies to Discover and the car.")
     }
 
     /// Round 30 D (owner, 2026-11-30; D414, plan §5.5): every choice now says the car's Home follows it.
     static let carFollows = "The car\u{2019}s Home uses this order too."
     static let randomFooter = "A new order each time Magpie opens, or when you pull down on Home."
 
-    /// Fix round 1 (M2): the Order footer for the choice made. Round 30 D (D414): one for each choice.
+    /// Fix round 1 (M2): the Order footer for the choice made. Round 30 D (D414): one for each choice. Round 32 I2
+    /// (PD7, D452): an iPad leaves out the car's sentence, so A to Z has no footer there (nil).
     static func footer(_ order: HomeFlowsOrder, on device: DeviceCopy.Device = DeviceCopy.current) -> String? {
+        if device == .pad {
+            switch order {
+            case .lastPlayed: return lastPlayedFooter
+            case .alphabetical: return nil
+            case .random: return randomFooter
+            }
+        }
         switch order {
-        case .lastPlayed: "\(lastPlayedFooter) \(carFollows)"
-        case .alphabetical: carFollows
-        case .random: "\(randomFooter) \(carFollows)"
+        case .lastPlayed: return "\(lastPlayedFooter) \(carFollows)"
+        case .alphabetical: return carFollows
+        case .random: return "\(randomFooter) \(carFollows)"
         }
     }
 

@@ -53,10 +53,12 @@ struct PlaybackSettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
+    /// Ask before replacing the queue's footer, on this device.
     static var askBeforeReplacingFooter: String { askBeforeReplacingFooter(on: DeviceCopy.current) }
 
+    /// Round 32 I2 (PD7, D452): "Never in the car." only where there is a car (not on an iPad).
     static func askBeforeReplacingFooter(on device: DeviceCopy.Device) -> String {
-        "When you tap a song to play while other songs are queued. Never in the car."
+        "When you tap a song to play while other songs are queued." + (device == .pad ? "" : " Never in the car.")
     }
 
     /// Round 27 L (owner, 2026-11-14, item 15, Q1 yes): Find lyrics online, off by default, the phone's own (D311).

@@ -72,8 +72,9 @@ import UIKit
     @Test func accountsAndServersFirst() {
         #expect(SettingsCopy.accountsAndServers == "Accounts & Servers")
         #expect(SettingsPage.accountsAndServers == [.account, .lidarr, .aurral, .listenBrainz, .slskd])   // R24 (D216)
-        #expect(SettingsPage.topLevel == [.account, .lidarr, .aurral, .listenBrainz, .slskd,
-                                          .playback, .downloads, .homeAndLibrary, .carPlay, .appearance, .about])
+        // Round 32 I2 (D452): the iPhone's list (an iPad's has no CarPlay row: SettingsIPadTests).
+        #expect(SettingsPage.topLevel(on: .phone) == [.account, .lidarr, .aurral, .listenBrainz, .slskd,
+                                                      .playback, .downloads, .homeAndLibrary, .carPlay, .appearance, .about])
         #expect(SettingsView.identifier(.carPlay) == "settings-carplay", "Z3's CarPlay, promoted to the top level")
         #expect(SettingsPage.accountsAndServers.map(SettingsView.identifier)
                 == ["settings-account", "settings-lidarr-account", "settings-aurral", "settings-listenbrainz", "settings-slskd"])
@@ -141,7 +142,8 @@ import UIKit
         let list = try #require(Self.scrollView(in: sheet.view), "the top level is a list")
         let rows = (0..<list.numberOfSections).reduce(0) { $0 + list.numberOfItems(inSection: $1) }
         // Round 28 O1 (D323): Offline mode first, in a section of its own; then the five accounts and servers.
-        #expect(rows == 12, "Offline mode, five accounts and servers, then six pages (CarPlay among them)")
+        // Round 32 I2 (D452): six pages on an iPhone (CarPlay among them), five on an iPad.
+        #expect(rows == (DeviceCopy.current == .pad ? 11 : 12), "Offline mode, five accounts and servers, then the pages")
         #expect(list.numberOfItems(inSection: 0) == 1, "Offline mode, alone at the top")
         let visible = list.bounds.height - list.adjustedContentInset.top - list.adjustedContentInset.bottom
         print("T21b settings: content \(list.contentSize.height) pt in \(visible) pt visible (sheet \(sheet.view.frame))")
