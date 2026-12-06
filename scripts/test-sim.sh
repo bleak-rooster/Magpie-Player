@@ -3,6 +3,8 @@
 # Prints its UDID, creating it first if it is missing. Never touches, erases or boots any other simulator:
 # the owner's simulators may be signed in to real servers, and hosted tests launch the real app.
 # Round 32 I2 (D453): `--ipad` does the same for "Magpie Tests iPad" (iPad Pro 11-inch (M5), iOS 27.0).
+# Round 32 T5 (D490): `--tv` does the same for "Magpie TV Tests" (Apple TV 4K (3rd generation) (at 1080p), tvOS 27.0),
+# the only destination scripts/test-tv.sh uses.
 set -euo pipefail
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 
@@ -14,7 +16,11 @@ case "${1:-}" in
   --ipad)
     name="Magpie Tests iPad"
     devtype="com.apple.CoreSimulator.SimDeviceType.iPad-Pro-11-inch-M5-12GB" ;;
-  *) echo "usage: $0 [--ipad]" >&2; exit 2 ;;
+  --tv)
+    name="Magpie TV Tests"
+    devtype="com.apple.CoreSimulator.SimDeviceType.Apple-TV-4K-3rd-generation-1080p"
+    runtime="com.apple.CoreSimulator.SimRuntime.tvOS-27-0" ;;
+  *) echo "usage: $0 [--ipad | --tv]" >&2; exit 2 ;;
 esac
 
 udid="$(xcrun simctl list devices -j | /usr/bin/python3 -c '
