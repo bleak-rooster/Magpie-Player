@@ -129,8 +129,7 @@ enum SignInSharingCopy {
     static let signOutEverywhere = "Sign Out Everywhere"
     /// "Only This iPhone" / "Only This iPad".
     static func onlyThisDevice(on device: DeviceCopy.Device = DeviceCopy.current) -> String {
-        "Only " + DeviceCopy.words(for: device).thisIPhone.split(separator: " ").map { DeviceCopy.capitalised(String($0)) }
-            .joined(separator: " ")
+        "Only " + DeviceCopy.capitalised(DeviceCopy.words(for: device).thisIPhone)
     }
     /// The other device's name: the plan's "your iPhone" on an iPad, and "your iPad" on an iPhone.
     static func useSignIns(on device: DeviceCopy.Device = DeviceCopy.current) -> String {
