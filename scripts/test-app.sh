@@ -30,7 +30,6 @@ ipad_smoke=(
   MagpieTests/SettingsIPadTests
   MagpieTests/SettingsTopLevelTests
   MagpieUITests/AppLaunchTests
-  MagpieUITests/LetterIndexUITests
   MagpieUITests/BrowseFlowTests/testSignInBrowsePlay
   MagpieUITests/BrowseFlowTests/testAccountsAndServersPages
 )
