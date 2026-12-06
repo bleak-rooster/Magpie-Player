@@ -30,14 +30,14 @@ enum CleanUpCopy {
     /// Controller ruling (fix round 1, c4): a clause whose count is zero is left out; with nothing to stop or let go it
     /// reads "This clears the list." (Aurral only: "This clears the list on this iPhone.").
     static let clearsTheList = "This clears the list."
-    static let clearsTheListHere = "This clears the list on this iPhone."
+    static let clearsTheListHere = "This clears the list on \(DeviceCopy.thisIPhone)."
 
     static func message(_ plan: CleanUpPlan) -> String {
         switch plan.kind {
         case .aurralOnly:
             let n = plan.aurralStopping.count
             return n == 0 ? clearsTheListHere
-                : "This stops the \(requests(n)) still going and clears the list on this iPhone."
+                : "This stops the \(requests(n)) still going and clears the list on \(DeviceCopy.thisIPhone)."
         case .lidarr(changesAllowed: false):
             return changesOff
         case .lidarr(changesAllowed: true):

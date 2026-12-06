@@ -19,11 +19,20 @@ enum SettingsPage: Hashable {
 
     /// Round 13 item 14: the Accounts & Servers section, near the top, in this order. Round 24 (D216): slskd fifth.
     static let accountsAndServers: [SettingsPage] = [.account, .lidarr, .aurral, .listenBrainz, .slskd]
-    /// The pages under it.
-    static let preferences: [SettingsPage] = [.playback, .downloads, .homeAndLibrary, .carPlay, .appearance, .about]
+    /// The pages under it, on this device.
+    static var preferences: [SettingsPage] { preferences(on: DeviceCopy.current) }
 
-    /// The top level, in order.
-    static var topLevel: [SettingsPage] { accountsAndServers + preferences }
+    /// Round 32 I2 (owner, 2026-12-06: "without the carplay features"; PD7, D452): an iPad never connects to a car, so
+    /// it has no CarPlay row.
+    static func preferences(on device: DeviceCopy.Device) -> [SettingsPage] {
+        let all: [SettingsPage] = [.playback, .downloads, .homeAndLibrary, .carPlay, .appearance, .about]
+        return device == .pad ? all.filter { $0 != .carPlay } : all
+    }
+
+    /// The top level, in order, on this device.
+    static var topLevel: [SettingsPage] { topLevel(on: DeviceCopy.current) }
+
+    static func topLevel(on device: DeviceCopy.Device) -> [SettingsPage] { accountsAndServers + preferences(on: device) }
 
     /// Home's "Finish setting up" âº Review: Lidarr while Try isn't available yet, else Finds set-up (the step left).
     static func finishSettingUp(_ availability: TryAvailability) -> [SettingsPage] {
@@ -58,6 +67,8 @@ struct SettingsView: View {
                 Section {
                     ForEach(SettingsPage.preferences, id: \.self, content: link)
                 }
+                // Round 32 C1 hook: C1's `YourSettingsSection()` goes here, under the preferences (plan §7.1, §9.1;
+                // the controller adds the line when C1 merges).
             }
             .listSectionSpacing(.compact)
             .environment(\.defaultMinListRowHeight, 44)   // one-line service rows stay 44 pt (D15), not the default 52
