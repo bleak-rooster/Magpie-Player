@@ -194,3 +194,19 @@ private final class SongsByTitle: @unchecked Sendable {
         #expect(TVLetterList<Artist>.index(of: "D", in: artists.map(\.name)) == 2)
     }
 }
+
+@Suite struct TVArtistPageTests {
+    /// An artist page lists Albums, then Singles & EPs: a release of at most six songs under 30 minutes, the usual
+    /// line for a single or EP, since the server's albums don't say which they are. Each newest first.
+    @Test func albumsThenSinglesAndEPs() {
+        let releases = [
+            Album(id: "lp1", name: "First", artist: "Sam", year: 2019, songCount: 11, duration: 2_700),
+            Album(id: "ep1", name: "Four", artist: "Sam", year: 2021, songCount: 4, duration: 960),
+            Album(id: "lp2", name: "Second", artist: "Sam", year: 2023, songCount: 5, duration: 2_400),
+            Album(id: "s1", name: "One", artist: "Sam", year: 2024, songCount: 1, duration: 210),
+        ]
+        let split = TVArtistReleases(releases)
+        #expect(split.albums.map(\.id) == ["lp2", "lp1"])
+        #expect(split.singlesAndEPs.map(\.id) == ["s1", "ep1"])
+    }
+}
