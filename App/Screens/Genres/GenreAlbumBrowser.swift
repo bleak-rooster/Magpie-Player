@@ -378,7 +378,7 @@ struct GenreAlbumControls: View {
 enum GenreAlbumCopy {
     static func count(_ n: Int) -> String { "\(n.formatted()) \(n == 1 ? "album" : "albums")" }
     static let inYearOrder = "In year order (too many to sort)"
-    static let onPhone = "On this phone"
+    static let onPhone = "On \(DeviceCopy.thisPhone)"
     static let subsonic = "Up to 500 a genre"
     static let noneMatch = "No albums match."
     static let moreFailed = "Couldn't load more. Try again"

@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 /// Signs in to the local dev stack, opens the first album and plays its first track.
@@ -820,7 +821,12 @@ final class BrowseFlowTests: XCTestCase {
             XCTAssertFalse(app.buttons[gone].exists, "\(gone) moved under Accounts & Servers")
         }
         attachScreenshot(app, "settings-accounts-and-servers")
-        XCTAssertTrue(app.buttons["settings-carplay"].exists, "CarPlay is a top-level row")
+        // Round 32 I2 (D452): an iPad has no CarPlay row.
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            XCTAssertFalse(app.buttons["settings-carplay"].exists, "no CarPlay on an iPad")
+        } else {
+            XCTAssertTrue(app.buttons["settings-carplay"].exists, "CarPlay is a top-level row")
+        }
         func open(_ id: String, title: String, shows element: XCUIElement) {
             let row = app.buttons[id]
             XCTAssertTrue(row.waitForExistence(timeout: 10), id)

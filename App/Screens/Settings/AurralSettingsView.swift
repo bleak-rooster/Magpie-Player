@@ -318,9 +318,9 @@ extension AurralSettingsView {
 
 /// Settings' words about Aurral (the page names its service, as Lidarr's does).
 enum AurralCopy {
-    static let signInFooter = "Sign in with your Aurral account: Discover shows your own flows. Your password stays on this iPhone so Magpie can sign in again when Aurral asks. Magpie only reads Aurral, except when you tap Refresh Flow. Use an https:// address for anything outside your home."
+    static let signInFooter = "Sign in with your Aurral account: Discover shows your own flows. Your password stays on \(DeviceCopy.thisIPhone) so Magpie can sign in again when Aurral asks. Magpie only reads Aurral, except when you tap Refresh Flow. Use an https:// address for anything outside your home."
     static let connectedFooter = "Magpie reads your flows and never changes Aurral, except when you tap Refresh Flow."
-    static let signOutFooter = "Signs out of Aurral and forgets the address, your account and your password on this iPhone. Nothing else in Aurral changes."
+    static let signOutFooter = "Signs out of Aurral and forgets the address, your account and your password on \(DeviceCopy.thisIPhone). Nothing else in Aurral changes."
     static let needsConsent = "This Aurral address isn\u{2019}t encrypted, so Magpie waits for your OK before sending your password."
     static let plainHTTPMessage = "Your Aurral password, and the session Magpie keeps for 30 days, will be sent in the clear. Use an https:// address when you can."
 

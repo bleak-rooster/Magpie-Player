@@ -278,7 +278,7 @@ enum LibrarySwitchCopy {
         var what = count(preview.songs, "song") ?? ""
         if !parts.isEmpty { what += (what.isEmpty ? "" : ", including ") + list(parts) }
         let size = ByteCountFormatter.string(fromByteCount: preview.bytes, countStyle: .file)
-        return "This deletes the music downloaded from \(server) on this phone: \(what), \(size). It can\u{2019}t be undone. "
+        return "This deletes the music downloaded from \(server) on \(DeviceCopy.thisPhone): \(what), \(size). It can\u{2019}t be undone. "
             + "Your music on \(server) isn\u{2019}t touched; you can download it again later."
     }
 
@@ -310,7 +310,7 @@ enum LibrarySwitchCopy {
         preview.isEmpty ? "Sign Out" : "Delete and Sign Out"
     }
     // Design M11: signing out of Aurral in Aurral only with no Navidrome.
-    static let signOutEverythingMessage = "Your library goes from this phone, with its downloads. Magpie will ask where your music is."
+    static let signOutEverythingMessage = "Your library goes from \(DeviceCopy.thisPhone), with its downloads. Magpie will ask where your music is."
 
     // Task I7: another Aurral account in Aurral only.
     static let accountTitle = "Play your library from another Aurral account?"
