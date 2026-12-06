@@ -60,6 +60,37 @@ import UIKit
         #expect(windows.shows("other", 9, in: nil))
     }
 
+    /// Fix round 3 (m3): a window whose UIKit window was freed without any close signal is pruned: its requests go to
+    /// another window, and its close runs once.
+    @Test func aWindowWhoseUIKitWindowIsGoneIsPruned() async throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKey = scene.keyWindow
+        defer { previousKey?.makeKey() }
+        let windows = AppWindows()
+        let a = UUID(), b = UUID()
+        var closes = 0
+        windows.opened(b)
+        windows.opened(a, onClose: { closes += 1 })
+        autoreleasepool {
+            let ui = UIWindow(windowScene: scene)
+            ui.frame = CGRect(x: 0, y: 0, width: 400, height: 400)
+            ui.rootViewController = UIViewController()
+            ui.isHidden = false
+            windows.attach(a, to: ui)
+            windows.activated(a)
+            #expect(windows.shows("sheet", 1, in: a), "a owns the request while its window lives")
+            ui.isHidden = true
+            ui.rootViewController = nil
+        }   // the UIKit window is freed here, with no didMoveToWindow(nil) or onDisappear reported
+        #expect(windows.shows("sheet", 1, in: b), "the request handed over to b")
+        #expect(!windows.shows("sheet", 1, in: a))
+        #expect(windows.active == b)
+        // UIKit frees the window on its own schedule; any later look at the windows prunes it.
+        #expect(await eventually { _ = windows.active; return !windows.open.contains(a) }, "a pruned: \(windows.open)")
+        windows.activated(b)
+        #expect(closes == 1, "a's close ran once: \(closes)")
+    }
+
     /// Two windows showing the tabs, sharing one model, as on an iPad with two Magpie windows side by side.
     @Test func twoWindowsShowOneSheetAndAnnounceOnce() async throws {
         let name = "app-windows-\(UUID().uuidString)"

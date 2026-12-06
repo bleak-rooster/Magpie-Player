@@ -28,13 +28,17 @@ import UIKit
 
     /// The most recently active window (nil before any window appeared). Fix round 2 (N1): never one whose UIKit
     /// window has gone.
-    var active: UUID? { order.last { !isClosing($0) } ?? order.last }
+    var active: UUID? {
+        schedulePrune()
+        return order.last { !isClosing($0) } ?? order.last
+    }
 
     /// The windows open now, least recently active first (tests).
     var open: [UUID] { order }
 
     /// A window appeared. It is the active one only if it's the first (it becomes key on its own afterwards).
-    func opened(_ window: UUID) {
+    func opened(_ window: UUID, onClose: (@MainActor () -> Void)? = nil) {
+        if let onClose { closers[window] = onClose }
         guard !order.contains(window) else { return }
         order.insert(window, at: 0)
     }
@@ -61,6 +65,7 @@ import UIKit
 
     /// `window` became the key window.
     func activated(_ window: UUID) {
+        pruneGone()
         order.removeAll { $0 == window }
         order.append(window)
     }
@@ -70,8 +75,39 @@ import UIKit
         guard order.contains(window) else { return false }
         order.removeAll { $0 == window }
         owners = owners.filter { $0.value.window != window }
+        #if os(iOS)
+        uiWindows[window] = nil
+        #endif
         revision += 1
+        closers.removeValue(forKey: window)?()   // fix round 3 (m3): once, whichever signal closed it
         return true
+    }
+
+    /// Fix round 3 (m3): each window's close (I1's `WindowPhases`), run once by `closed`.
+    @ObservationIgnored private var closers: [UUID: @MainActor () -> Void] = [:]
+    @ObservationIgnored private var prunePending = false
+
+    /// Fix round 3 (m3): a window can be freed without either close signal (its scene released without the view
+    /// leaving its UIKit window, or a disappear while the UIKit window still looked alive). One whose UIKit window is
+    /// gone is closed here: its requests hand over and its close runs.
+    func pruneGone() {
+        #if os(iOS)
+        for window in order where uiWindows[window] != nil && uiWindows[window]?.window == nil {
+            closed(window)
+        }
+        #endif
+    }
+
+    /// From inside a view update, the prune waits for the next main-actor turn (closing bumps `revision`).
+    private func schedulePrune() {
+        #if os(iOS)
+        guard !prunePending, order.contains(where: { uiWindows[$0] != nil && uiWindows[$0]?.window == nil }) else { return }
+        prunePending = true
+        Task { @MainActor [self] in
+            prunePending = false
+            pruneGone()
+        }
+        #endif
     }
 
     /// Fix round 2 (N1): the window's view disappeared or left its UIKit window. That is a close only if the UIKit
@@ -103,7 +139,8 @@ import UIKit
         }
         guard let window else { return true }
         if dismissing[kind] == request { return false }   // fix round 1 (M5): closed, being cleared
-        if let owner = owners[kind], owner.request == request, order.contains(owner.window) {
+        schedulePrune()
+        if let owner = owners[kind], owner.request == request, order.contains(owner.window), !isClosing(owner.window) {
             return owner.window == window
         }
         guard let target = active else { return true }
@@ -186,13 +223,13 @@ private struct AppWindowModifier: ViewModifier {
             .background {
                 KeyWindowProbe(became: { model.windows.activated(id) }, moved: { ui in
                     model.windows.attach(id, to: ui)
-                    if ui == nil, model.windows.closeIfGone(id) { onClose() }   // fix round 2 (N1): torn down
+                    if ui == nil { _ = model.windows.closeIfGone(id) }   // fix round 2 (N1): torn down
                 })
                     .accessibilityHidden(true)
             }
             #endif
-            .onAppear { model.windows.opened(id) }
-            .onDisappear { if model.windows.closeIfGone(id) { onClose() } }
+            .onAppear { model.windows.opened(id, onClose: onClose) }
+            .onDisappear { _ = model.windows.closeIfGone(id) }
     }
 }
 
@@ -222,14 +259,21 @@ private struct KeyWindowProbe: UIViewRepresentable {
         override func didMoveToWindow() {
             super.didMoveToWindow()
             NotificationCenter.default.removeObserver(self, name: UIWindow.didBecomeKeyNotification, object: nil)
+            NotificationCenter.default.removeObserver(self, name: UIScene.didDisconnectNotification, object: nil)
             moved?(window)   // fix round 1 (M5); fix round 2 (N1): nil when the window is torn down
             guard let window else { return }
             NotificationCenter.default.addObserver(self, selector: #selector(becameKey),
                                                    name: UIWindow.didBecomeKeyNotification, object: window)
+            // Fix round 3 (m3): the window's scene going away closes it, as leaving the window does.
+            if let scene = window.windowScene {
+                NotificationCenter.default.addObserver(self, selector: #selector(sceneGone),
+                                                       name: UIScene.didDisconnectNotification, object: scene)
+            }
             if window.isKeyWindow { became?() }
         }
 
         @objc private func becameKey() { became?() }
+        @objc private func sceneGone() { moved?(nil) }
     }
 }
 #endif
