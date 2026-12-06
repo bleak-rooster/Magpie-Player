@@ -204,6 +204,41 @@ import UIKit
         }
     }
 
+    /// Fix round 3 (N1): the two columns' measures freeze while the page has fallen back to one column; when the text
+    /// gets smaller (or the song or the window's width changes) they're taken afresh, so the columns come back.
+    @Test func fallbackReturnsToColumnsWhenTextShrinks() async throws {
+        let size = CGSize(width: 1000, height: 540)
+        let (model, cleanup) = makeFixture("shrink")
+        defer { cleanup() }
+        model.playbackHint = AppModel.transcodeHint
+        let entry = try #require(model.player.queue.current?.id)
+        model.player.handle(.failed(entry, "The server stopped answering."))
+        let frames = Frames()
+        let box = TypeSizeBox()
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(origin: .zero, size: size)
+        let host = UIHostingController(rootView: TypeSizeHost(model: model, frames: frames, box: box))
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true }
+        // At the largest standard size the right column can't hold its parts: one scrolling column.
+        #expect(await eventually(5) { host.view.layoutIfNeeded(); return Self.containsScrollView(host.view) },
+                "precondition: 1000 × 540 at xxxLarge falls back")
+        try await Self.resettle(window, host, frames)
+        #expect(frames.byPart["upNext"] != nil, "the single column: \(frames.byPart.keys.sorted())")
+
+        // Back at the default size: two columns again, nothing scrolls, the art beside the title.
+        box.size = .large
+        #expect(await eventually(5) { host.view.layoutIfNeeded(); return !Self.containsScrollView(host.view) },
+                "the columns didn't come back at the default size")
+        try await Self.resettle(window, host, frames)
+        let art = try #require(frames.byPart["art"], "\(frames.byPart.keys.sorted())")
+        let meta = try #require(frames.byPart["meta"])
+        #expect(meta.minX >= art.maxX - 0.5, "two columns: meta \(meta) beside art \(art)")
+        #expect(frames.byPart["upNextList"] != nil || frames.byPart["upNext"] == nil)
+    }
+
     @Test func columnsPlanSaysWhenTheRightColumnCannotFit() {
         let roomy = NowPlayingLayout.columnsPlan(available: CGSize(width: 1328, height: 1000), top: 44, rightParts: 230,
                                                  rightGaps: 4, rowHeight: 52, headerHeight: 18, upcoming: 7)
@@ -310,5 +345,19 @@ import UIKit
 
     private static func scrollViews(_ view: UIView) -> [UIScrollView] {
         ((view as? UIScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrollViews)
+    }
+}
+
+/// Fix round 3 (N1): a text size a test can change while the same Now Playing stays on screen.
+@MainActor @Observable private final class TypeSizeBox { var size: DynamicTypeSize = .xxxLarge }
+
+private struct TypeSizeHost: View {
+    let model: AppModel
+    let frames: NowPlayingIPadLayoutTests.Frames
+    let box: TypeSizeBox
+    var body: some View {
+        NowPlayingView().environment(model).magpieTheme(model.theme)
+            .environment(\.dynamicTypeSize, box.size)
+            .environment(\.nowPlayingFrameProbe) { key, frame in frames.byPart[key] = frame }
     }
 }

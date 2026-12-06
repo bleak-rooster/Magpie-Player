@@ -70,23 +70,31 @@ struct NowPlayingView: View {
                     let width = column - 2 * Tokens.Spacing.xxl
                     // Fix round 1 (M6): a wide window whose right column can't hold its parts scrolls in one column.
                     let overflows = arrangement == .columns && !columnsPlan(player, available: geo.size).fits
-                    if typeSize.isAccessibilitySize || overflows {
-                        let side = NowPlayingLayout.artSide(available: CGSize(width: width, height: geo.size.height), reserved: 0,
-                                                            maxSide: maxSide)
-                        ScrollView {
-                            stack(song, player, side: side, spacing: Tokens.Spacing.xl, showsUpNext: true)
+                    Group {
+                        if typeSize.isAccessibilitySize || overflows {
+                            let side = NowPlayingLayout.artSide(available: CGSize(width: width, height: geo.size.height), reserved: 0,
+                                                                maxSide: maxSide)
+                            ScrollView {
+                                stack(song, player, side: side, spacing: Tokens.Spacing.xl, showsUpNext: true)
+                                    .centredColumn(arrangement == .phone ? nil : column)
+                            }
+                        } else if arrangement == .columns {
+                            columns(song, player, available: geo.size)
+                        } else {
+                            // One branch for art and lyrics mode, so the toggle cross-fades the slot, not the page (P6).
+                            let page = pagePlan(player, available: CGSize(width: width, height: geo.size.height), maxSide: maxSide)
+                            stack(song, player, side: page.side, lyricsHeight: page.lyricsHeight, spacing: page.spacing,
+                                  showsUpNext: page.showsUpNext, centresVertically: arrangement == .centred)
                                 .centredColumn(arrangement == .phone ? nil : column)
+                                .opacity(page.measured ? 1 : 0)
                         }
-                    } else if arrangement == .columns {
-                        columns(song, player, available: geo.size)
-                    } else {
-                        // One branch for art and lyrics mode, so the toggle cross-fades the slot, not the page (P6).
-                        let page = pagePlan(player, available: CGSize(width: width, height: geo.size.height), maxSide: maxSide)
-                        stack(song, player, side: page.side, lyricsHeight: page.lyricsHeight, spacing: page.spacing,
-                              showsUpNext: page.showsUpNext, centresVertically: arrangement == .centred)
-                            .centredColumn(arrangement == .phone ? nil : column)
-                            .opacity(page.measured ? 1 : 0)
                     }
+                    // Fix round 3 (N1): while fallen back, the columns' frozen measures are dropped when the text size,
+                    // the song or the window's width changes, so the columns are tried again (live in two columns they
+                    // update themselves; clearing them there would blank the page for a frame).
+                    .onChange(of: typeSize) { if overflows { columnHeights = [:] } }
+                    .onChange(of: song.id) { if overflows { columnHeights = [:] } }
+                    .onChange(of: geo.size.width) { if overflows { columnHeights = [:] } }
                 }
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("now-playing")
