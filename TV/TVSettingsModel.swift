@@ -5,7 +5,7 @@ import Observation
 import TVCore
 
 /// Round 32 T1 (owner, 2026-12-06): the TV's settings (plan §5.10). Round 32 T4 (owner, 2026-12-06): filled in:
-/// Libraries (Main / Finds / Not shown, on this TV only), Streaming quality, Count plays (PD17), "Use settings from your
+/// Libraries (Main / Finds, on this TV only), Streaming quality, Count plays (PD17), "Use settings from your
 /// iPhone" (the offer once after signing in, and Settings › Your settings) and the refused-sign-in state (§5.11;
 /// D478–D482). Everything is kept in the TV's own UserDefaults; nothing here writes to a server.
 @MainActor @Observable

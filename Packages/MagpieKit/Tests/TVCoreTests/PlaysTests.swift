@@ -134,4 +134,28 @@ private func freshDefaults() -> UserDefaults {
         defaults.set(Data(repeating: 0x20, count: TVPendingPlays.maxBytes + 1), forKey: TVPendingPlays.key)
         #expect(TVPendingPlays(defaults: defaults).all.isEmpty)
     }
+
+    /// Fix round 1 (M1): a waiting play without a library id, while the Finds library's songs aren't known, keeps
+    /// waiting (it may or may not be a find); once they are known it goes, or is dropped if it is a find.
+    @Test func waitingPlayOfUnknownLibraryKeepsWaiting() async {
+        let sender = RecordingPlaySender()
+        let plays = TVPlays(pending: TVPendingPlays(defaults: freshDefaults()))
+        plays.setSender(sender, account: "acct")
+        plays.update(TVPlaysRule(countPlays: true, libraryCount: 2, findsLibrary: 7, findsSongIds: []))
+        sender.setFailing(true)
+        await plays.record(song("m1"), submission: true, at: .now)
+        await plays.record(song("f1"), submission: true, at: .now)
+        #expect(plays.pendingCount == 2)
+
+        sender.setFailing(false)
+        plays.update(TVPlaysRule(countPlays: true, libraryCount: 2, findsLibrary: 7, findsSongIds: nil))
+        await plays.drain()
+        #expect(sender.sent.isEmpty)
+        #expect(plays.pendingCount == 2)   // not dropped: not known yet
+
+        plays.update(TVPlaysRule(countPlays: true, libraryCount: 2, findsLibrary: 7, findsSongIds: ["f1"]))
+        await plays.drain()
+        #expect(sender.submissions.map(\.songId) == ["m1"])
+        #expect(plays.pendingCount == 0)   // the find was dropped
+    }
 }

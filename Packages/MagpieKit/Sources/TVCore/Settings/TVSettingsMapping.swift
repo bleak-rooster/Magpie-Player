@@ -81,7 +81,6 @@ public enum TVSettingsMapping {
         if roles.findsLibrary == nil, let finds = account.findsLibrary, finds != account.mainLibrary {
             roles.set(.finds, for: finds)
         }
-        if let main = account.mainLibrary, roles.role(of: main) == .notShown { roles.set(.main, for: main) }
     }
 
     // MARK: - Layout

@@ -74,10 +74,12 @@ public final class TVPlays: Sendable {
         var done: [TVPendingPlays.Entry] = []
         for entry in pending.all {
             let rule = self.rule
-            if !rule.counts(entry.song) {
-                // A find, or counting stopped: a find is dropped; anything else waits for the rule to allow it.
-                if rule.blocked == nil { done.append(entry) }
-                continue
+            // Counting stopped, or not known yet whether it is a find: it waits. A sure find is dropped (D29).
+            guard rule.blocked == nil else { continue }
+            switch rule.findVerdict(entry.song) {
+            case .find: done.append(entry); continue
+            case .unknown: continue
+            case .notFind: break
             }
             do {
                 try await sender.scrobble(songId: entry.songId, submission: true, at: entry.listenedAt)

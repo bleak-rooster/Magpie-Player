@@ -37,8 +37,8 @@ private func client(_ transport: MockTransport) -> NavidromeClient {
 }
 
 @Suite struct TVSettingsTests {
-    /// Libraries (plan §5.10): the server's libraries are read once (a read anyone may make); choosing Main, Finds or
-    /// Not shown is kept on this TV only and sends nothing. One Finds library at a time.
+    /// Libraries (plan §5.10): the server's libraries are read once (a read anyone may make); choosing Main or Finds
+    /// is kept on this TV only and sends nothing. One Finds library at a time; "Not shown" is deferred (fix round 1, I1).
     @MainActor @Test func librariesChoiceIsLocalAndWritesNothing() async throws {
         let transport = MockTransport()
         transport.stub(pathSuffix: "/rest/ping", body: pingBody)
@@ -55,7 +55,8 @@ private func client(_ transport: MockTransport) -> NavidromeClient {
         #expect(readsBefore.allSatisfy { ($0.httpMethod ?? "GET") == "GET" || $0.url?.path.hasSuffix("/auth/login") == true })
 
         libraries.choose(.finds, for: 7)
-        libraries.choose(.notShown, for: 1)
+        libraries.choose(.main, for: 1)
+        #expect(TVLibraryRole.allCases == [.main, .finds])
         libraries.choose(.finds, for: 1)   // the other becomes Main: one Finds library
         libraries.choose(.finds, for: 7)
         #expect(transport.requests.count == readsBefore.count)
@@ -106,6 +107,26 @@ private func client(_ transport: MockTransport) -> NavidromeClient {
         #expect(TVCopy.offerTitle(device: "iPhone") == "Use settings from your iPhone?")
         #expect(TVCopy.offerMessage(device: "iPhone")
             == "Your Home and Library layout, genre groups, sound and look will match your iPhone. Your sign-in here stays as it is.")
+    }
+
+    /// Fix round 1 (M2): while the libraries haven't been read, Count plays isn't shown as On and says why.
+    @Test func countPlaysLineWhileLibrariesUnread() {
+        let row = TVCountPlaysRow(rule: TVPlaysRule(countPlays: true, libraryCount: nil, findsLibrary: nil, findsSongIds: nil))
+        #expect(row.isOn == false)
+        #expect(row.value == "Off")
+        #expect(row.isEnabled == false)
+        #expect(row.line == "Plays on this TV are counted once your music server has listed its libraries.")
+        #expect(row.symbol == "clock")
+    }
+
+    /// Fix round 1 (M5): should two libraries ever be saved as Finds, the lowest id is the Finds library, every time.
+    @Test func findsLibraryIsTheLowestIdWhenSeveralAreSaved() throws {
+        let defaults = freshDefaults()
+        let stored = #"{"roles":{"9":"finds","3":"finds","5":"notShown"}}"#
+        defaults.set(Data(stored.utf8), forKey: TVSettingsKeys.libraryRoles(scope))
+        let roles = TVLibraryRoles(defaults: defaults, accountScope: scope)
+        #expect(roles.findsLibrary == 3)
+        #expect(roles.role(of: 5) == .main)   // an older "Not shown" reads as Main
     }
 
     /// The sign-out question (plan §5.10).

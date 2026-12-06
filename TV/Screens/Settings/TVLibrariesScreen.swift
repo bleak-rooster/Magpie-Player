@@ -4,7 +4,7 @@ import SwiftUI
 import TVCore
 
 /// Round 32 T4 (owner, 2026-12-06): Settings › Libraries on the TV (plan §5.10; D480): each of the server's libraries
-/// with a checkmark choice of Main, Finds or Not shown. Kept on this TV only; nothing is sent to the server.
+/// with a checkmark choice of Main or Finds ("Not shown" deferred, D480). Kept on this TV only; nothing is sent.
 struct TVLibrariesScreen: View {
     @Environment(TVModel.self) private var model
 

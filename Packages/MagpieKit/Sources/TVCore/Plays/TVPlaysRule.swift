@@ -46,10 +46,18 @@ public struct TVPlaysRule: Sendable, Equatable {
     /// for counting, a song whose library isn't known is also a find when it is among the Finds library's songs, or
     /// while those aren't known (fail closed).
     public func isFind(_ song: Song) -> Bool {
-        if TVFinds.isFind(song, findsLibraryId: findsLibrary) { return true }
-        guard findsLibrary != nil, song.libraryId == nil else { return false }
-        guard let known = findsSongIds else { return true }
-        return known.contains(song.id)
+        findVerdict(song) != .notFind
+    }
+
+    /// Fix round 1 (M1): a find, surely not one, or not known yet (no library id and the Finds library's songs not
+    /// read). A waiting play that isn't known yet keeps waiting; only a sure find is dropped.
+    public enum FindVerdict: Equatable, Sendable { case find, notFind, unknown }
+
+    public func findVerdict(_ song: Song) -> FindVerdict {
+        if TVFinds.isFind(song, findsLibraryId: findsLibrary) { return .find }
+        guard findsLibrary != nil, song.libraryId == nil else { return .notFind }
+        guard let known = findsSongIds else { return .unknown }
+        return known.contains(song.id) ? .find : .notFind
     }
 
     public func counts(_ song: Song) -> Bool {

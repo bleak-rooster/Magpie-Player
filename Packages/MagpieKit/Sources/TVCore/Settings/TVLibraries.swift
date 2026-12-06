@@ -3,15 +3,15 @@ import MagpieCore
 import NavidromeKit
 import Observation
 
-/// Round 32 T4 (owner, 2026-12-06): what each library is on this TV (plan §5.10 Libraries; D480).
+/// Round 32 T4 (owner, 2026-12-06): what each library is on this TV (plan §5.10 Libraries; D480). Fix round 1 (I1):
+/// "Not shown" is deferred: nothing on the TV hides a library yet, so it isn't offered.
 public enum TVLibraryRole: String, Codable, CaseIterable, Sendable {
-    case main, finds, notShown
+    case main, finds
 
     public var title: String {
         switch self {
         case .main: "Main"
         case .finds: "Finds"
-        case .notShown: "Not shown"
         }
     }
 }
@@ -22,7 +22,8 @@ public enum TVLibraryRole: String, Codable, CaseIterable, Sendable {
 /// knows whether the Finds library is needed before a play may count (PD17).
 public struct TVLibraryRoles {
     struct Stored: Codable, Equatable {
-        var roles: [String: TVLibraryRole] = [:]
+        /// Raw roles, so one this build doesn't know (an older "notShown") reads as Main instead of losing the rest.
+        var roles: [String: String] = [:]
         var libraries: [MusicFolder]?
     }
 
@@ -38,14 +39,13 @@ public struct TVLibraryRoles {
         } ?? Stored()
     }
 
-    public func role(of library: Int) -> TVLibraryRole { stored.roles[String(library)] ?? .main }
-
-    public var findsLibrary: Int? {
-        stored.roles.first { $0.value == .finds }.flatMap { Int($0.key) }
+    public func role(of library: Int) -> TVLibraryRole {
+        stored.roles[String(library)].flatMap(TVLibraryRole.init(rawValue:)) ?? .main
     }
 
-    public var hiddenLibraries: Set<Int> {
-        Set(stored.roles.filter { $0.value == .notShown }.compactMap { Int($0.key) })
+    /// Fix round 1 (M5): the lowest id should more than one ever be marked (never by this code), so it is always the same.
+    public var findsLibrary: Int? {
+        stored.roles.filter { $0.value == TVLibraryRole.finds.rawValue }.compactMap { Int($0.key) }.min()
     }
 
     /// The libraries as last read; nil: never read for this account.
@@ -55,9 +55,9 @@ public struct TVLibraryRoles {
     /// Choosing Finds for one library makes any other Finds library Main (one at a time).
     public mutating func set(_ role: TVLibraryRole, for library: Int) {
         if role == .finds {
-            for (key, value) in stored.roles where value == .finds { stored.roles[key] = .main }
+            for (key, value) in stored.roles where value == TVLibraryRole.finds.rawValue { stored.roles[key] = nil }
         }
-        stored.roles[String(library)] = role == .main ? nil : role
+        stored.roles[String(library)] = role == .main ? nil : role.rawValue
         save()
     }
 

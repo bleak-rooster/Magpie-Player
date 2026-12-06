@@ -6,6 +6,8 @@ public enum TVCopy {
     public static let librariesFooter = "Finds show under Library › Finds and are never counted as plays."
     public static let countPlaysBlocked =
         "Plays on this TV aren’t counted until you choose your Finds library above, or copy settings from your iPhone."
+    /// Fix round 1 (M2): the libraries haven't been read yet (the server hasn't answered since signing in).
+    public static let countPlaysWaiting = "Plays on this TV are counted once your music server has listed its libraries."
     public static let noSnapshot =
         "No settings from your iPhone yet. Open Magpie on your iPhone signed in to iCloud, then try again."
     /// C1's line for a snapshot from a newer version (plan §7.1).
@@ -52,10 +54,14 @@ public struct TVCountPlaysRow: Equatable, Sendable {
     public var symbol: String?
 
     public init(rule: TVPlaysRule) {
-        if rule.blocked == .findsLibraryUnknown {
+        switch rule.blocked {
+        case .findsLibraryUnknown:
             isOn = false; isEnabled = false
             line = TVCopy.countPlaysBlocked; symbol = "exclamationmark.circle"
-        } else {
+        case .librariesUnknown:
+            isOn = false; isEnabled = false
+            line = TVCopy.countPlaysWaiting; symbol = "clock"
+        case .off, nil:
             isOn = rule.countPlays; isEnabled = true; line = nil; symbol = nil
         }
     }
