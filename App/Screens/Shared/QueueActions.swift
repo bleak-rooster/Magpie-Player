@@ -388,14 +388,19 @@ private struct SwipeRenderer: ViewModifier {
 
 // MARK: - Presenter
 
+/// Round 32 I3 (D493): in the window that asked only (`AppWindows`; one window: as before).
 private struct QueueActionsPresenter: ViewModifier {
     @Environment(AppModel.self) private var model
+    @Environment(\.appWindow) private var window
     func body(content: Content) -> some View {
         let actions = model.queueActions
+        let windows = model.windows
         content
             .confirmationDialog(QueueCopy.replaceTitle,
-                                isPresented: Binding(get: { actions.pendingReplace != nil },
-                                                     set: { if !$0 { actions.pendingReplace = nil } }),
+                                isPresented: windows.isPresented("pendingReplace", { actions.pendingReplace },
+                                                                 identity: { AnyHashable($0.id) }, in: window) {
+                                    actions.pendingReplace = nil
+                                },
                                 titleVisibility: .visible, presenting: actions.pendingReplace) { pending in
                 Button(QueueCopy.replace, role: .destructive) { model.answer(pending, .replace) }
                 Button(QueueCopy.playNext) { model.answer(pending, .playNext) }
@@ -404,8 +409,10 @@ private struct QueueActionsPresenter: ViewModifier {
                 Text(QueueCopy.replaceMessage(pending.queueCount))
             }
             .confirmationDialog(actions.pendingCollection.map { QueueCopy.collectionTitle($0.placement) } ?? "",
-                                isPresented: Binding(get: { actions.pendingCollection != nil },
-                                                     set: { if !$0 { actions.pendingCollection = nil } }),
+                                isPresented: windows.isPresented("pendingCollection", { actions.pendingCollection },
+                                                                 identity: { AnyHashable($0.id) }, in: window) {
+                                    actions.pendingCollection = nil
+                                },
                                 titleVisibility: .visible, presenting: actions.pendingCollection) { pending in
                 Button(QueueCopy.inOrder) { Task { await model.queue(pending.collection, pending.placement, shuffled: false) } }
                 Button(QueueCopy.shuffled) { Task { await model.queue(pending.collection, pending.placement, shuffled: true) } }

@@ -340,6 +340,11 @@ final class AppModel {
     @ObservationIgnored var makeFlowsShuffleSeed: () -> UInt64 = { UInt64.random(in: .min ... .max) }
     @ObservationIgnored var flowsShuffleSeed = UInt64.random(in: .min ... .max)
     // Round 30 D end
+    // Round 32 I3
+    /// Round 32 I3 (owner, 2026-12-06; D493): the app's windows, so each request shows in the window that asked for it
+    /// (App/Screens/Shared/AppWindows.swift).
+    @ObservationIgnored let windows = AppWindows()
+    // Round 32 I3 end
     /// Downloads for the signed-in scope (AppModel+Downloads.swift); nil when signed out.
     @ObservationIgnored var downloads: DownloadManager?
     /// What the player plays from the phone (Task 13); set from `downloads.localFiles`, built before `player`.

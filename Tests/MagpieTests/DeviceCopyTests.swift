@@ -162,7 +162,7 @@ import Testing
 
     /// Files whose copy isn't scanned: the car's own (it only ever shows on an iPhone's car screen) and the files other
     /// round 32 workstreams own, which take `DeviceCopy` after this one merges (plan §9 I2; the controller converts
-    /// what's left: RootView's unlock line and Account's sign-out message, R32I2 report).
+    /// what's left: Account's sign-out message, R32I2 report; RootView's unlock line took it in R32I1 fix round 3).
     static let excluded: [String] = [
         // The car's own copy (plan PD7: car-only copy unchanged).
         "App/CarPlay/", "Packages/MagpieKit/Sources/CarPlayUI/", "App/Screens/Settings/CarPlaySettingsView.swift",
@@ -172,8 +172,8 @@ import Testing
         "Packages/MagpieKit/Sources/MagpieCore/Keychain.swift", "App/SessionStore.swift", "App/LidarrConnectionStore.swift",
         "App/AurralConnectionStore.swift", "App/SlskdConnectionStore.swift", "App/Accounts/",
         "App/Screens/Settings/AccountSettingsView.swift", "App/Screens/Connect/ConnectView.swift",
-        // I1 (iPad layout).
-        "App/Screens/RootView.swift", "App/Screens/NowPlaying/NowPlayingLayout.swift",
+        // I1 (iPad layout; its RootView unlock line now takes `DeviceCopy`, so RootView is scanned).
+        "App/Screens/NowPlaying/NowPlayingLayout.swift",
         "App/Screens/NowPlaying/NowPlayingView.swift", "App/Screens/Shared/StackSwipe.swift",
         "App/Screens/Shared/LetterIndexBar.swift", "Packages/MagpieKit/Sources/DesignSystem/Components/AlbumTile.swift",
         "Packages/MagpieKit/Sources/DesignSystem/Components/HomeShelfStyles.swift", "App/Screens/Home/PlaylistTile.swift",

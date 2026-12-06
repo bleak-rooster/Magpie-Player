@@ -69,6 +69,7 @@ struct PlaylistTile: View {
         }
         .frame(width: side, alignment: .leading)
         .foregroundStyle(p.inkColor)
+        .tileHover()   // Round 32 I1 (PD6, D448): an iPad's pointer lifts the tile
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Self.accessibilityLabel(name: playlist.name, subtitle: subtitle, owner: owner))
         .accessibilityValue(mark.joined(to: nil))

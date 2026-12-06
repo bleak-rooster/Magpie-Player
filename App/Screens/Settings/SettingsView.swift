@@ -92,6 +92,7 @@ struct SettingsView: View {
             model.slskdKeep.opensPage = false
             path = [.slskd]
         }
+        .tallSheet()   // Round 32 I3 (D496): page-sized in a regular-width window, wherever Settings opens from
     }
 
     private func link(_ page: SettingsPage) -> some View {

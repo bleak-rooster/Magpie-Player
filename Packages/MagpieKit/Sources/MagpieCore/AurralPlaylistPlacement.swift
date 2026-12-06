@@ -75,7 +75,22 @@ public enum AurralPlaylistPlacement: String, CaseIterable, Sendable, Hashable {
     }
 
     /// The section's footer for the choice (plan §8).
-    public var footer: String {
+    public var footer: String { footer(withCar: true) }
+
+    /// Round 32 I3 (owner, 2026-12-06; iPad design critique M1, D494): `withCar` false (an iPad, which never connects
+    /// to a car) leaves the car's Playlists out; true is the plan's words exactly.
+    public func footer(withCar: Bool) -> String {
+        guard !withCar else { return footerWithCar }
+        switch self {
+        case .inDiscover: return footerWithCar
+        case .inPlaylists:
+            return "Flows stay in Discover. Your Aurral playlists move to Library \u{203A} Playlists and Home\u{2019}s Playlists shelf. They can\u{2019}t be changed there."
+        case .inBoth:
+            return "Flows and Aurral playlists stay in Discover and also appear in Library \u{203A} Playlists. Your Aurral playlists show on Home\u{2019}s Playlists shelf too. They can\u{2019}t be changed there."
+        }
+    }
+
+    private var footerWithCar: String {
         switch self {
         case .inDiscover: "Flows and Aurral playlists live in Discover."
         case .inPlaylists:
@@ -100,8 +115,10 @@ public enum AurralPlaylistPlacementCopy {
     }
 
     /// The section's footer: the choice's line, then the old copies' line when there are any.
-    public static func footer(_ placement: AurralPlaylistPlacement, oldCopies count: Int) -> String {
-        guard let old = oldCopies(count) else { return placement.footer }
-        return placement.footer + "\n\n" + old
+    /// Round 32 I3 (D494): `withCar` as `AurralPlaylistPlacement.footer(withCar:)`.
+    public static func footer(_ placement: AurralPlaylistPlacement, oldCopies count: Int, withCar: Bool = true) -> String {
+        let line = placement.footer(withCar: withCar)
+        guard let old = oldCopies(count) else { return line }
+        return line + "\n\n" + old
     }
 }
