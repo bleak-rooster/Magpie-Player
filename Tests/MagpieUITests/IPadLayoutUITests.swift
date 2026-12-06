@@ -144,14 +144,17 @@ final class IPadLayoutUITests: XCTestCase {
         XCTAssertTrue(valueBecomes(mini, "Playing"), "typing a space kept playing: \(String(describing: mini.value))")
 
         // Round 32 I3 (iPad design critique M6, D498): ⌘← and ⌘→ while typing move the cursor, never the song.
-        XCTAssertTrue(mini.label.contains("Track One"), "on the first song: \(mini.label)")
+        // Whichever song plays by now (the silent songs are a minute long; a slow run may have moved on by itself).
+        let song = mini.label
         field.typeKey(XCUIKeyboardKey.leftArrow.rawValue, modifierFlags: .command)
         field.typeKey("1", modifierFlags: [])   // a digit: a letter at the start would be capitalised
         XCTAssertEqual(field.value as? String, "1a b c", "⌘← moved the cursor to the start of the field")
         field.typeKey(XCUIKeyboardKey.rightArrow.rawValue, modifierFlags: .command)
         field.typeKey("2", modifierFlags: [])
         XCTAssertEqual(field.value as? String, "1a b c2", "⌘→ moved the cursor to the end of the field")
-        XCTAssertFalse(labelBecomes(mini, contains: "Track Two", timeout: 2), "⌘→ in the field skipped the song: \(mini.label)")
+        let skipped = NSPredicate { _, _ in mini.exists && mini.label != song }
+        XCTAssertNotEqual(XCTWaiter().wait(for: [expectation(for: skipped, evaluatedWith: nil)], timeout: 2), .completed,
+                          "⌘→ in the field skipped the song: \(song) → \(mini.label)")
     }
 
     /// Round 32 I3 (iPad design critique M3, D495): on a large iPad in landscape the three tabs stay in the top bar,
