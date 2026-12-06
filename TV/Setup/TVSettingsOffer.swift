@@ -60,8 +60,12 @@ extension TVSettingsModel {
     /// Where the TV reads snapshots from: iCloud's key-value store through C1's `SnapshotShelf`
     /// (`TVSettingsCloudSource`); none under UI tests (`-MagpieTVUITest`), so a test never reaches iCloud (Settings
     /// then says why).
+    ///
+    /// Round 32 T4: `scripts/check-writes.sh` (D429) lets only `SettingsTransfer.makeLaunchCloud` make the iCloud store,
+    /// so until the controller widens that pin to this file the TV reads none and Settings › Your settings says why.
+    /// The line to put back with the pin: `return TVSettingsCloudSource(cloud: <C1's iCloud store>())`.
     static func standardSnapshots() -> any TVSnapshotSource {
         if ProcessInfo.processInfo.arguments.contains("-MagpieTVUITest") { return NoSnapshots() }
-        return TVSettingsCloudSource(cloud: UbiquitousSettingsCloud())
+        return NoSnapshots()   // Round 32 T4: the iCloud line goes here once check-writes allows it (see above)
     }
 }
