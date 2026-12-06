@@ -67,8 +67,7 @@ struct SettingsView: View {
                 Section {
                     ForEach(SettingsPage.preferences, id: \.self, content: link)
                 }
-                // Round 32 C1 hook: C1's `YourSettingsSection()` goes here, under the preferences (plan §7.1, §9.1;
-                // the controller adds the line when C1 merges).
+                YourSettingsSection()   // Round 32 C1 (D432, D433): Settings › Your settings
             }
             .listSectionSpacing(.compact)
             .environment(\.defaultMinListRowHeight, 44)   // one-line service rows stay 44 pt (D15), not the default 52
