@@ -40,7 +40,7 @@ final class TVModel {
         self.defaults = defaults
         consent = PlainHTTPConsent(defaults: defaults)
         settings = TVSettingsModel(defaults: defaults)
-        library = TVLibraryModel()
+        library = TVLibraryModel(defaults: defaults)
         nowPlaying = TVNowPlayingModel(quality: settings.streamingQuality, scrobbler: settings.scrobbling)   // Round 32 T4
         settings.onQualityChange = { [nowPlaying] in nowPlaying.qualityChanged($0) }
         settings.onFindsLibraryChange = { [nowPlaying] in nowPlaying.findsLibraryId = $0 }   // Round 32 T4 (D29, D480)
@@ -90,6 +90,6 @@ final class TVModel {
         phase = .signedIn
         library.sessionChanged(client: client, source: saved.source)
         nowPlaying.sessionChanged(client: client)
-        settings.sessionChanged(saved, client: client)   // Round 32 T4 hook: libraries, counting plays, the settings offer
+        settings.sessionChanged(saved, client: client, library: library)   // Round 32 T4 hook: libraries, plays, offer, browsing
     }
 }

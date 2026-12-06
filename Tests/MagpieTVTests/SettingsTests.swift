@@ -130,6 +130,32 @@ private struct FixedSnapshots: TVSnapshotSource {
         #expect(settings.copyRow.line == TVCopy.noSnapshot)
     }
 
+    /// Browsing (T2's library model) gets the copied layout and the account's Finds library, at a copy and at a
+    /// Libraries choice; nothing copied yet leaves the phone's defaults.
+    @Test func browsingGetsTheLayoutAndFindsLibrary() async {
+        let scope = TVAccountScope.scope(session)!
+        var layout = LayoutPreferences.defaultValue
+        layout.home = OrderedVisibility([.init(item: .mostPlayed, visible: true), .init(item: .recentlyAdded, visible: true)])
+        let account = TVAccountValues(matches: { $0 == scope }, playlistShow: "yours", mainLibrary: 1, findsLibrary: 7)
+        let found = TVSnapshotOffer(device: "iPhone", at: .now, values: TVSnapshotValues(layout: layout, account: account))
+        let store = defaults()
+        let library = TVLibraryModel(defaults: store)
+        let settings = TVSettingsModel(defaults: store, snapshots: FixedSnapshots(lookup: .none))
+        settings.sessionChanged(session, client: session.makeClient(transport: FakeLibraryServer()), library: library)
+        #expect(library.findsLibraryId == nil)
+        #expect(library.layout.home == nil)
+
+        await settings.use(found)
+        #expect(library.findsLibraryId == 7)
+        #expect(library.layout.home?.visibleItems.prefix(2) == [.mostPlayed, .recentlyAdded])
+        #expect(library.layout.playlistShow == .yours)
+
+        settings.choose(.finds, for: 1)
+        #expect(library.findsLibraryId == 1)
+        settings.sessionChanged(nil, client: nil)
+        #expect(library.findsLibraryId == nil)
+    }
+
     /// Signing out through the model forgets the account: nothing is counted after it.
     @Test func signOutStopsCounting() async {
         let server = FakeLibraryServer()

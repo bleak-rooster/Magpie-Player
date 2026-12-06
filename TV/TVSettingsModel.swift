@@ -47,6 +47,8 @@ final class TVSettingsModel {
     /// The Finds library's songs as last read (complete reads only); nil: not known.
     private var findsSongIds: Set<String>?
     private var client: NavidromeClient?
+    /// T2's browsing model, given by `TVModel` at sign-in: settings push the layout and the Finds library into it.
+    @ObservationIgnored private weak var library: TVLibraryModel?
     /// Bumped on every session change: a read finishing after it changes nothing.
     private var generation = 0
 
@@ -76,7 +78,8 @@ final class TVSettingsModel {
 
     /// Round 32 T4 hook target (`TVModel.apply` and `signOut`): the account's libraries, counting plays on its server,
     /// and the settings offer once after signing in.
-    func sessionChanged(_ saved: TVSavedSession?, client: NavidromeClient?) {
+    func sessionChanged(_ saved: TVSavedSession?, client: NavidromeClient?, library: TVLibraryModel? = nil) {
+        if let library { self.library = library }
         generation += 1
         session = saved
         self.client = client
@@ -87,13 +90,13 @@ final class TVSettingsModel {
             libraries = nil
             plays.setSender(nil, account: nil)
             plays.update(.none)
-            onFindsLibraryChange?(nil)
+            pushFindsAndLayout()
             defaults.removeObject(forKey: TVSettingsKeys.offerAnswered)   // the next sign-in offers again
             return
         }
         libraries = TVLibraries(defaults: defaults, accountScope: scope)
         plays.setSender(client, account: scope)
-        onFindsLibraryChange?(findsLibrary)
+        pushFindsAndLayout()
         updatePlaysRule()
         let generation = generation
         Task { await self.readLibraries(generation: generation) }
@@ -142,12 +145,39 @@ final class TVSettingsModel {
     /// Set by `TVModel`: Now Playing's Finds library (`nowPlaying.findsLibraryId`, T3).
     @ObservationIgnored var onFindsLibraryChange: ((Int?) -> Void)?
 
+    // MARK: - Browsing (T2's library model)
+
+    /// What browsing takes from these settings (T2's `TVBrowseLayout`): nil parts until settings were copied (the phone's
+    /// defaults); the Playlists choice copied for this account, else browsing's own.
+    func browseLayout(current: TVPlaylistShow) -> TVBrowseLayout {
+        let stored = TVLayout.read(defaults)
+        var show = current
+        if let scope = accountScope, defaults.object(forKey: TVSettingsKeys.playlistShow(scope)) != nil {
+            show = defaults.bool(forKey: TVSettingsKeys.playlistShow(scope)) ? .yours : .all
+        }
+        return TVBrowseLayout(
+            home: stored.map { OrderedVisibility($0.home.map { .init(item: $0.item, visible: $0.visible) }) },
+            library: stored.map { OrderedVisibility($0.library.map { .init(item: $0.item, visible: $0.visible) }) },
+            playlistShow: show,
+            genres: defaults.data(forKey: TVSettingsKeys.genres).map { GenrePreferences.decode($0) })
+    }
+
+    /// Hands the account's Finds library to Now Playing and browsing, and the layout to browsing (at sign-in and launch,
+    /// after a copy, after a Libraries choice; nil on sign-out).
+    private func pushFindsAndLayout() {
+        let finds = findsLibrary
+        onFindsLibraryChange?(finds)
+        guard let library else { return }
+        if session != nil { library.apply(browseLayout(current: library.layout.playlistShow)) }
+        if library.findsLibraryId != finds { library.setFindsLibrary(finds) }
+    }
+
     /// Settings › Libraries: kept on this TV only (D480).
     func choose(_ role: TVLibraryRole, for library: Int) {
         guard let libraries else { return }
         let findsBefore = libraries.roles.findsLibrary
         libraries.choose(role, for: library)
-        onFindsLibraryChange?(findsLibrary)
+        pushFindsAndLayout()
         if libraries.roles.findsLibrary != findsBefore {
             findsSongIds = nil
             updatePlaysRule()
@@ -211,7 +241,7 @@ final class TVSettingsModel {
         if let scope = accountScope {
             libraries = TVLibraries(defaults: defaults, accountScope: scope)
         }
-        onFindsLibraryChange?(findsLibrary)
+        pushFindsAndLayout()
         findsSongIds = nil
         updatePlaysRule()
     }
