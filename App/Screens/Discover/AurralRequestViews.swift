@@ -248,7 +248,7 @@ struct StepsAsideNotice: View {
                 .accessibilityIdentifier("steps-aside-disconnect")
             }
         } footer: {
-            Text(AurralRequestCopy.notUsed).accessibilityIdentifier("steps-aside-notice")
+            Text(AurralRequestCopy.notUsed + (model.sharesSignIns ? " " + SignInSharingCopy.disconnectsOthers : "")).accessibilityIdentifier("steps-aside-notice")   // R32 K1 (KM6)
         }
     }
 }

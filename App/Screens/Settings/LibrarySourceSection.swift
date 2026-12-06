@@ -232,7 +232,7 @@ struct AurralSignOutSection: View {
                 Label(LibrarySourceCopy.needsConnection, systemImage: "wifi.slash")
             }
         } footer: {
-            Text(AurralCopy.signOutFooter)
+            Text(AurralCopy.signOutFooter + (model.sharesSignIns ? " " + SignInSharingCopy.disconnectsOthers : ""))   // Round 32 K1 fix round 1 (KM6)
         }
     }
 }

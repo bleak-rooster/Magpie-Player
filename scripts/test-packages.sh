@@ -10,7 +10,7 @@ fi
 # there: the package suites run on macOS). Never the write-capable modules (PD10).
 if [ "${1:-}" = "--tvos-build" ]; then
   dd="${MAGPIE_TVOS_DD:-$(pwd)/.build/tvos-build}"
-  for scheme in MagpieCore NavidromeKit Playback DesignSystem Browse TVCore; do
+  for scheme in MagpieCore NavidromeKit Playback DesignSystem Browse TVCore MagpieTransfer; do
     echo "tvOS build: $scheme"
     xcodebuild build -scheme "$scheme" -destination 'generic/platform=tvOS Simulator' -derivedDataPath "$dd" -quiet
   done
