@@ -22,6 +22,27 @@ public enum TVNowPlayingCopy {
     public static let didntPlaySymbol = "exclamationmark.triangle"
     public static let upNext = "Up Next"
 
+    // Round 33 N1 (owner, 2026-12-08; R5, D509–D512): the Queue and Lyrics views.
+    public static let queue = "Queue"
+    public static let lyrics = "Lyrics"
+    /// On the current song's row in the queue (with a speaker symbol: never the highlight alone).
+    public static let nowPlaying = "Now Playing"
+    public static let nowPlayingSymbol = "speaker.wave.2.fill"
+    /// Under the queue's current song when nothing is coming.
+    public static let nothingNext = "Nothing else is queued. When this song ends, the music stops."
+    /// Now Playing with nothing queued (it is only shown with music, but never blank).
+    public static let nothingPlaying = "Nothing is playing"
+    public static let noLyrics = "No lyrics for this song"
+    public static let noLyricsLine = "Your music server has no words for it."
+    public static let noLyricsSymbol = "text.quote"
+    public static let loadingLyrics = "Finding the words\u{2026}"
+    public static let lyricsFailed = "The words couldn\u{2019}t be loaded"
+    public static let lyricsFailedLine = "Check your connection, then try again."
+    public static let tryAgain = "Try Again"
+
+    /// Shuffle's state, in words under its symbol.
+    public static func shuffleState(_ on: Bool) -> String { on ? "On" : "Off" }
+
     /// "Artist — Album" (the album left out when there is none).
     public static func subtitle(artist: String, album: String) -> String {
         album.isEmpty ? artist : "\(artist) \u{2014} \(album)"
