@@ -1,4 +1,5 @@
 import Network
+import UIKit
 import XCTest
 
 /// Round 32 T3 (owner, 2026-12-06; plan §5.9, D475): the Siri Remote's Play/Pause toggles what is playing from any tab,
@@ -73,7 +74,7 @@ final class NowPlayingUITests: XCTestCase {
         let scrubber = app.otherElements["tv-now-playing-scrubber"]
         XCTAssertTrue(scrubber.waitForExistence(timeout: 10))
         let before = seconds(scrubber)
-        remote.press(.down)   // from the transport row to the scrubber
+        remote.press(.up)     // Round 33 N1 (D508): the scrubber sits above the transport row
         remote.press(.right)  // the right edge: forward 10 s
         let moved = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             self.seconds(scrubber) >= before + 9
@@ -87,6 +88,118 @@ final class NowPlayingUITests: XCTestCase {
         }, object: nil)
         XCTAssertEqual(XCTWaiter().wait(for: [tabFocused], timeout: 10), .completed)
         XCTAssertTrue(nowPlayingTab.exists, "the music is still queued")
+    }
+
+    // MARK: - Round 33 N1 (owner, 2026-12-08; R5, D508–D512)
+
+    /// Focus starts on Play/Pause; Queue lists the current song (marked, and focused) and what comes next; Select on a
+    /// coming song plays it and goes back to Now Playing. Screenshots of both are attached (`N1-now-playing`,
+    /// `N1-queue`).
+    @MainActor
+    func testFocusStartsOnPlayPauseAndQueueSelectPlaysOne() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-MagpieTVUITest", "-MagpieTVUITestQueue"]
+        app.launch()
+        let remote = XCUIRemote.shared
+        signIn(app, remote)
+        let nowPlayingTab = app.tabBars.buttons["Now Playing"]
+        XCTAssertTrue(nowPlayingTab.waitForExistence(timeout: 20))
+        selectTab(nowPlayingTab, remote)
+        let playPause = app.buttons["tv-now-playing-play-pause"]
+        XCTAssertTrue(playPause.waitForExistence(timeout: 10))
+        XCTAssertTrue(waitFocus(playPause), "focus starts on Play/Pause")
+        XCTAssertTrue(wait(for: playPause, label: "Pause"))
+        XCTAssertTrue(app.buttons["tv-now-playing-shuffle"].exists)
+        XCTAssertTrue(app.buttons["tv-now-playing-repeat"].exists)
+        XCTAssertTrue(app.buttons["tv-now-playing-lyrics"].exists)
+        remote.press(.playPause)   // paused, so the screenshot's times hold still
+        XCTAssertTrue(wait(for: playPause, label: "Play"))
+        attachScreenshot("N1-now-playing")
+
+        let queue = app.buttons["tv-now-playing-queue"]
+        focusSideways(queue, remote)
+        remote.press(.select)
+        let current = app.buttons["tv-queue-row-uitest-1"]
+        XCTAssertTrue(current.waitForExistence(timeout: 10))
+        XCTAssertTrue(current.label.contains("Now Playing"), "the current song is marked in words (\(current.label))")
+        XCTAssertTrue(app.buttons["tv-queue-row-uitest-3"].exists, "what comes next is listed")
+        XCTAssertTrue(waitFocus(current), "focus starts on the current song")
+        attachScreenshot("N1-queue")
+
+        remote.press(.down)
+        let next = app.buttons["tv-queue-row-uitest-2"]
+        XCTAssertTrue(waitFocus(next))
+        remote.press(.select)
+        XCTAssertTrue(playPause.waitForExistence(timeout: 10), "back on Now Playing")
+        let title = app.staticTexts["tv-now-playing"]
+        let moved = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in title.label.hasPrefix("Test Song 2") },
+                                              object: nil)
+        XCTAssertEqual(XCTWaiter().wait(for: [moved], timeout: 10), .completed, "Test Song 2 plays (\(title.label))")
+    }
+
+    /// Lyrics opens the words for the song; synced lines follow it with the current line marked; Menu goes back to
+    /// Now Playing. A screenshot is attached (`N1-lyrics`).
+    @MainActor
+    func testLyricsFollowTheSongAndMenuCloses() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-MagpieTVUITest", "-MagpieTVUITestQueue"]
+        app.launch()
+        let remote = XCUIRemote.shared
+        signIn(app, remote)
+        let nowPlayingTab = app.tabBars.buttons["Now Playing"]
+        XCTAssertTrue(nowPlayingTab.waitForExistence(timeout: 20))
+        selectTab(nowPlayingTab, remote)
+        let playPause = app.buttons["tv-now-playing-play-pause"]
+        XCTAssertTrue(playPause.waitForExistence(timeout: 10))
+        XCTAssertTrue(wait(for: playPause, label: "Pause"))
+
+        let lyrics = app.buttons["tv-now-playing-lyrics"]
+        focusSideways(lyrics, remote)
+        remote.press(.select)
+        XCTAssertTrue(app.descendants(matching: .any)["tv-lyrics-synced"].waitForExistence(timeout: 10))
+        let currentLine = app.staticTexts["tv-lyrics-current"]
+        XCTAssertTrue(currentLine.waitForExistence(timeout: 10), "a current line is marked")
+        let first = currentLine.label
+        let followed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            currentLine.exists && currentLine.label != first
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter().wait(for: [followed], timeout: 15), .completed, "the words follow the song")
+        attachScreenshot("N1-lyrics")
+
+        remote.press(.menu)
+        XCTAssertTrue(playPause.waitForExistence(timeout: 10))
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"),
+                                             object: app.descendants(matching: .any)["tv-lyrics-synced"])
+        XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 10), .completed, "Menu closed Lyrics")
+        XCTAssertTrue(app.staticTexts["tv-now-playing"].label.hasPrefix("Test Song 1"))
+    }
+
+    /// The screen as it is now, kept with the test's results (the report's screenshots are exported from them).
+    @MainActor
+    private func attachScreenshot(_ name: String) {
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    /// Polls (no sleeps) until `element` has focus.
+    @MainActor
+    private func waitFocus(_ element: XCUIElement, timeout: TimeInterval = 10) -> Bool {
+        XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hasFocus == true"),
+                                                         object: element)], timeout: timeout) == .completed
+    }
+
+    /// Along the transport row until `element` has focus.
+    @MainActor
+    private func focusSideways(_ element: XCUIElement, _ remote: XCUIRemote,
+                               file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(element.waitForExistence(timeout: 10), file: file, line: line)
+        for direction in [XCUIRemote.Button.right, .left] {
+            for _ in 0..<8 where !element.hasFocus { remote.press(direction) }
+            if element.hasFocus { return }
+        }
+        XCTAssertTrue(element.hasFocus, "couldn't focus \(element)", file: file, line: line)
     }
 
     /// The elapsed seconds in the scrubber's value ("0:12 of 0:30").
@@ -197,6 +310,23 @@ final class NowPlayingFakeLibrary: @unchecked Sendable {
 
     func stop() { listener.cancel() }
 
+    /// Round 33 N1: a made-up cover (a warm diagonal gradient with a ring), drawn here: no real artwork.
+    static let cover: Data = {
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 600, height: 600))
+        let image = renderer.image { context in
+            let colours = [UIColor(red: 0.95, green: 0.45, blue: 0.25, alpha: 1).cgColor,
+                           UIColor(red: 0.35, green: 0.15, blue: 0.55, alpha: 1).cgColor] as CFArray
+            if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colours, locations: [0, 1]) {
+                context.cgContext.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 600, y: 600), options: [])
+            }
+            UIColor(white: 1, alpha: 0.85).setStroke()
+            let ring = UIBezierPath(ovalIn: CGRect(x: 150, y: 150, width: 300, height: 300))
+            ring.lineWidth = 24
+            ring.stroke()
+        }
+        return image.pngData() ?? Data()
+    }()
+
     /// 16-bit mono PCM at 8 kHz, all zeros.
     static func silentWAV(seconds: Int) -> Data {
         let rate = 8000, bytes = rate * 2 * seconds
@@ -257,6 +387,10 @@ final class NowPlayingFakeLibrary: @unchecked Sendable {
     private func answer(_ method: String, _ path: String, range: String?) -> Data {
         if method == "POST", path.hasSuffix("/auth/login") {
             return Self.response(200, "application/json", Data(#"{"id":"u1","isAdmin":false,"name":"Jordan","subsonicSalt":"salt","subsonicToken":"tok","token":"jwt","username":"jordan"}"#.utf8))
+        }
+        // Round 33 N1: a cover for the test songs, so the screenshots show the cover and its blurred colours.
+        if path.hasSuffix("/rest/getCoverArt") || path.hasSuffix("/rest/getCoverArt.view") {
+            return Self.response(200, "image/png", Self.cover)
         }
         if path.hasSuffix("/rest/stream") || path.hasSuffix("/rest/stream.view") {
             lock.withLock { streamCount += 1 }
