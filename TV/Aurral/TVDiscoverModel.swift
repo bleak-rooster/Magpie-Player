@@ -56,8 +56,13 @@ final class TVDiscoverModel {
     var needsSignInOnly: Bool { aurral.state == .needsSignIn && readAt == nil }
 
     /// Playlists without Aurral's while Aurral is signed in; unchanged otherwise (R4).
+    /// Fix round 2 (R1, nothing unreachable): before a read has succeeded this session, the saved ids hide playlists
+    /// only while that read is still to come (Aurral signed in, loading); asked to sign in again, or the read failed or
+    /// was refused, Discover can't show them, so Playlists keeps them.
     func playlistsShown(_ playlists: [Playlist]) -> [Playlist] {
-        aurral.hasAccount ? split.playlistsShown(playlists) : playlists
+        guard aurral.hasAccount else { return playlists }
+        if readAt == nil, aurral.state != .signedIn || phase != .loading { return playlists }
+        return split.playlistsShown(playlists)
     }
 
     /// Aurral signed in, out, or the music server's account changed: what was read goes (the saved ids too, unless
@@ -109,7 +114,14 @@ final class TVDiscoverModel {
         phase = .loaded
         // Fix round 1 (task review I1; D202, Z1's fail-closed status): a status listing no items at all (the user isn't
         // known, or Aurral answered empty) reassigns nothing and saves nothing: what was read stays.
-        guard !(status.flows.isEmpty && status.sharedPlaylists.isEmpty && status.othersPlaylists.isEmpty) else { return }
+        // Fix round 2 (R1): but what is left out must be reachable: with no tiles yet (a launch's saved ids), the ids
+        // still on the server become Discover tiles of their own (D75's kept tiles); the saved ids stay as they were.
+        guard !(status.flows.isEmpty && status.sharedPlaylists.isEmpty && status.othersPlaylists.isEmpty) else {
+            if split.items.isEmpty {
+                split = TVDiscoverSplit(status: status, playlists: all, keeping: split.aurralPlaylistIds)
+            }
+            return
+        }
         // Fix round 1 (M3, D75): what an earlier read left out of Playlists stays out while it is still there.
         split = TVDiscoverSplit(status: status, playlists: all, keeping: split.aurralPlaylistIds)
         defaults.set(split.aurralPlaylistIds.sorted(), forKey: Self.savedIdsKey)

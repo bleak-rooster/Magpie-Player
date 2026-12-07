@@ -30,7 +30,7 @@ struct TVAurralReadOnlyTransport: HTTPTransport {
     }
 
     let base: URL
-    let inner: HTTPTransport
+    private let inner: HTTPTransport
 
     init(base: URL, inner: HTTPTransport) {
         self.base = base
