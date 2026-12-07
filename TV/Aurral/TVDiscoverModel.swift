@@ -33,7 +33,7 @@ final class TVDiscoverModel {
     /// The music server's playlists (set by `TVModel`: its signed-in client; empty signed out).
     @ObservationIgnored var playlists: @MainActor () async throws -> [Playlist] = { [] }
     @ObservationIgnored private var reading: Task<Void, Never>?
-    @ObservationIgnored private var readAt: Date?
+    private var readAt: Date?
     @ObservationIgnored private var generation = 0
 
     static let savedIdsKey = "magpie.tv.aurral.playlistIds"
@@ -46,8 +46,14 @@ final class TVDiscoverModel {
         split = TVDiscoverSplit(savedAurralPlaylistIds: Set(defaults.stringArray(forKey: Self.savedIdsKey) ?? []))
     }
 
-    /// Discover's tab shows only while Aurral is signed in (or asks to sign in again: what was read stays).
-    var isShown: Bool { aurral.hasAccount }
+    /// Aurral is signed in (or asks to sign in again: what was read stays): Discover lists its flows and playlists and
+    /// Playlists leaves them out. Fix round 1 (controller ruling, tab bar): the Discover tab itself is always there
+    /// while signed in, and says how to connect Aurral when this is false.
+    var isActive: Bool { aurral.hasAccount }
+
+    /// Aurral asks to sign in again and nothing was read this session (fix round 1, task review M2): Discover shows only
+    /// the sign-in-again state.
+    var needsSignInOnly: Bool { aurral.state == .needsSignIn && readAt == nil }
 
     /// Playlists without Aurral's while Aurral is signed in; unchanged otherwise (R4).
     func playlistsShown(_ playlists: [Playlist]) -> [Playlist] {
@@ -99,9 +105,13 @@ final class TVDiscoverModel {
             return
         }
         guard generation == self.generation else { return }
-        split = TVDiscoverSplit(status: status, playlists: all)
         readAt = now()
         phase = .loaded
+        // Fix round 1 (task review I1; D202, Z1's fail-closed status): a status listing no items at all (the user isn't
+        // known, or Aurral answered empty) reassigns nothing and saves nothing: what was read stays.
+        guard !(status.flows.isEmpty && status.sharedPlaylists.isEmpty && status.othersPlaylists.isEmpty) else { return }
+        // Fix round 1 (M3, D75): what an earlier read left out of Playlists stays out while it is still there.
+        split = TVDiscoverSplit(status: status, playlists: all, keeping: split.aurralPlaylistIds)
         defaults.set(split.aurralPlaylistIds.sorted(), forKey: Self.savedIdsKey)
     }
 }

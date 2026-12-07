@@ -48,12 +48,44 @@ private let navidrome = [
         #expect(split.items.map(\.name) == ["Chill Mix", "Fresh Finds", "Weekly Flow"])
     }
 
-    /// Every playlist named as one of Aurral's (anyone's, any of D181's forms) leaves Playlists; the owner's own
-    /// ordinary playlist stays (D182: named as Aurral's is Aurral's; the TV never proves otherwise, D516).
-    @Test func playlistsLeaveOutEveryAurralName() {
+    /// Fix round 1 (R-M4, nothing unreachable): only the playlists Discover shows leave Playlists. sam's
+    /// ("sam - Late Night") and an older form no item claims ("[A] Weekly Flow") stay, as does the owner's own.
+    @Test func onlyWhatDiscoverShowsLeavesPlaylists() {
         let split = TVDiscoverSplit(status: status(), playlists: navidrome)
-        #expect(split.aurralPlaylistIds == ["p1", "p2", "p3", "p5"])
-        #expect(split.playlistsShown(navidrome).map(\.id) == ["p4"])
+        #expect(split.aurralPlaylistIds == ["p1", "p2"])
+        #expect(split.playlistsShown(navidrome).map(\.id) == ["p3", "p4", "p5"])
+        let shownIds = Set(split.items.compactMap { $0.playlist?.id })
+        #expect(split.aurralPlaylistIds.isSubset(of: shownIds), "everything left out of Playlists is in Discover")
+    }
+
+    /// Fix round 1 (M3, D75): a playlist an earlier read left out stays out, as a Discover tile under its own name,
+    /// while the server still lists it; one gone from the server, or now another user's, is let go.
+    @Test func whatWasLeftOutStaysOutWhileItIsThere() {
+        let renamed = AurralStatus(flows: [AurralFlow(id: "f1", name: "Monday Flow", ownerUserId: 1, ownerUsername: "jordan"),
+                                           AurralFlow(id: "f9", name: "Road Trip", ownerUserId: 2, ownerUsername: "sam")])
+            .scoped(to: jordan)
+        let split = TVDiscoverSplit(status: renamed, playlists: navidrome, keeping: ["p1", "p2", "p4", "gone"])
+        #expect(split.aurralPlaylistIds == ["p1", "p2"], "p4 is now named as sam's item; 'gone' isn't on the server")
+        let kept = split.items.filter { $0.id.hasPrefix(TVDiscoverSplit.keptPrefix) }
+        #expect(Set(kept.map { $0.playlist?.id }) == ["p1", "p2"])
+        #expect(kept.first { $0.playlist?.id == "p2" }?.name == "jordan - Chill Mix")
+    }
+
+    /// Fix round 1 (S-L5): at most `itemCap` of each list is read.
+    @Test func statusListsAreCapped() {
+        let many = (0..<(TVDiscoverSplit.itemCap + 50)).map {
+            AurralFlow(id: "f\($0)", name: "Flow \($0)", ownerUserId: 1, ownerUsername: "jordan")
+        }
+        let split = TVDiscoverSplit(status: AurralStatus(flows: many).scoped(to: jordan), playlists: [])
+        #expect(split.items.count == TVDiscoverSplit.itemCap)
+    }
+
+    /// Fix round 1 (M6): VoiceOver hears the kind first.
+    @Test func accessibilityLabelsStartWithTheKind() {
+        let split = TVDiscoverSplit(status: status(), playlists: navidrome)
+        #expect(split.items.first { $0.id == "f1" }?.accessibilityLabel == "Flow, Weekly Flow, 10 songs")
+        #expect(split.items.first { $0.id == "f2" }?.accessibilityLabel == "Flow, Fresh Finds, Getting songs: 3 of 10")
+        #expect(split.items.first { $0.id == "s1" }?.accessibilityLabel == "Playlist, Chill Mix, 10 songs")
     }
 
     /// A flow still being made says how far its songs have got, else "Not ready yet" (D271's words); one with a
@@ -72,7 +104,7 @@ private let navidrome = [
     }
 
     /// D202/D272: a name two users' items share, without the owner prefix, is claimed by neither: nobody's playlist is
-    /// listed under the user's Discover, the item gets no row of its own, and the playlist still leaves Playlists.
+    /// listed under the user's Discover and the item gets no row of its own; the playlist stays in Playlists (R-M4).
     @Test func aSharedNameClaimsNothing() {
         var status = AurralStatus(flows: [
             AurralFlow(id: "f1", name: "Chill", ownerUserId: 1, ownerUsername: "jordan"),
@@ -82,7 +114,7 @@ private let navidrome = [
         let lists = [playlist("p1", "Chill"), playlist("p4", "Road Trip")]
         let split = TVDiscoverSplit(status: status, playlists: lists)
         #expect(split.items.isEmpty)
-        #expect(split.aurralPlaylistIds == ["p1"])
+        #expect(split.aurralPlaylistIds.isEmpty, "R-M4: nobody's for sure, so it stays in Playlists")
     }
 
     /// Aurral's copy number (" (2)") and the file-name form still name the item (D181).

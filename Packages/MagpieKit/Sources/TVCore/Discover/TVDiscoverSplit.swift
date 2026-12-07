@@ -35,6 +35,13 @@ public struct TVDiscoverItem: Sendable, Equatable, Hashable, Identifiable {
         return TVDiscoverCopy.notReady
     }
 
+    /// Fix round 1 (task review M6): what VoiceOver reads, the kind first: "Flow, Weekly Flow, 25 songs", "Flow, Fresh
+    /// Finds, Not ready yet. Check back later."
+    public var accessibilityLabel: String {
+        let detail = playlist.map { TVBrowseCopy.songCount($0.songCount) } ?? line
+        return "\(TVDiscoverCopy.kindName(kind)), \(name), \(detail)"
+    }
+
     /// The line's symbol (state is text plus a symbol, never a shape alone).
     public var symbol: String {
         if playlist != nil { return kind == .flow ? "sparkles" : "music.note.list" }
@@ -44,24 +51,35 @@ public struct TVDiscoverItem: Sendable, Equatable, Hashable, Identifiable {
 
 /// Round 33 A1 (owner, 2026-12-08, R4): which Navidrome playlists are Aurral's, and the user's Discover, by the phone's
 /// rules with what a read-only TV reads (Aurral's status and Navidrome's playlist list; D515–D517):
-/// - **Aurral's** (left out of Playlists, D185): every playlist named as any Aurral item, the user's or another user's
-///   (D181's names: the name, "<owner> - <name>", the older "[A]"/"Aurral" forms, the file-name form, a copy number;
-///   D184). D182: named as Aurral's is Aurral's; the TV never reads Aurral's copies or jobs, so it never proves one the
-///   owner's own (the phone's "can't tell" answer, which keeps it Aurral's).
 /// - **Discover** (D189, D366's default "In Discover"; the TV has no placement setting): the signed-in user's own flows
-///   and Aurral playlists. Each item's playlist is the one `DiscoverIdentity` claims for it (D202: the owner's prefix,
-///   then a name no other item carries; never a name two users' items share). An item no playlist is known to be is a
-///   tile of its own that says it isn't ready (D271), unless an unclaimed playlist with songs carries one of its names
-///   (D272: that playlist may be it, so the item gets no tile of its own; nobody's playlist is never shown).
-/// - Another user's items never show (no "Show everyone's flows" on the TV) and their playlists never enter Playlists.
+///   and Aurral playlists. Each item's playlist is the one `DiscoverIdentity` claims for it among the playlists named as
+///   any Aurral item (D181's names: the name, "<owner> - <name>", the older "[A]"/"Aurral" forms, the file-name form, a
+///   copy number; D184's other users' items take part, so a name is never claimed across users; D202: the owner's
+///   prefix, then a name no other item carries). An item no playlist is known to be is a tile of its own that says it
+///   isn't ready (D271), unless an unclaimed playlist with songs carries one of its names (D272: that playlist may be it,
+///   so the item gets no tile of its own).
+/// - **Left out of Playlists** (fix round 1, controller ruling R-M4, amends D516/D517: nothing unreachable): only the
+///   playlists Discover shows, the ones the user's own items claim. A playlist named only as an item the TV doesn't
+///   show (another user's, or nobody's for sure) stays in Playlists. D182 holds within that: the TV never reads
+///   Aurral's copies or jobs, so it never proves a claimed playlist the owner's own.
+/// - **D75's stickiness** (fix round 1, task review M3): a playlist an earlier read left out of Playlists (`keeping`,
+///   from this session or saved for the account) stays out, as a Discover tile of its own under its own name, while
+///   the music server still lists it and no other user's item claims it; sign-out forgets it.
+/// - Fix round 1 (security S-L5): at most `itemCap` of each of the status' lists are read.
 public struct TVDiscoverSplit: Sendable, Equatable {
     /// The user's Discover, A–Z (flows and playlists mixed: one grid).
     public private(set) var items: [TVDiscoverItem] = []
-    /// Every Navidrome playlist that is Aurral's: Playlists leaves these out while Aurral is signed in.
+    /// The Navidrome playlists Discover shows: Playlists leaves these out while Aurral is signed in.
     public private(set) var aurralPlaylistIds: Set<String> = []
 
     /// Nothing told apart (Aurral signed out, or not read yet and nothing saved): Playlists is unchanged.
     public static let none = TVDiscoverSplit()
+
+    /// S-L5: the most items of each of the status' lists (flows, the user's playlists, other users') used.
+    public static let itemCap = 1_000
+
+    /// The prefix a kept playlist's tile id carries (never an Aurral id: those never contain a colon here).
+    public static let keptPrefix = "kept:"
 
     init() {}
 
@@ -72,33 +90,45 @@ public struct TVDiscoverSplit: Sendable, Equatable {
 
     /// `status`: Aurral's `/api/playlists/status`, already scoped to the signed-in user (`AurralStatus.scoped(to:)`,
     /// which `AurralClient.status()` does: no user, no items). `playlists`: every Navidrome playlist the account sees.
-    public init(status: AurralStatus, playlists: [Playlist]) {
+    /// `keeping`: the ids an earlier read left out of Playlists (M3).
+    public init(status: AurralStatus, playlists: [Playlist], keeping: Set<String> = []) {
         var seen = Set<String>()
+        let flows = status.flows.prefix(Self.itemCap).map { ($0, TVDiscoverItem.Kind.flow) }
+        let shared = status.sharedPlaylists.prefix(Self.itemCap).map { ($0, TVDiscoverItem.Kind.playlist) }
         let mine: [(flow: AurralFlow, kind: TVDiscoverItem.Kind)] =
-            (status.flows.map { ($0, .flow) } + status.sharedPlaylists.map { ($0, .playlist) })
-            .filter { !$0.0.id.isEmpty && seen.insert($0.0.id).inserted }
-        let others = status.othersPlaylists.filter { !$0.id.isEmpty && seen.insert($0.id).inserted }
+            (flows + shared).filter { !$0.0.id.isEmpty && seen.insert($0.0.id).inserted }
+        let others = status.othersPlaylists.prefix(Self.itemCap).filter { !$0.id.isEmpty && seen.insert($0.id).inserted }
         let every = mine.map(\.flow) + others
         // D181, D184: named as anyone's item (in the playlists' order; a blank name matches nothing).
         let named = DiscoverRules.flowPlaylists(flows: every, playlists: playlists).map(\.playlist)
-        aurralPlaylistIds = Set(named.map(\.id))
         // D202: one item, one playlist, by evidence the TV has (no songs, jobs or saved claims: steps 1 and 4).
         let claims = DiscoverIdentity.resolve(aurralItems: every, playlists: named, jobs: [], saved: [:], entries: [:]).claims
-        let byId = Dictionary(named.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let byId = Dictionary(playlists.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let claimed = Set(claims.values)
+        let othersClaimed = Set(others.compactMap { claims[$0.id] })
         // D272: an unclaimed playlist with songs may be any item whose name it carries: those items get no tile.
         let index = DiscoverRules.SameNameIndex(items: every)
         let withheld = Set(named.filter { !claimed.contains($0.id) && $0.songCount > 0 }
             .flatMap { index.itemIds(named: $0.name) })
-        items = mine.compactMap { flow, kind in
+        var shown = Set<String>()
+        var list: [TVDiscoverItem] = mine.compactMap { flow, kind in
             if let id = claims[flow.id], let playlist = byId[id] {
+                shown.insert(id)
                 return TVDiscoverItem(id: flow.id, name: flow.name, kind: kind, playlist: playlist)
             }
             guard !withheld.contains(flow.id) else { return nil }
             return TVDiscoverItem(id: flow.id, name: flow.name, kind: kind, playlist: nil,
                                   progress: status.progress(flowId: flow.id))
         }
-        .sorted { a, b in
+        // M3 (D75): what was left out stays out while it is still there and no other user's item claims it.
+        for playlist in playlists where keeping.contains(playlist.id) && !shown.contains(playlist.id)
+            && !othersClaimed.contains(playlist.id) {
+            shown.insert(playlist.id)
+            list.append(TVDiscoverItem(id: Self.keptPrefix + playlist.id, name: playlist.name, kind: .playlist,
+                                       playlist: playlist))
+        }
+        aurralPlaylistIds = shown
+        items = list.sorted { a, b in
             let order = a.name.localizedStandardCompare(b.name)
             return order == .orderedSame ? a.id < b.id : order == .orderedAscending
         }

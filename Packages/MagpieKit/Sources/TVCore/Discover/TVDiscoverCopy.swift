@@ -17,6 +17,13 @@ public enum TVDiscoverCopy {
     public static let unreachableLine = "Discover isn\u{2019}t answering right now. Your playlists still play."
     /// Aurral ended the session and the saved password no longer works.
     public static let signInAgain = "Discover signed you out. Sign in again in Settings."
+    /// Fix round 1 (controller ruling, tab bar): the always-present tab without Aurral, and with an Aurral library.
+    public static let notConnectedTitle = "Your flows show here"
+    public static let notConnectedLine = "Connect Aurral in Settings \u{203A} Aurral to see your flows and Aurral playlists here."
+    public static let aurralLibraryTitle = "Discover isn\u{2019}t available"
+    public static let aurralLibraryLine = "Discover isn\u{2019}t available on this Apple TV while your library comes from Aurral."
+    /// Fix round 1 (task review M2): asked to sign in again before anything was read.
+    public static let signInAgainTitle = "Sign in to Aurral again"
     /// Aurral answered 403 for the flows (`accessFlow` is off for this user, round 14): Discover says so, quietly.
     public static let notPermitted = "Your account can\u{2019}t see flows. Ask whoever runs your server."
 
