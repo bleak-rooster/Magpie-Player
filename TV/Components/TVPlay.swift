@@ -13,6 +13,7 @@ struct TVPlay {
         guard songs.indices.contains(index) else { return }
         model.library.markPlayed([songs[index]])
         model.nowPlaying.player.play(songs, startAt: index)
+        model.openNowPlaying()   // Round 33 P1 (D504)
     }
 
     func shuffle(_ songs: [Song]) {
@@ -21,6 +22,7 @@ struct TVPlay {
         model.library.markPlayed([songs[start]])
         model.nowPlaying.player.play(songs, startAt: start)
         model.nowPlaying.player.setShuffled(true)
+        model.openNowPlaying()   // Round 33 P1 (D504)
     }
 
     func playNext(_ songs: [Song]) {
