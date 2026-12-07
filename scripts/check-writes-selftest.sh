@@ -950,17 +950,46 @@ a1_inplace=(
   "TV/TVModel.swift|append|    let planted = PreviewResolver(base: url, transport: transport)"
   "TV/Aurral/TVAurral.swift|append|    let planted = AurralImageProxy(client: client)"
   "TV/Aurral/TVAurral.swift|append|    let planted = AurralOpenTransport()"
+  # A1 fix round 1 (security S-M1): the source-scan evasions: a backticked name, a call inside a string's
+  # interpolation and inside a raw string's, and a call between block comments holding quotes.
+  "TV/Aurral/TVAurral.swift|append|        _ = try await client.\`downloadFlow\`(\"f1\")"
+  "TV/Aurral/TVAurral.swift|append|        let planted = \"\\(try await client.startFlow(\"f1\"))\""
+  "TV/Aurral/TVAurral.swift|append|        let planted = #\"x \\#(try await client.retrySong(playlistId: \"p\", jobId: \"j\"))\"#"
+  "TV/Aurral/TVAurral.swift|append|        /* \"a */ try await client.notForMe(artist) /* \" */"
+  # A1 fix round 1 (S-L1): @testable, and the internal `ok` and `send`.
+  "TV/TVModel.swift|append|@testable import AurralKit"
+  "Packages/MagpieKit/Sources/TVCore/TVCore.swift|append|@testable import AurralKit"
+  "TV/TVModel.swift|append|        _ = try await client.ok(method: m, path: \"api/playlists/jobs\")"
+  "TV/Aurral/TVAurral.swift|append|        _ = try await client.send(method: m, path: p)"
+  "TV/Aurral/TVAurral.swift|append|extension AurralClient { func planted() async throws { _ = try await ok(method: m, path: p) } }"
+  # A1 fix round 1 (S-M3): a client without the read-only transport; the guard widened; a send that doesn't check.
+  "TV/Aurral/TVAurral.swift|append|        let planted = AurralClient(base: base, session: session, transport: transport)"
+  "TV/Aurral/TVAurralReadOnlyTransport.swift|sed|s#Pair(\"GET\", \"api/health\"),#Pair(\"GET\", \"api/health\"), Pair(\"GET\", \"api/playlists/jobs\"),#"
+  "TV/Aurral/TVAurralReadOnlyTransport.swift|sed|s#^        try check(request)\$#        // planted: unchecked#"
+  # A1 fix round 1 (S-L2): a member AurralKit adds later is refused on the TV: behind an attribute with arguments, as
+  # `package`, and an async var (two files: AurralKit's member, the TV's use).
+  "Packages/MagpieKit/Sources/AurralKit/AurralClient+Gone.swift|pair|public extension AurralClient { @available(macOS 10.15, *) func plantedWrite() async {} }|||TV/TVModel.swift|||        await client.plantedWrite()"
+  "Packages/MagpieKit/Sources/AurralKit/AurralClient+Gone.swift|pair|extension AurralClient { package func plantedPackage() async {} }|||TV/TVModel.swift|||        await client.plantedPackage()"
+  "Packages/MagpieKit/Sources/AurralKit/AurralClient+Gone.swift|pair|extension AurralClient { public var plantedVar: Int { get async { 0 } } }|||TV/TVModel.swift|||        _ = await client.plantedVar"
 )
 for entry in "${a1_inplace[@]}"; do
   rel="${entry%%|*}" rest="${entry#*|}"
   mode="${rest%%|*}" text="${rest#*|}"
-  file="$work/$rel"
+  file="$work/$rel" file2=""
   if [ "$mode" = new ]; then
     [ ! -e "$file" ] || { echo "selftest: the new plant's file is already there: $entry" >&2; failed=1; continue; }
     printf 'import AurralKit\n%s\n' "$text" > "$file"
   else
     cp "$file" "$file.orig"
-    if [ "$mode" = append ]; then printf '%s\n' "$text" >> "$file"; else sed -i '' "$text" "$file"; fi
+    if [ "$mode" = pair ]; then
+      # "<text for rel>|||<second file>|||<text for it>"
+      first="${text%%|||*}" second="${text#*|||}"
+      file2="$work/${second%%|||*}"
+      cp "$file2" "$file2.orig"
+      printf '%s\n' "$first" >> "$file"
+      printf '%s\n' "${second#*|||}" >> "$file2"
+    elif [ "$mode" = append ]; then printf '%s\n' "$text" >> "$file"
+    else sed -i '' "$text" "$file"; fi
   fi
   if [ "$mode" != new ] && cmp -s "$file.orig" "$file"; then echo "selftest: the plant didn't apply: $entry" >&2; failed=1
   elif out=$("$work/scripts/check-writes.sh" 2>&1); then
@@ -969,6 +998,7 @@ for entry in "${a1_inplace[@]}"; do
     echo "selftest: failed without a D519 reason: $entry" >&2; failed=1
   fi
   if [ "$mode" = new ]; then rm -f "$file"; else cp "$file.orig" "$file"; rm -f "$file.orig"; fi
+  if [ -n "$file2" ]; then cp "$file2.orig" "$file2"; rm -f "$file2.orig"; fi
 done
 planted+=("${a1_inplace[@]}")
 

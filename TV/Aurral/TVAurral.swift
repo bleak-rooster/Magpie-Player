@@ -48,6 +48,10 @@ final class TVAurral {
     /// nothing is restored while it is pending.
     static let pendingClearKey = "tv.aurral.pendingClear"
 
+    /// Fix round 1 (S-L3): whether a sign-in finishing now still has a music-server account to belong to (set by
+    /// `TVModel`: signed in to Navidrome).
+    @ObservationIgnored var isWanted: @MainActor () -> Bool = { true }
+
     init(store: TVAurralStoring, transport: HTTPTransport, consent: PlainHTTPConsent, defaults: UserDefaults) {
         self.store = store
         self.transport = transport
@@ -86,11 +90,13 @@ final class TVAurral {
         let (base, name) = try TVAurralForm.check(address: address, username: username, password: password,
                                                   rules: .phone(consent: consent))
         let transport = transport
+        let started = generation
         let answer = await Deadline.run(TVSignIn.loginDeadline) { () async throws -> (AurralHealth, AurralLogin) in
             let probe = AurralClient(base: base, session: AurralSession(username: name, password: nil, login: nil),
-                                     transport: transport)
+                                     transport: TVAurralReadOnlyTransport(base: base, inner: transport))
             let health = try await probe.health()
-            let login = try await AurralClient.signIn(base: base, username: name, password: password, transport: transport)
+            let login = try await AurralClient.signIn(base: base, username: name, password: password,
+                                                      transport: TVAurralReadOnlyTransport(base: base, inner: transport))
             return (health, login)
         }
         let health: AurralHealth, login: AurralLogin
@@ -99,6 +105,12 @@ final class TVAurral {
         case .failure(let error): throw error is Deadline.Exceeded ? URLError(.timedOut) : error
         }
         let saved = TVSavedAurral(base: base, username: name, password: password, login: login)
+        // Fix round 1 (security S-L3): a sign-in that comes back after a sign-out, the music server's account changing
+        // or another Aurral sign-in is nobody's now: its session is ended in Aurral and nothing is saved.
+        guard started == generation, isWanted() else {
+            endSession(makeClient(saved))
+            throw CancellationError()
+        }
         do {
             try store.saveAurral(saved)
         } catch {
@@ -186,7 +198,8 @@ final class TVAurral {
             username: saved.username, password: saved.password, login: saved.login,
             onLogin: { [weak self] login in Task { @MainActor in self?.renewed(login, generation: generation) } },
             onRefused: { [weak self] in Task { @MainActor in self?.refused(generation: generation) } })
-        return AurralClient(base: saved.base, session: session, transport: transport)
+        return AurralClient(base: saved.base, session: session,
+                            transport: TVAurralReadOnlyTransport(base: saved.base, inner: transport))
     }
 
     private func renewed(_ login: AurralLogin, generation: Int) {

@@ -76,6 +76,9 @@
 #       through the gate's `connect` shape, only from `SlskdKeepConnected.check`. Pinned below.
 #   Packages/MagpieKit/Sources/MagpieTestSupport/FakeSlskd.swift  G1 allowlist: stub slskd
 #       The in-process stub names the verb it answers for those routes; it sends nothing.
+#   TV/Aurral/TVAurralReadOnlyTransport.swift  G1 allowlist: tv aurral session
+#       Round 33 A1 fix round 1 (S-M3, D519): the TV's read-only guard names the session's two POSTs (login, logout) as
+#       the only non-GET calls it lets through; it sends nothing itself. Its four pairs are pinned whole below.
 #   App/AppModel+AurralDelete.swift  exactly the line `static let confirm = "Delete"`
 #       Round 24 C (D212, fix round 1 I3): the Delete confirmation's button says "Delete" (the plan's words); copy, never
 #       a request's verb. Only that one line in that one file; no tag is honoured for it.
@@ -119,6 +122,7 @@ allow=(
   "Packages/MagpieKit/Sources/SlskdKit/SlskdClient.swift|G1 allowlist: slskd clean-up"
   "Packages/MagpieKit/Sources/SlskdKit/SlskdRoute.swift|G1 allowlist: slskd keep connected"
   "Packages/MagpieKit/Sources/MagpieTestSupport/FakeSlskd.swift|G1 allowlist: stub slskd"
+  "TV/Aurral/TVAurralReadOnlyTransport.swift|G1 allowlist: tv aurral session"
 )
 [ -n "${G1_SRC:-}" ] && allow=("$G1_SRC/NavidromeKit/NavidromeClient.swift|auth/login"
                                "$G1_SRC/MagpieTestSupport/SharedLoginTransport.swift|auth/login")
@@ -2298,43 +2302,114 @@ if [ -z "${G1_SRC:-}" ]; then
     [ -z "$pd10_disk" ] || { echo "G1: a TV cover could reach the disk: AsyncImage or URLSession.shared under TV/ (PD10, PD12): $(head -3 <<< "$pd10_disk" | tr '\n' ' ')" >&2; bad=1; }
   fi
   # Round 33 A1 (owner, 2026-12-08, R4; D519): AurralKit on the TV is read only. Over everything the TV compiles
-  # (`pd10_tv`: TV/, the TV tests, TVCore's and Browse's Sources, MagpieTV's App `sources:`), string literals and `//`
-  # comments set aside:
+  # (`pd10_tv`: TV/, the TV tests, TVCore's and Browse's Sources, MagpieTV's App `sources:`), read as code: string
+  # literals emptied but their interpolations `\(…)` / `\#(…)` kept as code, `//` and (nested) `/* */` comments dropped,
+  # backticks dropped (A1 fix round 1, security S-M1):
   #   - `AurralClient` and `AurralSession` are named in one file only, TV/Aurral/TVAurral.swift: the one place the TV
   #     makes an Aurral client and calls it;
-  #   - no AurralClient method off the read allow-list (`a1_reads`: signing in and out of the session, `health`, `me`,
-  #     `bootstrap`, `status`) is called or referenced, as `.name` or `name(`. The methods are read from AurralKit's own
-  #     sources (every func of `struct AurralClient` and its extensions that another module can call), so a method
-  #     added to AurralClient later is refused on the TV until it is listed here, on purpose;
+  #   - no AurralClient member off the read allow-list (`a1_reads`: signing in and out of the session, `health`, `me`,
+  #     `bootstrap`, `status`) is called or referenced, as `.name` or `name(`. The members are read from AurralKit's own
+  #     sources: every func, and every `async`/`throws` var, of `struct AurralClient` and its extensions that another
+  #     module can call (public, or `package`, or plain in a `public extension`; attributes such as `@available(…)` read
+  #     past) (fix round 1, S-L2), so one added later is refused on the TV until it is listed here, on purpose; a
+  #     subscript there fails the pin until it is handled. The internal `ok` is refused as a member everywhere, and
+  #     `ok` and `send` dotted or bare in the one Aurral file (fix round 1, S-L1: reachable only with `@testable`, which is refused too);
+  #   - no `@testable import AurralKit` (fix round 1, S-L1);
   #   - AurralKit's other senders aren't named at all: `PreviewResolver`, `AurralImageProxy` (no image proxy on the TV:
-  #     covers come from the music server, D454) and `AurralOpenTransport`.
+  #     covers come from the music server, D454) and `AurralOpenTransport`;
+  #   - fix round 1 (S-M3): every client the one file makes is given `TVAurralReadOnlyTransport(…)` (no other
+  #     `transport:` argument there), whose allowed calls are exactly these four pairs and whose two sends both check.
   a1_file='TV/Aurral/TVAurral.swift'
+  a1_guard='TV/Aurral/TVAurralReadOnlyTransport.swift'
   a1_reads='signIn|logout|health|me|bootstrap|status'
   a1_methods=$(perl -0777 -ne '
     while (/(public\s+extension\s+AurralClient\b|extension\s+AurralClient\b|public\s+struct\s+AurralClient\b)[^{]*\{/g) {
       my ($decl, $depth, $start, $body) = ($1, 1, pos($_), "");
       my $publicExt = $decl =~ /^public\s+extension/ ? 1 : 0;
       while (/([{}])/g) { $depth += $1 eq "{" ? 1 : -1; if ($depth == 0) { $body = substr($_, $start, pos($_) - 1 - $start); last } }
-      while ($body =~ /^[ \t]*(?:@\w+[ \t]+)*((?:(?:public|private|fileprivate|internal|nonisolated|static|mutating|override|final)[ \t]+)*)func[ \t]+(\w+)/mg) {
-        my ($mods, $name) = ($1, $2);
-        my $visible = $mods =~ /\bpublic\b/ ? 1 : $mods =~ /\b(private|fileprivate|internal)\b/ ? 0 : $publicExt;
+      my $attrs = q{(?:@\w+(?:\([^()\n]*(?:\([^()\n]*\)[^()\n]*)*\))?[ \t]+)*};
+      my $mods = q{((?:(?:public|package|private|fileprivate|internal|nonisolated|static|class|mutating|override|final|dynamic)(?:\([^)]*\))?[ \t]+)*)};
+      while ($body =~ /^[ \t]*$attrs$mods(?:func[ \t]+(\w+)|var[ \t]+(\w+)[^{\n]*\{\s*get\s+(?:async|throws)|(subscript)\b)/mg) {
+        my ($m, $name) = ($1, $2 // $3 // "__subscript__");
+        my $visible = $m =~ /\b(public|package)\b/ ? 1 : $m =~ /\b(private|fileprivate|internal)\b/ ? 0 : $publicExt;
         print "$name\n" if $visible;
       }
     }' Packages/MagpieKit/Sources/AurralKit/*.swift 2>/dev/null | sort -u)
-  a1_forbidden=$(grep -vxE "$a1_reads" <<< "$a1_methods" | paste -sd '|' - || true)
+  a1_forbidden=$(grep -vxE "$a1_reads|__subscript__" <<< "$a1_methods" | paste -sd '|' - || true)
   if [ -z "$a1_forbidden" ] || ! grep -qx 'downloadFlow' <<< "$a1_methods"; then
     echo "G1: couldn't read AurralClient's methods from AurralKit to pin the TV's Aurral reads (PD10, D519)" >&2; bad=1
+  elif grep -qx '__subscript__' <<< "$a1_methods"; then
+    echo "G1: AurralClient has a subscript the TV's Aurral pin can't check (PD10, D519)" >&2; bad=1
   elif [ "${#pd10_tv[@]}" -gt 0 ]; then
-    # Each .swift file the TV compiles, as "path:line:code" with string literals emptied and `//` comments dropped.
+    # One Swift file as code, "path:line:code" (strings emptied, interpolations kept, comments and backticks dropped).
+    a1_strip='
+local $/; my $src = <STDIN>; my $file = $ARGV[0]; my ($out, $i, $n) = ("", 0, length $src);
+my @stack = (["code", 0]);
+while ($i < $n) {
+  my $top = $stack[-1]; my $c = substr($src, $i, 1);
+  if ($top->[0] eq "code") {
+    if (substr($src, $i, 2) eq "//") { my $j = index($src, "\n", $i); $i = $j < 0 ? $n : $j; next }
+    if (substr($src, $i, 2) eq "/*") {
+      my $d = 1; $i += 2;
+      while ($i < $n && $d > 0) {
+        if (substr($src, $i, 2) eq "/*") { $d++; $i += 2; next }
+        if (substr($src, $i, 2) eq "*/") { $d--; $i += 2; next }
+        $out .= "\n" if substr($src, $i, 1) eq "\n"; $i++;
+      }
+      next;
+    }
+    if ($c eq "#" || $c eq "\"") {
+      my ($j, $h) = ($i, 0);
+      while ($j < $n && substr($src, $j, 1) eq "#") { $h++; $j++ }
+      if ($j < $n && substr($src, $j, 1) eq "\"") {
+        my $ml = substr($src, $j, 3) eq "\"\"\"" ? 1 : 0;
+        $i = $j + ($ml ? 3 : 1); push @stack, ["str", $h, $ml]; $out .= "\"\""; next;
+      }
+    }
+    if ($c eq "(") { $top->[1]++ }
+    if ($c eq ")") {
+      if ($top->[1] == 0 && @stack > 1) { pop @stack; $i++; $out .= ")"; next }
+      $top->[1]--;
+    }
+    $out .= $c; $i++; next;
+  }
+  my ($h, $ml) = ($top->[1], $top->[2]);
+  my $close = ($ml ? "\"\"\"" : "\"") . ("#" x $h);
+  if (substr($src, $i, length $close) eq $close) { pop @stack; $i += length $close; next }
+  my $esc = "\\" . ("#" x $h);
+  if (substr($src, $i, length $esc) eq $esc) {
+    my $k = $i + length $esc;
+    if (substr($src, $k, 1) eq "(") { push @stack, ["code", 0]; $out .= " ("; $i = $k + 1; next }
+    $i = $k + 1; next;
+  }
+  $out .= "\n" if $c eq "\n"; $i++;
+}
+$out =~ tr/\x60//d;
+my $ln = 0;
+for my $line (split /\n/, $out, -1) { $ln++; print "$file:$ln:$line\n" if $line =~ /\S/ }
+'
     a1_code=$(find "${pd10_tv[@]}" -name '*.swift' -type f 2>/dev/null | sort -u | while IFS= read -r f; do
-      perl -ne 's/"(?:[^"\\]|\\.)*"/""/g; s{//.*$}{}; print "$ARGV:$.:$_" if /\S/; close ARGV if eof' "$f"
+      perl -e "$a1_strip" "$f" < "$f"
     done)
     a1_named=$(grep -E '\bAurral(Client|Session)\b' <<< "$a1_code" | grep -vE "^$a1_file:" || true)
     [ -z "$a1_named" ] || { echo "G1: the TV makes or calls an Aurral client outside $a1_file (PD10, D519): $(head -3 <<< "$a1_named" | tr '\n' ' ')" >&2; bad=1; }
-    a1_calls=$(grep -E "(\.[[:space:]]*($a1_forbidden)\b)|(\b($a1_forbidden)[[:space:]]*\()" <<< "$a1_code" || true)
+    a1_calls=$( { grep -E "(\.[[:space:]]*($a1_forbidden)\b)|(\b($a1_forbidden)[[:space:]]*\()" <<< "$a1_code" || true
+                  grep -E '\.[[:space:]]*ok\b' <<< "$a1_code" | grep -vE '\b[Ss]elf[[:space:]]*\.[[:space:]]*ok\b' || true
+                  grep -E "^$a1_file:" <<< "$a1_code" | grep -E '(\.[[:space:]]*(ok|send)\b)|(\b(ok|send)[[:space:]]*\()' || true; } | sort -u)
     [ -z "$a1_calls" ] || { echo "G1: the TV calls an Aurral method off its read allow-list (PD10, D519: $a1_reads): $(head -3 <<< "$a1_calls" | tr '\n' ' ')" >&2; bad=1; }
+    a1_testable=$(grep -E '@testable[[:space:]]+import[[:space:]]+AurralKit\b' <<< "$a1_code" || true)
+    [ -z "$a1_testable" ] || { echo "G1: the TV reaches AurralKit's internals through @testable (PD10, D519): $(head -3 <<< "$a1_testable" | tr '\n' ' ')" >&2; bad=1; }
     a1_senders=$(grep -E '\b(PreviewResolver|AurralImageProx(y|ies)|AurralOpenTransport)\b' <<< "$a1_code" || true)
     [ -z "$a1_senders" ] || { echo "G1: the TV names an Aurral sender other than its read client (PD10, D519): $(head -3 <<< "$a1_senders" | tr '\n' ' ')" >&2; bad=1; }
+    # Fix round 1 (S-M3): the run-time guard.
+    a1_unguarded=$(grep -E "^$a1_file:" <<< "$a1_code" | grep -E '\btransport[[:space:]]*:' \
+      | grep -vE '\btransport[[:space:]]*:[[:space:]]*(TVAurralReadOnlyTransport[[:space:]]*\(|HTTPTransport\b)' || true)
+    [ -z "$a1_unguarded" ] || { echo "G1: an Aurral client on the TV without its read-only transport (PD10, D519): $(head -3 <<< "$a1_unguarded" | tr '\n' ' ')" >&2; bad=1; }
+    a1_pairs=$(grep -hoE 'Pair\("[A-Z]+", "[^"]*"\)' "$a1_guard" 2>/dev/null | sort | paste -sd ' ' -)
+    [ "$a1_pairs" = 'Pair("GET", "api/health") Pair("GET", "api/playlists/status") Pair("POST", "api/auth/login") Pair("POST", "api/auth/logout")' ] \
+      || { echo "G1: $a1_guard doesn't allow exactly the TV's four Aurral calls (PD10, D519): $a1_pairs" >&2; bad=1; }
+    [ "$(grep -cE '^[[:space:]]*try check\(request\)$' "$a1_guard" 2>/dev/null)" = 2 ] \
+      || { echo "G1: $a1_guard: both sends must check the request first (PD10, D519)" >&2; bad=1; }
   fi
 fi
 

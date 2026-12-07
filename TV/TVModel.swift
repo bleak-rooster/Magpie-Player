@@ -68,6 +68,7 @@ final class TVModel {
         settings.onQualityChange = { [nowPlaying] in nowPlaying.qualityChanged($0) }
         settings.onFindsLibraryChange = { [nowPlaying] in nowPlaying.findsLibraryId = $0 }   // Round 32 T4 (D29, D480)
         discover.playlists = { [weak self] in try await self?.client?.playlists() ?? [] }   // Round 33 A1 (D515)
+        aurral.isWanted = { [weak self] in self?.phase == .signedIn && self?.session?.source == .navidrome }   // A1 fix round 1 (S-L3)
         restore()
     }
 

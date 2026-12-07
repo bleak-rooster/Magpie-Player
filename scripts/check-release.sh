@@ -122,6 +122,10 @@ check_variant testflight-carplay yes
 # makes and calls an AurralClient, reads on an allow-list only); a linked module's symbols can't tell a read from a
 # write, so it leaves this list rather than be checked here.
 tv_forbidden_modules=(LidarrKit SlskdKit Requests MatchIndex Search ListenBrainzKit)
+# Round 33 A1 fix round 1 (S-M2; D519): what of AurralKit's senders the TV's binary may keep (exact member names).
+# The reads and session (check-writes' `a1_reads`), the session's private login, and the client's plumbing.
+tv_aurral_client_kept='signIn|logIn|logout|health|me|bootstrap|status|ok|send|init|base|session|transport|log|defaultLog|maxResponseBytes|debugDescription|customMirror|contract|noteContract'
+tv_aurral_proxy_kept='pictureLinks|isLink'
 check_tv() {
   local archive="$out/testflight-tvos/Magpie.xcarchive"
   local app="$archive/Products/Applications/Magpie.app"
@@ -200,6 +204,32 @@ print("\n".join(sorted({a.get("Name", "") for a in json.load(sys.stdin) if a.get
       [ "$count" = 0 ] || fail "tvos: links $m ($count symbols; PD10: the TV links no writer)"
       [ ! -e "$app/Frameworks/$m.framework" ] || fail "tvos: embeds $m.framework"
     done
+    # Round 33 A1 fix round 1 (security S-M2; D519): AurralKit is linked, read only, and the binary shows it. Its
+    # symbols must be there (so this can't pass vacuously); of AurralClient's members only the TV's reads and the
+    # client's own plumbing survive dead-stripping (`tv_aurral_client_kept`); of the other senders only
+    # `AurralImageProxy`'s picture-link parsing, which every read calls (`tv_aurral_proxy_kept`), and nothing of
+    # `PreviewResolver` or `AurralOpenTransport`. A member off these lists (a write such as downloadFlow, startFlow or
+    # retrySong reached by some path the source pin missed) fails. If a Release build is found to keep an unreferenced
+    # symbol, add exactly that name here, never drop the check.
+    grep -q "9AurralKit" <<< "$syms" || fail "tvos: AurralKit symbols missing from the dSYM (the Aurral check would be vacuous)"
+    local demangled members member
+    demangled="$(awk '{print $NF}' <<< "$syms" | xcrun swift-demangle --simplified 2>/dev/null || true)"
+    if ! grep -q 'AurralClient' <<< "$demangled"; then
+      fail "tvos: no AurralClient symbol demangled from the dSYM (the Aurral check would be vacuous)"
+    else
+      members="$(grep -oE 'AurralClient\.[A-Za-z_][A-Za-z0-9_]*' <<< "$demangled" | sed 's/^AurralClient\.//' | sort -u)"
+      for member in $members; do
+        grep -qxE "$tv_aurral_client_kept" <<< "$member" \
+          || fail "tvos: the binary keeps AurralClient.$member, off the TV's reads (D519)"
+      done
+      members="$(grep -oE 'AurralImageProxy\.[A-Za-z_][A-Za-z0-9_]*' <<< "$demangled" | sed 's/^AurralImageProxy\.//' | sort -u)"
+      for member in $members; do
+        grep -qxE "$tv_aurral_proxy_kept" <<< "$member" \
+          || fail "tvos: the binary keeps AurralImageProxy.$member, beyond the picture-link parsing a read needs (D519)"
+      done
+      count="$(grep -cE '\b(PreviewResolver|AurralOpenTransport)\b' <<< "$demangled" || true)"
+      [ "$count" = 0 ] || fail "tvos: the binary keeps PreviewResolver or AurralOpenTransport ($count symbols; D519)"
+    fi
   fi
   # Round 32 TV security fix round (L3; D454): the UI tests' launch switch (`-MagpieTVUITest`: its own settings and
   # Keychain, a seeded queue) is DEBUG-only; a Release binary that still carries the string fails.
