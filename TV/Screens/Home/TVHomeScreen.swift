@@ -27,6 +27,7 @@ struct TVHomeScreen: View {
         // Fix round 1 (I2): read again when the session, the layout or the Finds library changes.
         .task(id: HomeKey(client: library.client.map(ObjectIdentifier.init), layout: library.layout,
                           finds: library.findsLibraryId)) { await library.loadHome() }
+        .task(id: model.aurral.generation) { await model.discover.refresh() }   // Round 33 A1 fix round 1 (I2)
     }
 }
 
@@ -58,7 +59,9 @@ private struct TVHomeShelfView: View {
                 switch library.homePlaylists {
                 case .loading: TVLoadingView()
                 case .failed: Label(TVBrowseCopy.unreachableTitle, systemImage: "wifi.exclamationmark")
-                case .loaded(let lists): ForEach(lists.prefix(20).uniqued(by: \.id), id: \.id) { TVPlaylistCard(playlist: $0) }
+                // Round 33 A1 fix round 1 (I2; D516): without the playlists Discover shows while Aurral is signed in.
+                case .loaded(let lists):
+                    ForEach(model.discover.playlistsShown(lists).prefix(20).uniqued(by: \.id), id: \.id) { TVPlaylistCard(playlist: $0) }
                 }
             }
         case .genres:

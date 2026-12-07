@@ -22,6 +22,14 @@ struct TVSettingsScreen: View {
                         TVSettingsRow(title: accountTitle, value: signedInLine)
                     }
                     .accessibilityIdentifier("tv-settings-account")
+                    // Round 33 A1 (owner, 2026-12-08, R4; D514): Aurral beside Navidrome (an Aurral library isn't on
+                    // the TV this round: no row there, so nothing is dead).
+                    if model.session?.source == .navidrome {
+                        NavigationLink { TVAurralScreen() } label: {
+                            TVSettingsRow(title: TVDiscoverCopy.settingsTitle, value: aurralValue)
+                        }
+                        .accessibilityIdentifier("tv-settings-aurral")
+                    }
                     if settings.libraries != nil {
                         NavigationLink { TVLibrariesScreen() } label: {
                             TVSettingsRow(title: "Libraries", value: librariesValue)
@@ -99,6 +107,17 @@ struct TVSettingsScreen: View {
         guard let session = model.session else { return "" }
         let host = session.endpoint.bases.first?.host(percentEncoded: false) ?? ""
         return "Signed in as \(session.credentials.username) · \(host)"
+    }
+
+    /// Round 33 A1 (D518): Settings › Aurral's value, as the phone's Accounts row: "Off", "Sign in again", or
+    /// "jordan · 3.0.1" (text, never a shape alone).
+    private var aurralValue: String {
+        let aurral = model.aurral
+        switch aurral.state {
+        case .signedOut: return "Off"
+        case .needsSignIn: return "Sign in again"
+        case .signedIn: return TVDiscoverCopy.signedInValue(username: aurral.username ?? "", version: aurral.version)
+        }
     }
 
     /// "Finds: Finds" when a Finds library is chosen.

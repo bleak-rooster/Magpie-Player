@@ -7,13 +7,16 @@ import TVCore
 struct TVAlbumCard: View {
     let album: Album
     var size: CGFloat = 300
+    @State private var life = TVStartLife()   // Round 33 A1 fix round 1 (P1 review M1)
 
     var body: some View {
         NavigationLink(value: TVRoute.album(album)) {
             TVTileLabel(coverId: album.coverArtId, size: size, title: album.name, line: album.artist, symbol: "square.stack")
         }
         .buttonStyle(.borderless)
-        .contextMenu { TVPlayMenu(item: .album(album)) }
+        .contextMenu { TVPlayMenu(item: .album(album), life: life) }
+        .onAppear { life.appear() }
+        .onDisappear { life.disappear() }
         .accessibilityLabel("\(album.name), \(album.artist)")
         .accessibilityIdentifier("tv-album-\(album.id)")
     }
@@ -22,6 +25,7 @@ struct TVAlbumCard: View {
 struct TVPlaylistCard: View {
     let playlist: Playlist
     var size: CGFloat = 260
+    @State private var life = TVStartLife()   // Round 33 A1 fix round 1 (P1 review M1)
 
     var body: some View {
         NavigationLink(value: TVRoute.playlist(playlist)) {
@@ -29,7 +33,9 @@ struct TVPlaylistCard: View {
                         line: TVBrowseCopy.playlistLine(playlist), symbol: "music.note.list")
         }
         .buttonStyle(.borderless)
-        .contextMenu { TVPlayMenu(item: .playlist(playlist)) }
+        .contextMenu { TVPlayMenu(item: .playlist(playlist), life: life) }
+        .onAppear { life.appear() }
+        .onDisappear { life.disappear() }
         .accessibilityLabel("\(playlist.name), \(TVBrowseCopy.playlistLine(playlist))")
         .accessibilityIdentifier("tv-playlist-\(playlist.id)")
     }

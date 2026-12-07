@@ -63,8 +63,10 @@ final class StartPlayingUITests: XCTestCase {
         let (app, remote) = signedIn()
         openPlaylist(app, remote)
         goFromFirstRow(to: "Go to Artist", app, remote)
-        XCTAssertTrue(app.otherElements["tv-artist-page"].waitForExistence(timeout: 15)
-                      || app.staticTexts["Sam"].waitForExistence(timeout: 5), "the artist's page")
+        // Round 33 A1 fix round 1 (P1 review M2): the page itself, by its identifier only (a "Sam" text is on the
+        // playlist's rows too).
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "tv-artist-page").firstMatch
+                          .waitForExistence(timeout: 15), "the artist's page")
 
         let shuffle = app.buttons["tv-page-shuffle"]
         focusPageButton(shuffle, app, remote)

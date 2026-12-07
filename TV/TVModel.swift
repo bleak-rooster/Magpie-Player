@@ -28,6 +28,10 @@ final class TVModel {
     let library: TVLibraryModel
     let nowPlaying: TVNowPlayingModel
     let settings: TVSettingsModel
+    // Round 33 A1 (owner, 2026-12-08, R4; D514, D515): the Aurral sign-in and Discover (TV/Aurral/).
+    let aurral: TVAurral
+    let discover: TVDiscoverModel
+    // Round 33 A1 end
 
     let store: TVSessionStoring
     let transport: HTTPTransport
@@ -46,17 +50,25 @@ final class TVModel {
 
     init(store: TVSessionStoring = TVSessionStore.standard,
          transport: HTTPTransport = URLSessionTransport(),
-         defaults: UserDefaults = .standard) {
+         defaults: UserDefaults = .standard,
+         aurralStore: TVAurralStoring? = nil) {   // Round 33 A1: else the sign-in store, when it keeps Aurral's too
         self.store = store
         self.transport = transport
         self.defaults = defaults
         consent = PlainHTTPConsent(defaults: defaults)
+        // Round 33 A1 (D514): the TV's own Keychain (beside the music server's sign-in) and the TV's own transport.
+        aurral = TVAurral(store: aurralStore ?? (store as? TVAurralStoring) ?? TVMemoryAurralStore(), transport: transport,
+                          consent: consent, defaults: defaults)
+        discover = TVDiscoverModel(aurral: aurral, defaults: defaults)
+        // Round 33 A1 end
         settings = TVSettingsModel(defaults: defaults)
         library = TVLibraryModel(defaults: defaults)
         nowPlaying = TVNowPlayingModel(quality: settings.streamingQuality, scrobbler: settings.scrobbling,   // Round 32 T4
                                        scrobbleRule: { [settings] in settings.scrobbleRule })
         settings.onQualityChange = { [nowPlaying] in nowPlaying.qualityChanged($0) }
         settings.onFindsLibraryChange = { [nowPlaying] in nowPlaying.findsLibraryId = $0 }   // Round 32 T4 (D29, D480)
+        discover.playlists = { [weak self] in try await self?.client?.playlists() ?? [] }   // Round 33 A1 (D515)
+        aurral.isWanted = { [weak self] in self?.phase == .signedIn && self?.session?.source == .navidrome }   // A1 fix round 1 (S-L3)
         restore()
     }
 
@@ -70,19 +82,38 @@ final class TVModel {
     private func restore() {
         if !defaults.bool(forKey: Self.installedKey) {
             TVSessionClear.clear(store, defaults: defaults)
+            aurralRestore(nil)   // Round 33 A1 (D514): the reinstall clear forgets Aurral's sign-in too
             defaults.set(true, forKey: Self.installedKey)
             return
         }
-        guard let saved = TVSessionClear.restore(store, defaults: defaults) else { return }
+        guard let saved = TVSessionClear.restore(store, defaults: defaults) else { aurralRestore(nil); return }
         let rules = TVAddressRules.phone(consent: consent)
         if saved.endpoint.bases.contains(where: { rules.needsConsent($0, saved.source) }) {
             consentSource = saved.source
             signInPrefill = TVSignInPrefill(source: saved.source, address: saved.endpoint.bases[0].absoluteString,
                                             username: saved.credentials.username)
+            aurralRestore(nil)   // Round 33 A1: the typed sign-in that follows starts without Aurral
             return
         }
         apply(saved, client: saved.makeClient(transport: transport))
+        aurralRestore(saved)   // Round 33 A1
     }
+
+    // MARK: - Round 33 A1 (owner, 2026-12-08, R4; D514)
+
+    /// Aurral's sign-in is restored only beside a restored music-server sign-in to Navidrome (an Aurral library isn't on
+    /// the TV this round, R4); otherwise it is forgotten without a word to Aurral (the reinstall clear, a pending
+    /// sign-out, a sign-in awaiting "Send Anyway"). Discover keeps the saved ids until its first read.
+    private func aurralRestore(_ saved: TVSavedSession?) {
+        if saved?.source == .navidrome {
+            aurral.restore()
+            discover.sessionChanged(keepSaved: aurral.hasAccount)
+        } else {
+            aurral.forget(sendingLogout: false)
+            discover.sessionChanged()
+        }
+    }
+    // Round 33 A1 end
 
     // MARK: - Sign in / out
 
@@ -92,7 +123,12 @@ final class TVModel {
         consentSource = form.source
         let result = try await TVSignIn(transport: transport, store: store, rules: .phone(consent: consent)).signIn(form)
         TVSessionClear.saved(defaults: defaults)
+        aurral.signOut()   // Round 33 A1 (D514): a typed sign-in starts without Aurral (another account's never carries over)
+        discover.sessionChanged()   // Round 33 A1
         apply(result.session, client: result.client)
+        #if DEBUG
+        seedAurralForUITest()   // Round 33 A1: UI tests only (`-MagpieTVUITestAurral`)
+        #endif
     }
 
     /// "Send Anyway": the owner allows these plain-http addresses on this TV (security H2), for the secret the
@@ -106,6 +142,8 @@ final class TVModel {
     /// finishes it (`TVSessionClear`).
     func signOut() {
         TVSessionClear.clear(store, defaults: defaults)
+        aurral.signOut()   // Round 33 A1 (D514): Aurral goes with the account, as the phone's `forgetDiscover`
+        discover.sessionChanged()   // Round 33 A1
         session = nil
         client = nil
         phase = .signedOut
