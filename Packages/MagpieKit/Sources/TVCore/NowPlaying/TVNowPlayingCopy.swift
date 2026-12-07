@@ -20,7 +20,6 @@ public enum TVNowPlayingCopy {
     /// The phone's line for a song that won't play (`NowPlayingView`); the player then takes its next step.
     public static let didntPlay = "This song didn't play. Try it again, or skip to the next one."
     public static let didntPlaySymbol = "exclamationmark.triangle"
-    public static let upNext = "Up Next"
 
     // Round 33 N1 (owner, 2026-12-08; R5, D509–D512): the Queue and Lyrics views.
     public static let queue = "Queue"
@@ -28,8 +27,11 @@ public enum TVNowPlayingCopy {
     /// On the current song's row in the queue (with a speaker symbol: never the highlight alone).
     public static let nowPlaying = "Now Playing"
     public static let nowPlayingSymbol = "speaker.wave.2.fill"
-    /// Under the queue's current song when nothing is coming.
-    public static let nothingNext = "Nothing else is queued. When this song ends, the music stops."
+    /// Under the queue's current song when nothing is coming. Fix round 1 (M1): the music stops only when nothing
+    /// repeats; with Repeat All or One it plays on, so the line just says nothing else is queued.
+    public static func nothingNext(repeats: Bool) -> String {
+        repeats ? "Nothing else is queued." : "Nothing else is queued. When this song ends, the music stops."
+    }
     /// Now Playing with nothing queued (it is only shown with music, but never blank).
     public static let nothingPlaying = "Nothing is playing"
     public static let noLyrics = "No lyrics for this song"

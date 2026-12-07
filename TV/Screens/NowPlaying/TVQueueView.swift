@@ -39,7 +39,9 @@ struct TVQueueView: View {
                                 .accessibilityIdentifier("tv-queue-row-\(row.entry.song.id)")
                             }
                             if rows.count == 1 {
-                                Label(TVNowPlayingCopy.nothingNext, systemImage: "music.note.list")
+                                // Fix round 1 (M1): the music stops at the end only when nothing repeats.
+                                Label(TVNowPlayingCopy.nothingNext(repeats: np.player.repeatMode != .off),
+                                      systemImage: "music.note.list")
                                     .font(.callout).foregroundStyle(.secondary)
                                     .padding(.top, 12)
                             }

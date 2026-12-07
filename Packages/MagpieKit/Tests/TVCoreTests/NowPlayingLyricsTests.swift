@@ -49,6 +49,13 @@ struct NowPlayingLyricsTests {
         #expect(TVNowPlayingCopy.noLyrics == "No lyrics for this song")
     }
 
+    /// Fix round 1 (M1): the queue's line for nothing coming says the music stops only when nothing repeats.
+    @Test func nothingNextFollowsRepeat() {
+        #expect(TVNowPlayingCopy.nothingNext(repeats: false)
+                == "Nothing else is queued. When this song ends, the music stops.")
+        #expect(TVNowPlayingCopy.nothingNext(repeats: true) == "Nothing else is queued.")
+    }
+
     /// Synced lyrics whose lines carry no times are shown as plain words, in order; a line whose time isn't a number
     /// is left out, and lines out of order are put in time order.
     @Test func untimedOrDisorderedSyncedLines() {

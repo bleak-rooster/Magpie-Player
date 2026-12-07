@@ -56,7 +56,10 @@ public enum TVLyricsContent: Sendable, Equatable {
 /// or overscan-trimmed screen gives less, so everything scales from the width and height.
 public struct TVNowPlayingLayout: Sendable, Equatable {
     /// The scrubber with its times and the transport row, in points at the system's text sizes (an estimate the cover
-    /// leaves room for).
+    /// leaves room for). Fix round 1 (M5): it covers the scrubber's 44-point track, its 10-point gap and the times line
+    /// (about 30 points at `.caption`), and the transport row's tallest button (Play/Pause, 116 points) with room for
+    /// its focus lift (about 10 % more, about 12 points each side): 44 + 10 + 30 + 116 + 24 ≈ 224, rounded up to 250.
+    /// The gaps between the rows are `sectionGap`, counted separately.
     public static let controls: Double = 250
 
     /// Now Playing's cover, square.
