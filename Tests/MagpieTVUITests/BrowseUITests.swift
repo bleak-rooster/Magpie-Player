@@ -43,8 +43,8 @@ final class BrowseUITests: XCTestCase {
                       "Menu at a tab's root reaches the tab bar")
     }
 
-    /// A playlist's long-press offers Play, Shuffle, Play Next and Play Later; Play starts it (the Now Playing tab
-    /// appears).
+    /// A playlist's long-press offers Play, Shuffle, Play Next and Play Later; Play starts it (Now Playing opens full
+    /// screen, Round 33 P1; the Now Playing tab appears).
     @MainActor
     func testLongPressOffersPlayNextAndPlayLater() throws {
         let (app, remote) = signedIn()
@@ -64,8 +64,11 @@ final class BrowseUITests: XCTestCase {
         for _ in 0..<6 where !play.hasFocus { remote.press(.up) }
         XCTAssertTrue(play.hasFocus)
         remote.press(.select)
-        XCTAssertTrue(app.tabBars.buttons["Now Playing"].waitForExistence(timeout: 15), "Play queued the playlist")
+        // Round 33 P1 (D504): Play opens Now Playing full screen at once; Menu leaves the tab there as the way back.
+        XCTAssertTrue(app.otherElements["tv-now-playing-full-screen"].waitForExistence(timeout: 15), "Play started the playlist")
         XCTAssertGreaterThanOrEqual(library.playlistReads, 1)
+        remote.press(.menu)
+        XCTAssertTrue(app.tabBars.buttons["Now Playing"].waitForExistence(timeout: 15), "Play queued the playlist")
     }
 
     /// Fix round 1 (I4): a song row's long-press Go to Album opens the album's page in the same tab.
@@ -235,7 +238,7 @@ final class TVBrowseLibrary: @unchecked Sendable {
         Data(#"{"subsonic-response":{"status":"ok","version":"1.16.1","type":"navidrome","serverVersion":"0.64.2","openSubsonic":true\#(body)}}"#.utf8)
     }
 
-    private static let songs = #"[{"id":"s1","title":"One","artist":"Sam","album":"North","albumId":"al1","duration":200},{"id":"s2","title":"Two","artist":"Sam","album":"North","albumId":"al1","duration":200}]"#
+    private static let songs = #"[{"id":"s1","title":"One","artist":"Sam","artistId":"ar1","album":"North","albumId":"al1","duration":200},{"id":"s2","title":"Two","artist":"Sam","artistId":"ar1","album":"North","albumId":"al1","duration":200}]"#
 
     private func answer(_ method: String, _ path: String) -> Data {
         if method == "POST", path.hasSuffix("/auth/login") {
@@ -251,6 +254,8 @@ final class TVBrowseLibrary: @unchecked Sendable {
         case "getPlaylist":
             lock.withLock { playlists += 1 }
             return Self.ok(#","playlist":{"id":"p1","name":"Weekly Flow","songCount":2,"duration":400,"owner":"jordan","entry":\#(Self.songs)}"#)
+        case "getArtist":   // Round 33 P1: the artist page's Play and Shuffle (D506)
+            return Self.ok(#","artist":{"id":"ar1","name":"Sam","albumCount":1,"album":[{"id":"al1","name":"North","artist":"Sam","artistId":"ar1","songCount":2,"duration":400}]}"#)
         case "getAlbum":
             lock.withLock { albums += 1 }
             return Self.ok(#","album":{"id":"al1","name":"North","artist":"Sam","songCount":2,"duration":400,"song":\#(Self.songs)}"#)
