@@ -50,8 +50,10 @@ let package = Package(
         .target(name: "MagpieTransfer", dependencies: ["MagpieCore"]),
         .target(name: "MagpieTestSupport", dependencies: ["MagpieCore", "AurralKit", "MagpieTransfer"]),
         // Round 32 T0 (D456): the TV's pure rules (sign-in, and what later TV workstreams add). Never a writer:
-        // no Lidarr, Aurral, slskd, ListenBrainz, Requests, MatchIndex or Search (PD10, scripts/check-writes.sh).
-        .target(name: "TVCore", dependencies: ["MagpieCore", "NavidromeKit", "Browse"]),
+        // no Lidarr, slskd, ListenBrainz, Requests, MatchIndex or Search (PD10, scripts/check-writes.sh).
+        // Round 33 A1 (owner, 2026-12-08; D514): AurralKit for its pure Discover rules (D181 names, D202 identity) and
+        // the saved Aurral sign-in; read only: nothing in TVCore constructs or calls `AurralClient` (check-writes.sh).
+        .target(name: "TVCore", dependencies: ["MagpieCore", "NavidromeKit", "Browse", "AurralKit"]),
         .testTarget(name: "MagpieCoreTests", dependencies: ["MagpieCore", "MagpieTestSupport"]),
         .testTarget(name: "MagpieTransferTests", dependencies: ["MagpieTransfer", "MagpieCore", "MagpieTestSupport"]),
         .testTarget(name: "NavidromeKitTests",
@@ -83,7 +85,7 @@ let package = Package(
                                    "MagpieTestSupport"]),
         // Round 32 T0 (D455, D456).
         .testTarget(name: "BrowseTests", dependencies: ["Browse", "MagpieCore"]),
-        .testTarget(name: "TVCoreTests", dependencies: ["TVCore", "NavidromeKit", "MagpieCore", "MagpieTestSupport"]),
+        .testTarget(name: "TVCoreTests", dependencies: ["TVCore", "NavidromeKit", "MagpieCore", "MagpieTestSupport", "AurralKit"]),
     ],
     swiftLanguageModes: [.v6]
 )
