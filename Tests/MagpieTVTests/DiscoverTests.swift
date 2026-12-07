@@ -462,3 +462,74 @@ private final class MemorySessionStore: TVSessionStoring, @unchecked Sendable {
         #expect(model.discover.split.aurralPlaylistIds.isSubset(of: discoverIds), "nothing left out is unreachable")
     }
 }
+
+/// Round 33 A1 fix round 2 (re-review R1): what launch's saved ids leave out of Playlists is always reachable.
+@MainActor
+@Suite struct TVAurralFixRound2Tests {
+    private let lists = [Playlist(id: "p1", name: "Weekly Flow", songCount: 2, duration: 400),
+                         Playlist(id: "p2", name: "jordan - Chill Mix", songCount: 3, duration: 600),
+                         Playlist(id: "p4", name: "Road Trip", songCount: 5, duration: 1000)]
+
+    /// A TV relaunched with a music-server sign-in, `aurral` saved, and `saved` as the last read's ids.
+    private func relaunched(_ servers: FakeServers, aurral: TVSavedAurral, saved: [String]) throws -> TVModel {
+        let name = "tv-aurral-fix2-\(UUID().uuidString)"
+        let d = UserDefaults(suiteName: name)!
+        d.removePersistentDomain(forName: name)
+        d.set(true, forKey: TVModel.installedKey)
+        d.set(saved, forKey: TVDiscoverModel.savedIdsKey)
+        let session = MemorySessionStore()
+        try session.save(TVSavedSession(source: .navidrome, endpoint: ServerEndpoint(bases: [URL(string: "https://music.example")!]),
+                                        credentials: NavidromeCredentials(username: "jordan", password: "test-password-not-real")))
+        let store = TVMemoryAurralStore()
+        try store.saveAurral(aurral)
+        return TVModel(store: session, transport: servers, defaults: d, aurralStore: store)
+    }
+
+    private let base = URL(string: "https://nas.local:3001")!
+    private let login = AurralLogin(token: "test-token-not-real", expiresAt: nil,
+                                    user: AurralUser(id: 1, username: "jordan", role: "user"))
+
+    /// Saved ids, then a first read whose status lists nothing (the flows deleted in Aurral): every playlist still
+    /// left out of Playlists is a Discover tile, and the saved ids stay as they were.
+    @Test func anEmptyFirstReadShowsWhatItLeavesOut() async throws {
+        let servers = FakeServers()
+        servers.statusBody = #"{"flows":[],"sharedPlaylists":[],"flowStats":{}}"#
+        let model = try relaunched(servers, aurral: TVSavedAurral(base: base, username: "jordan",
+                                                                   password: "test-password-not-real", login: login),
+                                   saved: ["p1", "p2", "gone"])
+        #expect(model.aurral.state == .signedIn)
+        await model.discover.refresh()
+        #expect(model.discover.phase == .loaded)
+        let left = model.discover.split.aurralPlaylistIds
+        let tiles = Set(model.discover.split.items.compactMap { $0.playlist?.id })
+        #expect(left == ["p1", "p2"], "'gone' isn't on the server")
+        #expect(left.isSubset(of: tiles), "every playlist left out of Playlists is in Discover")
+        #expect(model.discover.playlistsShown(lists).map(\.id) == ["p4"])
+        #expect(Set(model.defaults.stringArray(forKey: TVDiscoverModel.savedIdsKey) ?? []) == ["p1", "p2", "gone"])
+    }
+
+    /// A launch asked to sign in again (nothing read, Discover shows only that) hides nothing it can't show.
+    @Test func aSignInAgainLaunchHidesNothingUnreachable() async throws {
+        let servers = FakeServers()
+        let model = try relaunched(servers, aurral: TVSavedAurral(base: base, username: "jordan", password: nil, login: nil),
+                                   saved: ["p1", "p2"])
+        #expect(model.aurral.state == .needsSignIn)
+        await model.discover.refresh()
+        #expect(model.discover.needsSignInOnly)
+        #expect(model.discover.playlistsShown(lists).map(\.id) == ["p1", "p2", "p4"])
+    }
+
+    /// A first read that fails (Aurral down) hides nothing either; while it is still to come, the saved ids keep
+    /// Aurral's out (D185).
+    @Test func aFailedFirstReadHidesNothing() async throws {
+        let servers = FakeServers()
+        servers.statusCode = 500
+        let model = try relaunched(servers, aurral: TVSavedAurral(base: base, username: "jordan",
+                                                                   password: "test-password-not-real", login: login),
+                                   saved: ["p1", "p2"])
+        #expect(model.discover.playlistsShown(lists).map(\.id) == ["p4"], "before the read: the saved ids")
+        await model.discover.refresh()
+        #expect(model.discover.phase == .failed)
+        #expect(model.discover.playlistsShown(lists).map(\.id) == ["p1", "p2", "p4"])
+    }
+}

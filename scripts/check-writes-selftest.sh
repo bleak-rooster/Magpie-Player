@@ -971,6 +971,27 @@ a1_inplace=(
   "Packages/MagpieKit/Sources/AurralKit/AurralClient+Gone.swift|pair|public extension AurralClient { @available(macOS 10.15, *) func plantedWrite() async {} }|||TV/TVModel.swift|||        await client.plantedWrite()"
   "Packages/MagpieKit/Sources/AurralKit/AurralClient+Gone.swift|pair|extension AurralClient { package func plantedPackage() async {} }|||TV/TVModel.swift|||        await client.plantedPackage()"
   "Packages/MagpieKit/Sources/AurralKit/AurralClient+Gone.swift|pair|extension AurralClient { public var plantedVar: Int { get async { 0 } } }|||TV/TVModel.swift|||        _ = await client.plantedVar"
+  # A1 fix round 2 (N1): a regex literal holding a quote, extended and bare, ahead of a write.
+  "TV/Aurral/TVAurral.swift|append|        let planted = #/\"/#; _ = try await client.startFlow(\"f1\")"
+  "TV/Aurral/TVAurral.swift|append|        let planted = /\"/; _ = try await client.retrySong(playlistId: p, jobId: j)"
+  # A1 fix round 2 (N2): a raw client on the line of a `transport: HTTPTransport` parameter; the guard unwrapped; the
+  # guard's inner transport no longer private.
+  "TV/Aurral/TVAurral.swift|append|    func planted(transport: HTTPTransport) -> AurralClient { AurralClient(base: base, session: session, transport: transport) }"
+  "TV/TVModel.swift|append|        let planted = guarded.inner"
+  "TV/Aurral/TVAurralReadOnlyTransport.swift|sed|s#^    private let inner: HTTPTransport\$#    let inner: HTTPTransport#"
+  # A1 fix round 2 (N3): an extra allowed call in another spelling, and a check that lets more through.
+  "TV/Aurral/TVAurralReadOnlyTransport.swift|sed|s#Pair(\"GET\", \"api/health\"),#Pair(\"GET\", \"api/health\"), Pair(\"GET\",\"api/playlists/jobs\"),#"
+  "TV/Aurral/TVAurralReadOnlyTransport.swift|sed|s#Pair(\"GET\", \"api/health\"),#Pair(\"GET\", \"api/health\"), .init(\"GET\", \"api/playlists/jobs\"),#"
+  "TV/Aurral/TVAurralReadOnlyTransport.swift|sed|s#guard Self.allowed.contains(Pair(method, path)) else#guard Self.allowed.contains(Pair(method, path)) || method == \"GET\" else#"
+  # A1 fix round 2 (m1): a member AurralKit adds as `extension AurralKit.AurralClient`, as a static closure, or with
+  # its name on the next line; a typealias of AurralClient in AurralKit.
+  "Packages/MagpieKit/Sources/AurralKit/AurralClient+Gone.swift|pair|extension AurralKit.AurralClient { public func plantedQualified() async {} }|||TV/TVModel.swift|||        await client.plantedQualified()"
+  "Packages/MagpieKit/Sources/AurralKit/AurralClient+Gone.swift|pair|public extension AurralClient { static let plantedClosure: @Sendable () -> Void = {} }|||TV/Aurral/TVAurral.swift|||        AurralClient.plantedClosure()"
+  "Packages/MagpieKit/Sources/AurralKit/AurralClient+Gone.swift|pair|public extension AurralClient { func\\n    plantedNextLine() async {} }|||TV/TVModel.swift|||        await client.plantedNextLine()"
+  "Packages/MagpieKit/Sources/AurralKit/AurralClient+Gone.swift|append|public typealias PlantedClient = AurralClient"
+  # A1 fix round 2 (m2): `me` and `bootstrap` are off the allow-list now (the guard refuses their routes).
+  "TV/Aurral/TVAurral.swift|append|        _ = try await client.bootstrap()"
+  "TV/Aurral/TVAurral.swift|append|        _ = try await client.me()"
 )
 for entry in "${a1_inplace[@]}"; do
   rel="${entry%%|*}" rest="${entry#*|}"
@@ -986,7 +1007,7 @@ for entry in "${a1_inplace[@]}"; do
       first="${text%%|||*}" second="${text#*|||}"
       file2="$work/${second%%|||*}"
       cp "$file2" "$file2.orig"
-      printf '%s\n' "$first" >> "$file"
+      printf '%b\n' "$first" >> "$file"   # fix round 2: `\n` in the AurralKit part (a name on the next line)
       printf '%s\n' "${second#*|||}" >> "$file2"
     elif [ "$mode" = append ]; then printf '%s\n' "$text" >> "$file"
     else sed -i '' "$text" "$file"; fi

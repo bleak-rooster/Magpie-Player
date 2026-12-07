@@ -12,9 +12,10 @@ import TVCore
 /// ends it (2.10 has no refresh route).
 ///
 /// **The one file the TV makes and calls an `AurralClient` in** (`scripts/check-writes.sh`, D519): only the reads on
-/// the allow-list (sign-in and sign-out of the session, `health`, `status`; `me` and `bootstrap` are allowed and not
-/// needed yet). Nothing here downloads, retries, refreshes, creates, edits or deletes. Every request goes through the
-/// TV's own transport (`TVModel.transport`: ephemeral, no URL cache, no cookies), as the music server's do.
+/// the allow-list (sign-in and sign-out of the session, `health`, `status`: exactly what `TVAurralReadOnlyTransport`
+/// lets through, fix round 2). Nothing here downloads, retries, refreshes, creates, edits or deletes. Every request goes
+/// through the TV's own transport (`TVModel.transport`: ephemeral, no URL cache, no cookies), as the music server's do,
+/// wrapped in that run-time guard.
 @MainActor @Observable
 final class TVAurral {
     enum State: Equatable {
