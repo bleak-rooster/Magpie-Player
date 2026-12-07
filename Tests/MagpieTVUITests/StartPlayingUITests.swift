@@ -82,7 +82,58 @@ final class StartPlayingUITests: XCTestCase {
         assertBackOnPage(play, app, remote)
     }
 
+    /// Queue and Lyrics (Round 33 N1) open over the full-screen Now Playing, and Menu steps back one at a time: to Now
+    /// Playing, then to the page.
+    @MainActor
+    func testQueueAndLyricsOpenFromTheFullScreenNowPlaying() throws {
+        let (app, remote) = signedIn()
+        openPlaylist(app, remote)
+        let play = app.buttons["tv-page-play"]
+        focusPageButton(play, app, remote)
+        remote.press(.select)
+        assertNowPlayingFullScreen(app, shuffle: "Off")
+        let cover = app.otherElements["tv-now-playing-full-screen"]
+        let playPause = app.buttons["tv-now-playing-play-pause"]
+
+        focusSideways(app.buttons["tv-now-playing-queue"], remote)
+        remote.press(.select)
+        XCTAssertTrue(app.buttons["tv-queue-row-s1"].waitForExistence(timeout: 10), "the queue opened")
+        XCTAssertTrue(app.buttons["tv-queue-row-s2"].exists)
+        remote.press(.menu)
+        XCTAssertTrue(waitGone(app.buttons["tv-queue-row-s1"]), "Menu closed the queue")
+        XCTAssertTrue(cover.exists && playPause.waitForExistence(timeout: 10), "back on Now Playing, still full screen")
+
+        focusSideways(app.buttons["tv-now-playing-lyrics"], remote)
+        remote.press(.select)
+        let lyrics = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH %@", "tv-lyrics-")).firstMatch
+        XCTAssertTrue(lyrics.waitForExistence(timeout: 10), "the lyrics opened")
+        remote.press(.menu)
+        XCTAssertTrue(waitGone(lyrics), "Menu closed the lyrics")
+        XCTAssertTrue(cover.exists && playPause.waitForExistence(timeout: 10), "back on Now Playing, still full screen")
+
+        remote.press(.menu)
+        assertBackOnPage(play, app, remote)
+    }
+
     // MARK: - Checks
+
+    @MainActor
+    private func waitGone(_ element: XCUIElement, timeout: TimeInterval = 10) -> Bool {
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: element)
+        return XCTWaiter().wait(for: [gone], timeout: timeout) == .completed
+    }
+
+    @MainActor
+    private func focusSideways(_ element: XCUIElement, _ remote: XCUIRemote,
+                               file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(element.waitForExistence(timeout: 10), file: file, line: line)
+        for direction in [XCUIRemote.Button.right, .left] {
+            for _ in 0..<8 where !element.hasFocus { remote.press(direction) }
+            if element.hasFocus { return }
+        }
+        XCTAssertTrue(element.hasFocus, "couldn't focus \(element)", file: file, line: line)
+    }
 
     /// Now Playing covers the screen (the presented screen, not the tab) with shuffle in words.
     @MainActor
