@@ -3,6 +3,9 @@ import SwiftUI
 /// Round 32 T1 (owner, 2026-12-06): set-up until signed in, then the tabs along the top (plan §5.2; D463): Now Playing
 /// (only while something is queued), Home, Playlists, Library, Search (the system search tab), Settings. Launch opens
 /// Home. Each tab's screen is its own file under `TV/Screens/<Tab>/`, owned by a later workstream.
+/// Round 33 P1 (owner, 2026-12-08; R2, D504, D505): music started from browsing opens Now Playing full screen over the
+/// tabs at once; Menu comes back to the page. The Now Playing tab (shown while something is queued) is the way back,
+/// and now sits between Search and Settings.
 struct TVRootView: View {
     @Environment(TVModel.self) private var model
 
@@ -24,10 +27,6 @@ private struct TVTabs: View {
 
     var body: some View {
         TabView(selection: $selection) {
-            if model.nowPlaying.hasQueue {
-                Tab("Now Playing", systemImage: "play.circle", value: TVTab.nowPlaying) { TVNowPlayingScreen() }
-                    .accessibilityIdentifier("tv-tab-now-playing")
-            }
             Tab("Home", systemImage: "house", value: TVTab.home) { TVHomeScreen() }
                 .accessibilityIdentifier("tv-tab-home")
             Tab("Playlists", systemImage: "music.note.list", value: TVTab.playlists) { TVPlaylistsScreen() }
@@ -36,6 +35,13 @@ private struct TVTabs: View {
                 .accessibilityIdentifier("tv-tab-library")
             Tab(value: TVTab.search, role: .search) { TVSearchScreen() }
                 .accessibilityIdentifier("tv-tab-search")
+            // Round 33 P1 (D505): after every tab music starts from. The system matches a tab's screen by its place
+            // in the bar, so a tab appearing ahead of a page rebuilds that tab and loses its page: with Now Playing
+            // first, the first song started from an album or playlist sent Menu back to the tab's root.
+            if model.nowPlaying.hasQueue {
+                Tab("Now Playing", systemImage: "play.circle", value: TVTab.nowPlaying) { TVNowPlayingScreen() }
+                    .accessibilityIdentifier("tv-tab-now-playing")
+            }
             Tab("Settings", systemImage: "gearshape", value: TVTab.settings) { TVSettingsScreen() }
                 .accessibilityIdentifier("tv-tab-settings")
         }
@@ -44,6 +50,8 @@ private struct TVTabs: View {
             if !queued, selection == .nowPlaying { selection = .home }
         }
         .tvSettingsOffer()   // Round 32 T4 (D481): "Use settings from your iPhone?" once after signing in
+        // Round 33 P1 (D504, D505): music started from browsing opens Now Playing full screen; the tab stays the way back.
+        .tvNowPlayingCover(model)
     }
 }
 

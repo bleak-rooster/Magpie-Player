@@ -5,6 +5,8 @@ import TVCore
 /// Round 32 T2 (owner, 2026-12-06): every way browsing starts music (plan §5.4, §5.5; D471): Play, Shuffle, Play Next,
 /// Play Later. The one place T2's screens call the player (`TVNowPlayingModel.player`, which Round 32 T3 owns), so the
 /// call sites stay few. A find started here is no longer New on this TV (D470).
+/// Round 33 P1 (owner, 2026-12-08; R2, D504): Play and Shuffle (and so a song's Select, a long-press Play or Shuffle,
+/// Home, Search, Finds and Discover) open Now Playing full screen at once; Play Next and Play Later don't.
 @MainActor
 struct TVPlay {
     let model: TVModel
@@ -27,11 +29,13 @@ struct TVPlay {
 
     func playNext(_ songs: [Song]) {
         guard !songs.isEmpty else { return }
+        model.addingStartsNothing()   // Round 33 P1 (D504)
         model.nowPlaying.player.playNext(songs)
     }
 
     func playLater(_ songs: [Song]) {
         guard !songs.isEmpty else { return }
+        model.addingStartsNothing()   // Round 33 P1 (D504)
         model.nowPlaying.player.addToEnd(songs)
     }
 

@@ -68,4 +68,20 @@ import TVCore
         #expect(!model.nowPlaying.hasQueue)
         #expect(!model.showsNowPlaying)
     }
+
+    /// An ask left over from a queue that ran out never opens Now Playing for a later Play Next or Play Later.
+    @Test func aStaleAskDoesntOpenForPlayNext() {
+        let model = model()
+        TVPlay(model: model).play(songs)
+        model.nowPlaying.player.play([], startAt: 0)
+        TVPlay(model: model).playNext(songs)
+        #expect(model.nowPlaying.hasQueue)
+        #expect(!model.showsNowPlaying)
+        model.nowPlaying.player.play([], startAt: 0)
+        TVPlay(model: model).play(songs)
+        model.nowPlaying.player.play([], startAt: 0)
+        TVPlay(model: model).playLater(songs)
+        #expect(!model.showsNowPlaying)
+        model.nowPlaying.player.play([], startAt: 0)
+    }
 }
