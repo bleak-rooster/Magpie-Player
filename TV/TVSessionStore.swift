@@ -30,3 +30,24 @@ struct TVSessionStore: TVSessionStoring {
         try keychain.remove(Self.sessionKey)
     }
 }
+
+/// Round 33 A1 (owner, 2026-12-08, R4; D514): the TV's Aurral sign-in beside the music server's: the same Keychain store
+/// (its one pinned service, `AfterFirstUnlockThisDeviceOnly`, never synchronizable), its own key. Forgotten at Aurral's
+/// Sign Out, at the music server's, and by the reinstall clear (H2).
+extension TVSessionStore: TVAurralStoring {
+    static let aurralKey = "tv.aurral"
+
+    func saveAurral(_ saved: TVSavedAurral) throws {
+        try keychain.set(JSONEncoder().encode(saved), for: Self.aurralKey)
+    }
+
+    /// Nil when nothing is saved, the Keychain can't be read, or what's there doesn't decode.
+    func loadAurral() -> TVSavedAurral? {
+        guard let data = try? keychain.get(Self.aurralKey) else { return nil }
+        return try? JSONDecoder().decode(TVSavedAurral.self, from: data)
+    }
+
+    func clearAurral() throws {
+        try keychain.remove(Self.aurralKey)
+    }
+}

@@ -16,6 +16,7 @@ struct TVRootView: View {
 
 enum TVTab: Hashable {
     case nowPlaying, home, playlists, library, search, settings
+    case discover   // Round 33 A1 (D515)
 }
 
 private struct TVTabs: View {
@@ -32,6 +33,12 @@ private struct TVTabs: View {
                 .accessibilityIdentifier("tv-tab-home")
             Tab("Playlists", systemImage: "music.note.list", value: TVTab.playlists) { TVPlaylistsScreen() }
                 .accessibilityIdentifier("tv-tab-playlists")
+            // Round 33 A1 (owner, 2026-12-08, R4; D515): Discover, after Playlists, only while Aurral is signed in.
+            if model.discover.isShown {
+                Tab("Discover", systemImage: "sparkles", value: TVTab.discover) { TVDiscoverScreen() }
+                    .accessibilityIdentifier("tv-tab-discover")
+            }
+            // Round 33 A1 end
             Tab("Library", systemImage: "square.stack", value: TVTab.library) { TVLibraryScreen() }
                 .accessibilityIdentifier("tv-tab-library")
             Tab(value: TVTab.search, role: .search) { TVSearchScreen() }
@@ -42,6 +49,10 @@ private struct TVTabs: View {
         // Round 32 T3 hook: when the queue empties while Now Playing is chosen, go back to Home.
         .onChange(of: model.nowPlaying.hasQueue) { _, queued in
             if !queued, selection == .nowPlaying { selection = .home }
+        }
+        // Round 33 A1 (D515): Discover goes when Aurral signs out; its tab, if chosen, gives way to Home.
+        .onChange(of: model.discover.isShown) { _, shown in
+            if !shown, selection == .discover { selection = .home }
         }
         .tvSettingsOffer()   // Round 32 T4 (D481): "Use settings from your iPhone?" once after signing in
     }

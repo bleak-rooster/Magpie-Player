@@ -4,6 +4,8 @@ import TVCore
 
 /// Round 32 T2 (owner, 2026-12-06): Playlists (plan §5.5; D467). Every playlist this account sees, flows included as
 /// the server names them (Q5), six across; All / Yours, starting on the phone's choice once transferred.
+/// Round 33 A1 (owner, 2026-12-08, R4; D516): while Aurral is signed in, without Aurral's flows and playlists (they're
+/// in Discover: the phone's rule, D185, D189); unchanged otherwise.
 struct TVPlaylistsScreen: View {
     @Environment(TVModel.self) private var model
 
@@ -23,7 +25,8 @@ struct TVPlaylistsScreen: View {
                     case .loading: TVLoadingView()
                     case .failed: TVUnreachableView { await library.loadPlaylists() }
                     case .loaded(let all):
-                        let lists = show.filter(all, username: model.session?.credentials.username ?? "")
+                        let lists = show.filter(model.discover.playlistsShown(all),   // Round 33 A1 (D516)
+                                                username: model.session?.credentials.username ?? "")
                         if lists.isEmpty {
                             TVEmptyView(title: show == .all ? TVBrowseCopy.noPlaylistsTitle : TVBrowseCopy.noYourPlaylistsTitle,
                                         line: TVBrowseCopy.noPlaylistsLine, symbol: "music.note.list")
@@ -41,6 +44,7 @@ struct TVPlaylistsScreen: View {
         }
         .accessibilityIdentifier("tv-playlists")
         .task(id: library.client.map(ObjectIdentifier.init)) { await library.loadPlaylists() }
+        .task(id: model.aurral.generation) { await model.discover.refresh() }   // Round 33 A1 (D516)
     }
 }
 
