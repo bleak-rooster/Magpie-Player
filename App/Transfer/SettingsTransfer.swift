@@ -81,13 +81,18 @@ import UIKit
     @ObservationIgnored private var pending: Task<Void, Never>?
     /// The snapshot waiting for the quiet time to end.
     @ObservationIgnored private var pendingSnapshot: SettingsSnapshot?
-    /// What this install last published (or found already published).
-    @ObservationIgnored private var lastPublished: SettingsSnapshot?
+    /// What this install last published (or found already published). Round 33 S1 hook: read by Replace (D500).
+    @ObservationIgnored private(set) var lastPublished: SettingsSnapshot?
     /// This install's own record has been read (off the main actor) at start.
     @ObservationIgnored private var ownLoaded = false
-    /// The signed-in account's key, derived off the main actor, and the account it is for.
-    @ObservationIgnored private var accountKey: (scope: String, key: SnapshotAccountKey)?
-    @ObservationIgnored private var deriving: String?
+    /// The signed-in account's key, derived off the main actor, and the account it is for. Round 33 S1 hook: Replace
+    /// derives it when sharing was off (D500).
+    @ObservationIgnored var accountKey: (scope: String, key: SnapshotAccountKey)?
+    /// The account C1's derivation is on its way for. Round 33 S1 hook (fix round 1, M1): Replace clears it once it
+    /// keeps its own key for that account, so the derivation still on its way bails at its guard (D500).
+    @ObservationIgnored var deriving: String?
+    /// Round 33 S1 hook (fix round 1, M6), tests only: runs when Replace's key is derived, before it is kept or used.
+    @ObservationIgnored var replaceKeyDerived: (@MainActor () async -> Void)?
     @ObservationIgnored private var lastSession: SessionMark?
     /// Fix round 1: the first sign-in found nothing yet; another device's snapshot arriving now is still offered.
     @ObservationIgnored private var offerOpen: Task<Void, Never>?
@@ -202,7 +207,8 @@ import UIKit
         publish(snapshot)
     }
 
-    private func publish(_ snapshot: SettingsSnapshot) {
+    /// Round 33 S1 hook: Replace publishes through here too (`SettingsTransfer+Replace.swift`, D500).
+    func publish(_ snapshot: SettingsSnapshot) {
         guard shelf.publish(SnapshotRecord(at: now(), device: device, body: snapshot), installId: installId) else { return }
         lastPublished = snapshot
         cloud.synchronize()
@@ -238,7 +244,8 @@ import UIKit
         }
     }
 
-    private func cancelPending() {
+    /// Round 33 S1 hook: Replace cancels a waiting publish before publishing now (`SettingsTransfer+Replace.swift`, D500).
+    func cancelPending() {
         pending?.cancel()
         pending = nil
         pendingSnapshot = nil

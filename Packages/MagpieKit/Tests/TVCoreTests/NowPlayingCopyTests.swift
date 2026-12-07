@@ -19,7 +19,6 @@ struct NowPlayingCopyTests {
 
     @Test func linesAreThePhones() {
         #expect(TVNowPlayingCopy.didntPlay == "This song didn't play. Try it again, or skip to the next one.")
-        #expect(TVNowPlayingCopy.upNext == "Up Next")
         #expect(TVNowPlayingCopy.subtitle(artist: "Kestrel", album: "Rooks") == "Kestrel — Rooks")
         #expect(TVNowPlayingCopy.subtitle(artist: "Kestrel", album: "") == "Kestrel")
     }

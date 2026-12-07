@@ -27,6 +27,8 @@ final class TVNowPlayingModel {
     /// Round 32 T3 (D474): the library chosen as Finds (T4 sets it from Settings › Libraries or the iPhone's
     /// settings). Nil: not known, and nothing is marked as a find.
     var findsLibraryId: Int?
+    /// Round 33 N1 (D510): the Lyrics view's words, read from the session's client and kept in memory only.
+    let lyrics = TVLyricsLoader()
 
     /// Fix round 1 (M5): one cover size for the screen, its background and Control Center (one cached image).
     static let coverSize = 640
@@ -68,6 +70,8 @@ final class TVNowPlayingModel {
                         scrobbleRule: scrobbleRule)
         // Fix round 1 (M1): a scrub marker seeks only the song it was placed on.
         scrub.currentEntry = { [weak player] in player?.queue.current?.id }
+        // Round 33 N1 (D510): a read on the session's current client (nil signed out: no lyrics).
+        lyrics.fetch = { [clients] id in try await clients.client?.lyrics(songId: id) }
         if publishesToSystem { publish() }
     }
 
@@ -90,6 +94,7 @@ final class TVNowPlayingModel {
         if client == nil { player.play([], startAt: 0) }   // signing out stops the music
         clients.set(client)
         artwork.sessionChanged(client: client)   // H1: the old account's covers leave memory
+        lyrics.clear()   // Round 33 N1 (D510): and its lyrics
         #if DEBUG
         if client != nil { seedUITestQueue() }   // Round 32 T3 (D476): UI tests only
         #endif
