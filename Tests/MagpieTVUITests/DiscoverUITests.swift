@@ -23,12 +23,12 @@ final class DiscoverUITests: XCTestCase {
     func testDiscoverShowsAFlowAndOpensIt() throws {
         let (app, remote) = signedIn()
         let discover = app.tabBars.buttons["Discover"]
-        XCTAssertTrue(discover.waitForExistence(timeout: 20), "Discover appears once Aurral is signed in")
+        XCTAssertTrue(discover.waitForExistence(timeout: 20), "the Discover tab")
         focusTab(discover, remote)
-        remote.press(.down)
 
         let flow = app.buttons["tv-discover-f1"]
-        XCTAssertTrue(flow.waitForExistence(timeout: 15), "the flow's tile")
+        XCTAssertTrue(flow.waitForExistence(timeout: 20), "the flow's tile, once Aurral is signed in")
+        remote.press(.down)
         XCTAssertTrue(app.buttons["tv-discover-s1"].exists, "the Aurral playlist's tile, in the same grid")
         XCTAssertTrue(app.buttons["tv-discover-f2"].exists, "a flow still being made has a tile that says so")
         XCTAssertTrue(app.buttons["tv-discover-f2"].label.contains("Not ready yet"))
@@ -44,12 +44,48 @@ final class DiscoverUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(fakes.playlistReads, 1)
         attach("A1-discover-page", app)
 
+        // Fix round 1: Play opens Now Playing full screen (P1), Menu comes back; then the tab bar with something queued
+        // shows every tab unclipped, Search and Settings as icons named for VoiceOver.
+        let play = app.buttons["tv-page-play"]
+        for _ in 0..<8 where !play.hasFocus && !app.buttons["tv-page-shuffle"].hasFocus { remote.press(.up) }
+        for _ in 0..<3 where !play.hasFocus { remote.press(.left) }
+        XCTAssertTrue(play.hasFocus, "Play has focus")
+        remote.press(.select)
+        XCTAssertTrue(app.otherElements["tv-now-playing-full-screen"].waitForExistence(timeout: 15), "Now Playing opened")
         remote.press(.menu)
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"),
+                                             object: app.otherElements["tv-now-playing-full-screen"])
+        XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 10), .completed, "Menu closed Now Playing")
+        remote.press(.menu)
+        XCTAssertTrue(flow.waitForExistence(timeout: 10), "Menu goes back to Discover")
+        for _ in 0..<8 where !app.tabBars.buttons.allElementsBoundByIndex.contains(where: \.hasFocus) { remote.press(.up) }
+        let bar = app.tabBars.firstMatch
+        let names = ["Home", "Playlists", "Discover", "Library", "Search", "Now Playing", "Settings"]
+        for name in names {
+            let tab = app.tabBars.buttons[name]
+            XCTAssertTrue(tab.waitForExistence(timeout: 10), "the \(name) tab")
+            XCTAssertTrue(bar.frame.contains(tab.frame), "\(name) isn't clipped")
+        }
+        let order = names.map { app.tabBars.buttons[$0].frame.minX }
+        XCTAssertEqual(order, order.sorted(), "Home, Playlists, Discover, Library, Search, Now Playing, Settings")
+        // The bar is centred and scrolls what doesn't fit: every tab in sight means the first and last are centred.
+        let screen = app.windows.firstMatch.frame
+        let first = app.tabBars.buttons["Home"].frame, last = app.tabBars.buttons["Settings"].frame
+        XCTAssertLessThan(abs((first.minX + last.maxX) / 2 - screen.midX), 60, "the tabs fit the bar: none scrolled away")
+        XCTAssertLessThanOrEqual(last.maxX, screen.maxX - 90, "Settings is on screen, inside the safe area")
+        attach("A1-tab-bar-queued", app)
+
+        remote.press(.down)
         XCTAssertTrue(flow.waitForExistence(timeout: 10), "Menu goes back to Discover")
         focusTab(app.tabBars.buttons["Playlists"], remote)
         XCTAssertTrue(app.buttons["tv-playlist-p4"].waitForExistence(timeout: 15), "your own playlist stays in Playlists")
         XCTAssertFalse(app.buttons["tv-playlist-p1"].exists, "the flow's playlist is in Discover, not Playlists")
         XCTAssertFalse(app.buttons["tv-playlist-p2"].exists, "the Aurral playlist's too")
+        // Fix round 1 (I2): Home's Playlists shelf leaves them out too.
+        focusTab(app.tabBars.buttons["Home"], remote)
+        XCTAssertTrue(app.buttons["tv-playlist-p4"].waitForExistence(timeout: 15), "your own playlist on Home")
+        XCTAssertFalse(app.buttons["tv-playlist-p1"].exists, "the flow's playlist isn't on Home's shelf")
+        XCTAssertFalse(app.buttons["tv-playlist-p2"].exists)
         XCTAssertEqual(fakes.aurralWrites, [], "nothing but sign-in went to Aurral as a POST")
     }
 

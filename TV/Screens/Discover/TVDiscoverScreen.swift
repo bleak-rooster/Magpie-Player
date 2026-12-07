@@ -4,7 +4,11 @@ import TVCore
 
 /// Round 33 A1 (owner, 2026-12-08, R4): Discover on the TV (D515, D517, D518): the user's Aurral flows and Aurral
 /// playlists together in one grid, six across, each with the cover of the playlist Aurral made on the music server
-/// (through `TVArtwork`: no Aurral image proxy). Select opens its songs. Shown only while Aurral is signed in.
+/// (through `TVArtwork`: no Aurral image proxy). Select opens its songs.
+/// Fix round 1 (controller ruling, tab bar): the tab is always there while signed in; without Aurral it says plainly
+/// that connecting Aurral in Settings › Aurral shows your flows and Aurral playlists here (nothing to press), and with
+/// an Aurral library that Discover isn't available. Asked to sign in again before anything was read, it shows only
+/// that (task review M2).
 /// Nothing here downloads, retries, refreshes, creates, edits or deletes: the only buttons play music (on the page) or
 /// read again (Try Again, when Discover never answered).
 struct TVDiscoverScreen: View {
@@ -15,12 +19,26 @@ struct TVDiscoverScreen: View {
         TVTabStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 40) {
-                    if model.aurral.state == .needsSignIn {
-                        Label(TVDiscoverCopy.signInAgain, systemImage: "person.crop.circle.badge.exclamationmark")
-                            .foregroundStyle(.secondary)
+                    if model.session?.source == .aurral {
+                        TVEmptyView(title: TVDiscoverCopy.aurralLibraryTitle, line: TVDiscoverCopy.aurralLibraryLine,
+                                    symbol: "sparkles")
+                            .accessibilityIdentifier("tv-discover-aurral-library")
+                    } else if !discover.isActive {
+                        TVEmptyView(title: TVDiscoverCopy.notConnectedTitle, line: TVDiscoverCopy.notConnectedLine,
+                                    symbol: "sparkles")
+                            .accessibilityIdentifier("tv-discover-not-connected")
+                    } else if discover.needsSignInOnly {
+                        TVEmptyView(title: TVDiscoverCopy.signInAgainTitle, line: TVDiscoverCopy.signInAgain,
+                                    symbol: "person.crop.circle.badge.exclamationmark")
                             .accessibilityIdentifier("tv-discover-sign-in-again")
+                    } else {
+                        if model.aurral.state == .needsSignIn {
+                            Label(TVDiscoverCopy.signInAgain, systemImage: "person.crop.circle.badge.exclamationmark")
+                                .foregroundStyle(.secondary)
+                                .accessibilityIdentifier("tv-discover-sign-in-again")
+                        }
+                        content(discover)
                     }
-                    content(discover)
                 }
                 .padding(.horizontal, 80)
                 .padding(.vertical, 60)
@@ -50,7 +68,7 @@ struct TVDiscoverScreen: View {
             if items.isEmpty {
                 TVEmptyView(title: TVDiscoverCopy.noneTitle, line: TVDiscoverCopy.noneLine, symbol: "sparkles")
             } else {
-                LazyVGrid(columns: Array(repeating: GridItem(.fixed(260), spacing: 40), count: 6),
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(260), spacing: 40, alignment: .top), count: 6),
                           alignment: .leading, spacing: 48) {
                     ForEach(items) { TVDiscoverCard(item: $0) }
                 }
@@ -75,7 +93,7 @@ struct TVDiscoverCard: View {
             .frame(width: size)
         }
         .buttonStyle(.borderless)
-        .accessibilityLabel("\(item.name), \(item.line)")
+        .accessibilityLabel(item.accessibilityLabel)   // fix round 1 (task review M6): the kind first
         .accessibilityIdentifier("tv-discover-\(item.id)")
     }
 }

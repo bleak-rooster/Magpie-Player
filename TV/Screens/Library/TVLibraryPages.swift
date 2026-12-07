@@ -24,6 +24,8 @@ struct TVArtistPage: View {
     let artist: Artist
     /// The Play or Shuffle being gathered (fix round 1, M1): a second press cancels the first.
     @State private var gathering: Task<Void, Never>?
+    /// Round 33 A1 fix round 1 (P1 review M1): the page's life; a gather finishing after it has gone starts nothing.
+    @State private var life = TVStartLife()
 
     /// Fix round 1 (M1): Play and Shuffle gather at most this many releases' songs.
     static let maxReleases = 30
@@ -78,15 +80,23 @@ struct TVArtistPage: View {
             }
         }
         .accessibilityIdentifier("tv-artist-page")
+        // Round 33 A1 fix round 1 (P1 review M1): leaving the page stops a Play or Shuffle still gathering its songs.
+        .onAppear { life.appear() }
+        .onDisappear {
+            life.disappear()
+            gathering?.cancel()
+            gathering = nil
+        }
     }
 
     private func gather(_ loaded: Loaded, _ action: @escaping @MainActor (TVPlay, [Song]) -> Void) {
         gathering?.cancel()
-        let play = TVPlay(model: model)
+        let play = TVPlay(model: model), life = life, library = model.library
         gathering = Task {
             let songs = await allSongs(loaded)
             guard !Task.isCancelled else { return }
-            action(play, songs)
+            TVStartLife.finish(songs, startsMusic: true, alive: life.isAlive,
+                               notice: { library.notice = TVBrowseCopy.couldNotPlay }, action: { action(play, $0) })
         }
     }
 

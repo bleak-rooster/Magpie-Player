@@ -56,24 +56,45 @@ enum TVPlayable {
     case songs([Song])
 }
 
+/// Round 33 A1 fix round 1 (P1 review M1): whether the page (or tile) music was asked for from is still on screen. A
+/// Play or Shuffle whose songs arrive after it has gone (Menu pressed, another tab chosen) starts nothing, so Now
+/// Playing never opens over a page the owner has left.
+@MainActor final class TVStartLife {
+    private(set) var isAlive = true
+
+    func appear() { isAlive = true }
+    func disappear() { isAlive = false }
+
+    /// The one rule: no songs says so; songs that would start music (Play, Shuffle) start only while alive; adding to
+    /// the queue (Play Next, Play Later) opens nothing, so it goes ahead.
+    static func finish(_ songs: [Song], startsMusic: Bool, alive: Bool, notice: () -> Void, action: ([Song]) -> Void) {
+        if songs.isEmpty { notice(); return }
+        guard alive || !startsMusic else { return }
+        action(songs)
+    }
+}
+
 /// Round 32 T2 (D471): an album's or playlist's long-press: Play, Shuffle, Play Next, Play Later.
 struct TVPlayMenu: View {
     @Environment(TVModel.self) private var model
     let item: TVPlayable
+    /// Round 33 A1 fix round 1 (P1 review M1): the tile's life; nil: always alive.
+    var life: TVStartLife?
 
     var body: some View {
-        Button(TVBrowseCopy.play, systemImage: "play.fill") { run { $0.play($1) } }
-        Button(TVBrowseCopy.shuffle, systemImage: "shuffle") { run { $0.shuffle($1) } }
-        Button(TVBrowseCopy.playNext, systemImage: "text.line.first.and.arrowtriangle.forward") { run { $0.playNext($1) } }
-        Button(TVBrowseCopy.playLater, systemImage: "text.line.last.and.arrowtriangle.forward") { run { $0.playLater($1) } }
+        Button(TVBrowseCopy.play, systemImage: "play.fill") { run(starts: true) { $0.play($1) } }
+        Button(TVBrowseCopy.shuffle, systemImage: "shuffle") { run(starts: true) { $0.shuffle($1) } }
+        Button(TVBrowseCopy.playNext, systemImage: "text.line.first.and.arrowtriangle.forward") { run(starts: false) { $0.playNext($1) } }
+        Button(TVBrowseCopy.playLater, systemImage: "text.line.last.and.arrowtriangle.forward") { run(starts: false) { $0.playLater($1) } }
     }
 
     /// Fix round 1 (M6): when the songs can't be read, the tab says so for a moment instead of doing nothing.
-    private func run(_ action: @escaping @MainActor (TVPlay, [Song]) -> Void) {
-        let play = TVPlay(model: model), item = item, library = model.library
+    private func run(starts: Bool, _ action: @escaping @MainActor (TVPlay, [Song]) -> Void) {
+        let play = TVPlay(model: model), item = item, library = model.library, life = life
         Task { @MainActor in
             let songs = await play.songs(of: item)
-            if songs.isEmpty { library.notice = TVBrowseCopy.couldNotPlay } else { action(play, songs) }
+            TVStartLife.finish(songs, startsMusic: starts, alive: life?.isAlive ?? true,
+                               notice: { library.notice = TVBrowseCopy.couldNotPlay }, action: { action(play, $0) })
         }
     }
 }
