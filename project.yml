@@ -169,6 +169,8 @@ targets:
         product: TVCore
       - package: MagpieKit   # Round 32 T4 hook: C1's settings snapshot, read-only on the TV (D481)
         product: MagpieTransfer
+      - package: MagpieKit   # Round 33 A1 (D519): Aurral sign-in and Discover, read only (TV/Aurral/TVAurral.swift)
+        product: AurralKit
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.bleak-rooster.magpie

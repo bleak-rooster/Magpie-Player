@@ -117,7 +117,11 @@ check_variant testflight-carplay yes
 # the TV family only, background audio, the Local Network line and the phone's ATS; signed with the iCloud key-value
 # entitlement and never the car's; the layered icon and both top shelf images compiled in; and none of the
 # write-capable or request modules linked (PD10: the TV links no writer).
-tv_forbidden_modules=(LidarrKit AurralKit SlskdKit Requests MatchIndex Search ListenBrainzKit)
+# Round 33 A1 (owner, 2026-12-08, R4; D519): PD10 amended for Aurral alone: AurralKit is linked now (the TV's Aurral
+# sign-in and Discover), read only. What the TV calls of it is pinned in the sources (scripts/check-writes.sh: one file
+# makes and calls an AurralClient, reads on an allow-list only); a linked module's symbols can't tell a read from a
+# write, so it leaves this list rather than be checked here.
+tv_forbidden_modules=(LidarrKit SlskdKit Requests MatchIndex Search ListenBrainzKit)
 check_tv() {
   local archive="$out/testflight-tvos/Magpie.xcarchive"
   local app="$archive/Products/Applications/Magpie.app"

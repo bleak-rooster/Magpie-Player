@@ -2008,6 +2008,7 @@ Packages/MagpieKit/Sources/Requests/RequestStore.swift|do { data = try Data(cont
 Packages/MagpieKit/Sources/Requests/RunnerState.swift|do { data = try Data(contentsOf: url) } catch {
 Packages/MagpieKit/Sources/Requests/SinglesSwitch.swift|do { data = try Data(contentsOf: fileURL) } catch { throw RequestStoreError.unavailable }
 Packages/MagpieKit/Sources/Requests/SinglesSwitch.swift|guard let url = lostURL, let data = try? Data(contentsOf: url),
+Packages/MagpieKit/Sources/TVCore/Discover/TVSavedAurral.swift|public var customMirror: Mirror { Mirror(self, children: ["": Redactor.sanitize(base), "": username]) }
 OGEOF
   og_want_ways_pkg=$(sort "$og_root/og_want_ways_pkg")
   og_same "a media, web, socket, reflection or contents-of read in App/ off its pinned lines" "$(og_lines "$og_ways" App)" "$og_want_ways_app"
@@ -2193,8 +2194,10 @@ if [ -z "${G1_SRC:-}" ]; then
   grep -q 'store = NSUbiquitousKeyValueStore.default' "$c1_kvs" 2>/dev/null \
     || { echo "G1: $c1_kvs no longer holds the one key-value store (D429)" >&2; bad=1; }
   # Round 32 T0 (owner, 2026-12-06, PD10; D454): the Apple TV is never a writer. Nothing the TV app builds links a
-  # write-capable or discovery module: LidarrKit, AurralKit, SlskdKit, Requests, MatchIndex, Search, ListenBrainzKit or
-  # CarPlayUI. R32T01 fix round 1 (I1, M8, M9): pinned over everything the TV links, not just its own modules:
+  # write-capable or discovery module: LidarrKit, SlskdKit, Requests, MatchIndex, Search, ListenBrainzKit or CarPlayUI.
+  # Round 33 A1 (owner, 2026-12-08, R4; D519): PD10 amended for Aurral alone: the TV links AurralKit, read only (its
+  # Discover shows the user's flows and Aurral playlists), held to the read pin below (`a1_*`).
+  # R32T01 fix round 1 (I1, M8, M9): pinned over everything the TV links, not just its own modules:
   #   - project.yml's MagpieTV target links only the modules on `pd10_modules` (a product off the list fails, so a new
   #     one is added here, and checked, on purpose) and names no forbidden product, target, framework or package (a
   #     trailing `# comment` too);
@@ -2203,8 +2206,8 @@ if [ -z "${G1_SRC:-}" ]; then
   #   - no file under TV/, Tests/MagpieTVTests, Tests/MagpieTVUITests, the Sources of each listed module, or any path
   #     in MagpieTV's `sources:` (the shared App files) imports a forbidden module (any spelling: `@testable`,
   #     `@_exported`, `import struct X.Y`).
-  pd10_forbidden='LidarrKit|AurralKit|SlskdKit|Requests|MatchIndex|Search|ListenBrainzKit|CarPlayUI'
-  pd10_modules='MagpieCore NavidromeKit Playback DesignSystem Browse TVCore MagpieTransfer'
+  pd10_forbidden='LidarrKit|SlskdKit|Requests|MatchIndex|Search|ListenBrainzKit|CarPlayUI'
+  pd10_modules='MagpieCore NavidromeKit Playback DesignSystem Browse TVCore MagpieTransfer AurralKit'
   pd10_import="^[[:space:]]*(@[_a-zA-Z]+[[:space:]]+)*import[[:space:]]+((struct|class|enum|protocol|func|var|let|typealias)[[:space:]]+)?($pd10_forbidden)([[:space:].;]|$)"
   pd10_pkg="Packages/MagpieKit/Package.swift"
   # One target's dependency names: comments and `package: "…"` dropped, every quoted name inside the bracket-matched
@@ -2293,6 +2296,45 @@ if [ -z "${G1_SRC:-}" ]; then
   if [ -d TV ]; then
     pd10_disk=$(grep -rnE --include='*.swift' 'AsyncImage\(|URLSession\.shared' TV | sort -u || true)
     [ -z "$pd10_disk" ] || { echo "G1: a TV cover could reach the disk: AsyncImage or URLSession.shared under TV/ (PD10, PD12): $(head -3 <<< "$pd10_disk" | tr '\n' ' ')" >&2; bad=1; }
+  fi
+  # Round 33 A1 (owner, 2026-12-08, R4; D519): AurralKit on the TV is read only. Over everything the TV compiles
+  # (`pd10_tv`: TV/, the TV tests, TVCore's and Browse's Sources, MagpieTV's App `sources:`), string literals and `//`
+  # comments set aside:
+  #   - `AurralClient` and `AurralSession` are named in one file only, TV/Aurral/TVAurral.swift: the one place the TV
+  #     makes an Aurral client and calls it;
+  #   - no AurralClient method off the read allow-list (`a1_reads`: signing in and out of the session, `health`, `me`,
+  #     `bootstrap`, `status`) is called or referenced, as `.name` or `name(`. The methods are read from AurralKit's own
+  #     sources (every func of `struct AurralClient` and its extensions that another module can call), so a method
+  #     added to AurralClient later is refused on the TV until it is listed here, on purpose;
+  #   - AurralKit's other senders aren't named at all: `PreviewResolver`, `AurralImageProxy` (no image proxy on the TV:
+  #     covers come from the music server, D454) and `AurralOpenTransport`.
+  a1_file='TV/Aurral/TVAurral.swift'
+  a1_reads='signIn|logout|health|me|bootstrap|status'
+  a1_methods=$(perl -0777 -ne '
+    while (/(public\s+extension\s+AurralClient\b|extension\s+AurralClient\b|public\s+struct\s+AurralClient\b)[^{]*\{/g) {
+      my ($decl, $depth, $start, $body) = ($1, 1, pos($_), "");
+      my $publicExt = $decl =~ /^public\s+extension/ ? 1 : 0;
+      while (/([{}])/g) { $depth += $1 eq "{" ? 1 : -1; if ($depth == 0) { $body = substr($_, $start, pos($_) - 1 - $start); last } }
+      while ($body =~ /^[ \t]*(?:@\w+[ \t]+)*((?:(?:public|private|fileprivate|internal|nonisolated|static|mutating|override|final)[ \t]+)*)func[ \t]+(\w+)/mg) {
+        my ($mods, $name) = ($1, $2);
+        my $visible = $mods =~ /\bpublic\b/ ? 1 : $mods =~ /\b(private|fileprivate|internal)\b/ ? 0 : $publicExt;
+        print "$name\n" if $visible;
+      }
+    }' Packages/MagpieKit/Sources/AurralKit/*.swift 2>/dev/null | sort -u)
+  a1_forbidden=$(grep -vxE "$a1_reads" <<< "$a1_methods" | paste -sd '|' - || true)
+  if [ -z "$a1_forbidden" ] || ! grep -qx 'downloadFlow' <<< "$a1_methods"; then
+    echo "G1: couldn't read AurralClient's methods from AurralKit to pin the TV's Aurral reads (PD10, D519)" >&2; bad=1
+  elif [ "${#pd10_tv[@]}" -gt 0 ]; then
+    # Each .swift file the TV compiles, as "path:line:code" with string literals emptied and `//` comments dropped.
+    a1_code=$(find "${pd10_tv[@]}" -name '*.swift' -type f 2>/dev/null | sort -u | while IFS= read -r f; do
+      perl -ne 's/"(?:[^"\\]|\\.)*"/""/g; s{//.*$}{}; print "$ARGV:$.:$_" if /\S/; close ARGV if eof' "$f"
+    done)
+    a1_named=$(grep -E '\bAurral(Client|Session)\b' <<< "$a1_code" | grep -vE "^$a1_file:" || true)
+    [ -z "$a1_named" ] || { echo "G1: the TV makes or calls an Aurral client outside $a1_file (PD10, D519): $(head -3 <<< "$a1_named" | tr '\n' ' ')" >&2; bad=1; }
+    a1_calls=$(grep -E "(\.[[:space:]]*($a1_forbidden)\b)|(\b($a1_forbidden)[[:space:]]*\()" <<< "$a1_code" || true)
+    [ -z "$a1_calls" ] || { echo "G1: the TV calls an Aurral method off its read allow-list (PD10, D519: $a1_reads): $(head -3 <<< "$a1_calls" | tr '\n' ' ')" >&2; bad=1; }
+    a1_senders=$(grep -E '\b(PreviewResolver|AurralImageProx(y|ies)|AurralOpenTransport)\b' <<< "$a1_code" || true)
+    [ -z "$a1_senders" ] || { echo "G1: the TV names an Aurral sender other than its read client (PD10, D519): $(head -3 <<< "$a1_senders" | tr '\n' ' ')" >&2; bad=1; }
   fi
 fi
 
