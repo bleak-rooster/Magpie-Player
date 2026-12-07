@@ -27,9 +27,14 @@ final class TVLyricsLoader {
     /// Songs' answers already read, newest last (memory only).
     static let keptLimit = 20
     @ObservationIgnored private var kept: [(id: String, content: TVLyricsContent)] = []
+    /// Fix round 1 (M2): bumped by every load and by `clear`, so only the latest read lands, even one for the same song
+    /// asked again after a sign-out and back in (the song id alone can't tell the accounts apart).
+    @ObservationIgnored private var generation = 0
 
     /// Shows `songId`'s lyrics: from memory when already read (unless `fresh`), otherwise read.
     func load(songId: String?, fresh: Bool = false) async {
+        generation += 1
+        let started = generation
         self.songId = songId
         guard let songId else { state = .loaded(.none); return }
         if !fresh, let hit = kept.last(where: { $0.id == songId }) {
@@ -45,7 +50,7 @@ final class TVLyricsLoader {
         } catch {
             result = .failed
         }
-        guard !Task.isCancelled, self.songId == songId else { return }   // a later song asked meanwhile
+        guard !Task.isCancelled, generation == started else { return }   // a later read or a sign-out meanwhile
         state = result
         if case .loaded(let content) = result {
             kept.removeAll { $0.id == songId }
@@ -55,6 +60,7 @@ final class TVLyricsLoader {
 
     /// Sign-in or sign-out: nothing of the old account's lyrics stays.
     func clear() {
+        generation += 1   // M2: a read still waiting from before never lands
         kept = []
         songId = nil
         state = .loading

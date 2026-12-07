@@ -5,7 +5,8 @@ import TVCore
 
 /// Round 33 N1 (owner, 2026-12-08; R5, D510, D511): the current song's words, full screen over Now Playing: the cover,
 /// the song and its time on the left, the words on the right. Synced lyrics follow the song: the line being sung is
-/// full-strength, larger and kept in the middle (and "selected" to VoiceOver); the rest are dimmed. Unsynced lyrics
+/// full-strength, larger, marked by a bar beside it (fix round 1, M3) and kept in the middle (and "selected" to
+/// VoiceOver); the rest are dimmed. Unsynced lyrics
 /// are plain text, scrolled line by line with the remote. "No lyrics for this song" when the server has none, "Finding
 /// the words…" while it is asked, and a failed read says so with Try Again. A new song reads its own words. Menu goes
 /// back (the system's dismissal of the full-screen cover).
@@ -81,15 +82,21 @@ private struct TVSyncedLyrics: View {
                 VStack(alignment: .leading, spacing: 34) {
                     ForEach(lines.indices, id: \.self) { index in
                         let isCurrent = index == current
-                        Text(lines[index].text)
-                            .font(.title2.weight(.bold))
-                            .foregroundStyle(.white)
-                            .opacity(isCurrent ? 1 : 0.38)
-                            .scaleEffect(isCurrent ? 1 : 0.94, anchor: .leading)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .id(index)
-                            .accessibilityAddTraits(isCurrent ? .isSelected : [])
-                            .accessibilityIdentifier(isCurrent ? "tv-lyrics-current" : "tv-lyrics-line-\(index)")
+                        HStack(alignment: .center, spacing: 22) {
+                            // Fix round 1 (M3): a bar beside the sung line, so it isn't marked by brightness alone.
+                            Capsule().fill(.white).frame(width: 8, height: 46)
+                                .opacity(isCurrent ? 1 : 0)
+                                .accessibilityHidden(true)
+                            Text(lines[index].text)
+                                .font(.title2.weight(.bold))
+                                .foregroundStyle(.white)
+                                .opacity(isCurrent ? 1 : 0.38)
+                                .scaleEffect(isCurrent ? 1 : 0.94, anchor: .leading)
+                                .accessibilityAddTraits(isCurrent ? .isSelected : [])
+                                .accessibilityIdentifier(isCurrent ? "tv-lyrics-current" : "tv-lyrics-line-\(index)")
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .id(index)
                     }
                 }
                 .padding(.vertical, height * 0.42)   // the first and last lines can reach the middle
@@ -133,6 +140,7 @@ private struct TVPlainLyrics: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .focusable()
                             .focused($focused, equals: index)
+                            .accessibilityIdentifier("tv-lyrics-plain-line-\(index)")
                     }
                 }
             }

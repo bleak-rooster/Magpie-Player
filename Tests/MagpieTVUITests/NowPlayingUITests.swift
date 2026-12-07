@@ -174,6 +174,48 @@ final class NowPlayingUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["tv-now-playing"].label.hasPrefix("Test Song 1"))
     }
 
+    /// Fix round 1 (M4): song 2's lyrics are unsynced: they show as plain text, the remote moves down through the
+    /// lines, and Menu goes back to Now Playing. A screenshot is attached (`N1-lyrics-plain`).
+    @MainActor
+    func testUnsyncedLyricsScrollAndMenuCloses() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-MagpieTVUITest", "-MagpieTVUITestQueue"]
+        app.launch()
+        let remote = XCUIRemote.shared
+        signIn(app, remote)
+        let nowPlayingTab = app.tabBars.buttons["Now Playing"]
+        XCTAssertTrue(nowPlayingTab.waitForExistence(timeout: 20))
+        selectTab(nowPlayingTab, remote)
+        let playPause = app.buttons["tv-now-playing-play-pause"]
+        XCTAssertTrue(playPause.waitForExistence(timeout: 10))
+        XCTAssertTrue(wait(for: playPause, label: "Pause"))
+
+        focusSideways(app.buttons["Next"], remote)   // on to song 2
+        remote.press(.select)
+        let title = app.staticTexts["tv-now-playing"]
+        let onTwo = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in title.label.hasPrefix("Test Song 2") },
+                                              object: nil)
+        XCTAssertEqual(XCTWaiter().wait(for: [onTwo], timeout: 10), .completed, "Test Song 2 plays (\(title.label))")
+
+        focusSideways(app.buttons["tv-now-playing-lyrics"], remote)
+        remote.press(.select)
+        let plain = app.descendants(matching: .any)["tv-lyrics-plain"]
+        XCTAssertTrue(plain.waitForExistence(timeout: 10), "unsynced words as plain text")
+        XCTAssertFalse(app.descendants(matching: .any)["tv-lyrics-synced"].exists)
+        let first = app.descendants(matching: .any)["tv-lyrics-plain-line-0"]
+        XCTAssertTrue(waitFocus(first), "focus starts on the first line")
+        for _ in 0..<3 { remote.press(.down) }
+        XCTAssertTrue(waitFocus(app.descendants(matching: .any)["tv-lyrics-plain-line-4"]),
+                      "the remote moves down through the lines (the blank one is skipped)")
+        attachScreenshot("N1-lyrics-plain")
+
+        remote.press(.menu)
+        XCTAssertTrue(playPause.waitForExistence(timeout: 10))
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: plain)
+        XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 10), .completed, "Menu closed Lyrics")
+        XCTAssertTrue(title.label.hasPrefix("Test Song 2"))
+    }
+
     /// The screen as it is now, kept with the test's results (the report's screenshots are exported from them).
     @MainActor
     private func attachScreenshot(_ name: String) {

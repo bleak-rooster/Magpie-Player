@@ -32,9 +32,11 @@ private final class FakeLyrics {
 
     func fetch(_ id: String) async throws -> Lyrics? {
         reads.append(id)
+        let answer = bySong[id]   // what the server says now (a held read answers with it later)
+        let fails = failing.contains(id)
         if holding.contains(id) { await withCheckedContinuation { held[id] = $0 } }
-        if failing.contains(id) { throw Unreachable() }
-        return bySong[id]
+        if fails { throw Unreachable() }
+        return answer
     }
 
     func release(_ id: String) {
@@ -126,6 +128,32 @@ private final class FakeLyrics {
         #expect(np.lyrics.songId == nil)
         await np.lyrics.load(songId: "a")
         #expect(source.reads == ["a", "a", "a"])   // read again: nothing of the old account was kept
+    }
+
+    /// Fix round 1 (M2): a read still waiting across a sign-out and back in (the same song id) never lands or is kept:
+    /// the old account's words never show on, or stay with, the new one.
+    @Test func aReadFromBeforeASignOutNeverLands() async {
+        let source = FakeLyrics()
+        let old = Lyrics(synced: false, lines: [LyricLine(text: "Old account's words")])
+        source.bySong = ["a": old]
+        source.holding = ["a"]
+        let np = model(source)
+        let stale = Task { await np.lyrics.load(songId: "a", fresh: true) }   // Try Again, slow to answer
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !source.isHolding, ContinuousClock.now < deadline { await Task.yield() }
+
+        np.sessionChanged(client: nil)   // signed out, then in again
+        source.holding = []
+        source.bySong["a"] = synced
+        await np.lyrics.load(songId: "a")
+        #expect(np.lyrics.state == .loaded(TVLyricsContent(synced)))
+
+        source.release("a")   // the old read answers now
+        await stale.value
+        #expect(np.lyrics.state == .loaded(TVLyricsContent(synced)))
+        await np.lyrics.load(songId: "a")   // from memory: the new account's words were kept, not the old
+        #expect(np.lyrics.state == .loaded(TVLyricsContent(synced)))
+        #expect(source.reads == ["a", "a"])
     }
 
     /// D510: with nothing playing there is nothing to read, and the view says there are no lyrics.
