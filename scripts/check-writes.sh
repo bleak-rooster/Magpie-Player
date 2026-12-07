@@ -79,6 +79,9 @@
 #   TV/Aurral/TVAurralReadOnlyTransport.swift  G1 allowlist: tv aurral session
 #       Round 33 A1 fix round 1 (S-M3, D519): the TV's read-only guard names the session's two POSTs (login, logout) as
 #       the only non-GET calls it lets through; it sends nothing itself. Its four pairs are pinned whole below.
+#   Tests/MagpieTVTests/DiscoverTests.swift  G1 allowlist: tv aurral guard test
+#       Round 33 A1 fix round 1 (S-M3): the hosted test builds the write-shaped requests the guard must refuse; the
+#       guard throws before any is sent (the test asserts nothing reached its in-process fake).
 #   App/AppModel+AurralDelete.swift  exactly the line `static let confirm = "Delete"`
 #       Round 24 C (D212, fix round 1 I3): the Delete confirmation's button says "Delete" (the plan's words); copy, never
 #       a request's verb. Only that one line in that one file; no tag is honoured for it.
@@ -123,6 +126,7 @@ allow=(
   "Packages/MagpieKit/Sources/SlskdKit/SlskdRoute.swift|G1 allowlist: slskd keep connected"
   "Packages/MagpieKit/Sources/MagpieTestSupport/FakeSlskd.swift|G1 allowlist: stub slskd"
   "TV/Aurral/TVAurralReadOnlyTransport.swift|G1 allowlist: tv aurral session"
+  "Tests/MagpieTVTests/DiscoverTests.swift|G1 allowlist: tv aurral guard test"
 )
 [ -n "${G1_SRC:-}" ] && allow=("$G1_SRC/NavidromeKit/NavidromeClient.swift|auth/login"
                                "$G1_SRC/MagpieTestSupport/SharedLoginTransport.swift|auth/login")

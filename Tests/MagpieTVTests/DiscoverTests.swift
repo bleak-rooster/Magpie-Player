@@ -307,6 +307,7 @@ private final class MemorySessionStore: TVSessionStoring, @unchecked Sendable {
 
     private func request(_ method: String, _ url: String) -> URLRequest {
         var request = URLRequest(url: URL(string: url)!)
+        // G1 allowlist: tv aurral guard test (requests the read-only guard must refuse; never sent anywhere)
         request.httpMethod = method
         return request
     }
