@@ -19,6 +19,7 @@ public final class FakeSettingsCloud: SettingsCloud {
         var values: [String: Data]
         var writes: [Write] = []
         var synchronizes = 0
+        var writesAtLastSynchronize = 0
         var handlers: [@Sendable () -> Void] = []
         var mainThreadReads = 0
     }
@@ -47,7 +48,12 @@ public final class FakeSettingsCloud: SettingsCloud {
 
     public func keys() -> [String] { state.withLock { $0.values.keys.sorted() } }
 
-    public func synchronize() { state.withLock { $0.synchronizes += 1 } }
+    public func synchronize() {
+        state.withLock {
+            $0.synchronizes += 1
+            $0.writesAtLastSynchronize = $0.writes.count
+        }
+    }
 
     public func observeExternalChanges(_ handler: @escaping @Sendable () -> Void) -> AnyObject {
         state.withLock { $0.handlers.append(handler) }
@@ -63,6 +69,10 @@ public final class FakeSettingsCloud: SettingsCloud {
     public var writes: [Write] { state.withLock { $0.writes } }
 
     public var synchronizeCount: Int { state.withLock { $0.synchronizes } }
+
+    /// Round 33 S1 (D500): how many writes there had been at the last synchronize (equal to `writes.count` when the
+    /// store was asked to exchange after the last write).
+    public var writesAtLastSynchronize: Int { state.withLock { $0.writesAtLastSynchronize } }
 
     /// Puts another install's record in place without counting it as a write.
     public func put(_ record: SnapshotRecord, installId: String) {

@@ -23,6 +23,26 @@ enum TransferCopy {
     static let removeTitle = "Remove these settings from iCloud?"
     static let cancel = "Cancel"
 
+    /// Round 33 S1 (owner, 2026-12-08, R1): Replace and Use the settings in iCloud (D500–D503). "iCloud" is named here
+    /// as the switch names it, in Settings only (D435); the device through `DeviceCopy` ("this iPhone" / "this iPad").
+    static func replaceTitle(_ device: SnapshotDevice) -> String { "Replace iCloud\u{2019}s settings with \(this(device))\u{2019}s" }
+    static func replaceConfirmTitle(_ device: SnapshotDevice) -> String { replaceTitle(device) + "?" }
+    static let replaceConfirm = "Replace"
+
+    static func replaceMessage(_ device: SnapshotDevice, turnsSharingOn: Bool) -> String {
+        "Settings from your other devices leave iCloud, and \(this(device))\u{2019}s take their place. "
+            + "Your other devices stay as they are until you copy settings there."
+            + (turnsSharingOn ? " This turns on \(shareTitle)." : "")
+    }
+
+    static func replaced(_ device: SnapshotDevice) -> String { "iCloud now has \(this(device))\u{2019}s settings." }
+    static let useICloud = "Use the settings in iCloud"
+
+    /// "this iPhone" / "this iPad".
+    private static func this(_ device: SnapshotDevice) -> String {
+        DeviceCopy.words(for: device == .iPad ? .pad : .phone).thisIPhone
+    }
+
     /// The device a snapshot came from: "your iPhone", "your iPad", or "another device" when the record doesn't say.
     static func name(_ device: SnapshotDevice?) -> String {
         switch device {
