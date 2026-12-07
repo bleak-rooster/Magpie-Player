@@ -48,11 +48,10 @@ struct TVArtistPage: View {
                                 .accessibilityAddTraits(.isHeader)
                             // Fix round 1 (I5): no releases and no top songs, no Play (no dead buttons); top songs alone
                             // play those.
+                            // Round 33 P1 (R3, D506): the shared Play and Shuffle, each its own focus target.
                             if !loaded.releases.albums.isEmpty || !loaded.releases.singlesAndEPs.isEmpty || !loaded.top.isEmpty {
-                                HStack(spacing: 32) {
-                                    Button(TVBrowseCopy.play, systemImage: "play.fill") { gather(loaded) { $0.play($1) } }
-                                    Button(TVBrowseCopy.shuffle, systemImage: "shuffle") { gather(loaded) { $0.shuffle($1) } }
-                                }
+                                TVPlayShuffleButtons(play: { gather(loaded) { $0.play($1) } },
+                                                     shuffle: { gather(loaded) { $0.shuffle($1) } })
                             }
                         }
                     }

@@ -41,6 +41,13 @@ final class TVModel {
     /// R32T01 fix round 1 (M1): the source of the sign-in waiting for "Send Anyway", so the yes goes to its lists.
     private var consentSource: TVLibrarySource = .navidrome
 
+    // Round 33 P1 begin
+    /// Round 33 P1 (owner, 2026-12-08): music just started (Play, Shuffle, a song's Select, a long-press Play or
+    /// Shuffle), so Now Playing opens full screen at once (R2; D504). Set only by `TVPlay`; cleared when it is closed.
+    /// `TVModel+NowPlayingCover.swift` has the rest.
+    var nowPlayingRequested = false
+    // Round 33 P1 end
+
     init(store: TVSessionStoring = TVSessionStore.standard,
          transport: HTTPTransport = URLSessionTransport(),
          defaults: UserDefaults = .standard,

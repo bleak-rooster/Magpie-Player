@@ -66,6 +66,9 @@ struct TVPlaylistPage: View {
 
 /// Round 32 T2: the page an album or playlist shares (plan §5.5): a 480 pt cover beside its title, line, Play and
 /// Shuffle; the songs below, with disc headings when an album has more than one disc.
+/// Round 33 P1 (owner, 2026-12-08; R3, D506): a scrolling stack instead of a `List`, so the header's Play and Shuffle
+/// (`TVPageHeader`) are two buttons the remote reaches one at a time, not one list row. Round 33 A1's Discover pages
+/// use this page too.
 struct TVSongsPage: View {
     @Environment(TVModel.self) private var model
     let coverId: String?
@@ -76,42 +79,30 @@ struct TVSongsPage: View {
     var discs = false
 
     var body: some View {
-        List {
-            Section {
-                HStack(alignment: .top, spacing: 48) {
-                    TVArtwork(coverId: coverId, size: 480, symbol: symbol)
-                    VStack(alignment: .leading, spacing: 20) {
-                        Text(title).font(.title2.weight(.semibold)).lineLimit(2).accessibilityAddTraits(.isHeader)
-                        Text(line).foregroundStyle(.secondary)
-                        if !songs.isEmpty {   // no dead buttons: nothing to play, no Play
-                            HStack(spacing: 32) {
-                                Button(TVBrowseCopy.play, systemImage: "play.fill") { TVPlay(model: model).play(songs) }
-                                    .accessibilityIdentifier("tv-page-play")
-                                Button(TVBrowseCopy.shuffle, systemImage: "shuffle") { TVPlay(model: model).shuffle(songs) }
-                                    .accessibilityIdentifier("tv-page-shuffle")
-                            }
-                        }
-                    }
-                }
-                .focusSection()
-            }
-            if discs, Set(songs.compactMap(\.disc)).count > 1 {
-                let groups = Dictionary(grouping: songs.indices) { songs[$0].disc ?? 1 }
-                ForEach(groups.keys.sorted(), id: \.self) { disc in
-                    Section("Disc \(disc)") {
+        let play = TVPlay(model: model), songs = songs
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 12) {
+                TVPageHeader(coverId: coverId, title: title, line: line, symbol: symbol,
+                             actions: songs.isEmpty ? nil : (play: { play.play(songs) }, shuffle: { play.shuffle(songs) }))
+                    .padding(.bottom, 36)
+                if discs, Set(songs.compactMap(\.disc)).count > 1 {
+                    let groups = Dictionary(grouping: songs.indices) { songs[$0].disc ?? 1 }
+                    ForEach(groups.keys.sorted(), id: \.self) { disc in
+                        Text("Disc \(disc)").font(.headline).foregroundStyle(.secondary)
+                            .padding(.top, 24)
+                            .accessibilityAddTraits(.isHeader)
                         ForEach(groups[disc] ?? [], id: \.self) { i in
                             TVSongRow(songs: songs, index: i, number: songs[i].track)
                         }
                     }
-                }
-            } else {
-                Section {
+                } else {
                     ForEach(songs.indices, id: \.self) { i in
                         TVSongRow(songs: songs, index: i, number: discs ? songs[i].track ?? i + 1 : i + 1)
                     }
                 }
             }
+            .padding(.horizontal, 80)
+            .padding(.vertical, 60)
         }
-        .padding(.horizontal, 80)
     }
 }
