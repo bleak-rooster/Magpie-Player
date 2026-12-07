@@ -42,14 +42,16 @@ extension SettingsTransfer {
     }
 
     /// Replace iCloud's settings with this device's: sharing on, this install's snapshot published now, every other
-    /// snapshot removed, then `synchronize()`. False (nothing written, sharing as it was) when there is nothing to
-    /// publish, or when the device signs out or changes account meanwhile.
+    /// snapshot removed, then `synchronize()`. False, with nothing written and sharing as it was, when there is nothing
+    /// to publish or the device signs out or changes account while the key is derived. Fix round 1 (M2): false too when
+    /// the record would be over the cap; then sharing is already on (as confirmed) but nothing is written or removed.
     @discardableResult
     func replaceICloud() async -> Bool {
         guard canReplaceICloud, let scope = model.navidromeScope else { return false }
         // The key first, so turning sharing on finds it ready (no second derivation under another salt).
-        let key = await replaceAccountKey(for: scope)
-        guard canReplaceICloud, model.navidromeScope == scope else { return false }
+        guard let key = await replaceAccountKey(for: scope), canReplaceICloud, model.navidromeScope == scope else {
+            return false
+        }
         if !isSharing { isSharing = true }   // the confirmation said so
         cancelPending()
         let snapshot = model.settingsSnapshot(accountKey: key)
@@ -63,15 +65,20 @@ extension SettingsTransfer {
     }
 
     /// The signed-in account's key: the one ready, else derived off the main actor (reusing the one last published
-    /// when it is this account's, as C1 does) and kept for publishing.
-    private func replaceAccountKey(for scope: String) async -> SnapshotAccountKey {
+    /// when it is this account's, as C1 does) and kept for publishing; nil when the account changed meanwhile. Fix
+    /// round 1 (M1): keeping it clears C1's derivation for the same account, so that one, landing later under another
+    /// salt, bails at its guard instead of replacing the key and publishing again after the quiet time.
+    private func replaceAccountKey(for scope: String) async -> SnapshotAccountKey? {
         if let accountKey, accountKey.scope == scope { return accountKey.key }
         let previous = lastPublished?.account?.key
         let derived = await Task.detached(priority: .userInitiated) {
             previous.flatMap { $0.matches(accountScope: scope) ? $0 : nil } ?? SnapshotAccountKey(accountScope: scope)
         }.value
-        if let accountKey, accountKey.scope == scope { return accountKey.key }   // derived meanwhile: that one
-        if model.navidromeScope == scope { accountKey = (scope, derived) }
+        await replaceKeyDerived?()
+        guard model.navidromeScope == scope else { return nil }
+        if let accountKey, accountKey.scope == scope { return accountKey.key }   // C1's landed meanwhile: that one
+        accountKey = (scope, derived)
+        if deriving == scope { deriving = nil }
         return derived
     }
 }

@@ -199,6 +199,104 @@ private let padInstall = "33333333-3333-4333-8333-333333333333"
         #expect(cloud.writes.isEmpty, "copying writes nothing to iCloud")
     }
 
+    // MARK: - Fix round 1
+
+    /// M1: C1's derivation for this account still on its way when Replace keeps its own key bails at its guard: the key
+    /// Replace published stays, and nothing is published again after the quiet time.
+    @Test func replaceKeyWinsOverAPendingDerivation() async throws {
+        let model = makeModel()
+        try await signIn(model)
+        let scope = try #require(model.navidromeScope)
+        let transfer = makeTransfer(model)
+        transfer.isSharing = false   // no key derived yet
+        transfer.start()
+        #expect(await eventually { transfer.changesSeen > 0 })
+        #expect(transfer.accountKey == nil)
+        transfer.deriving = scope   // C1's derivation, on its way
+        #expect(await transfer.replaceICloud())
+        #expect(transfer.deriving == nil, "C1's derivation for this account bails at its guard when it lands")
+        let published = try #require(ownRecord(transfer)?.body.account?.key)
+        #expect(transfer.accountKey?.scope == scope && transfer.accountKey?.key == published)
+        transfer.settingsMayHaveChanged()
+        #expect(sleeper.pending == 0, "nothing to publish again")
+    }
+
+    /// M6: a sign-out while Replace's key is derived writes nothing and leaves sharing as it was.
+    @Test func signOutDuringReplaceWritesNothing() async throws {
+        let model = makeModel()
+        try await signIn(model)
+        put(.iPhone, at: 100, installId: phoneInstall)
+        let transfer = makeTransfer(model)
+        transfer.isSharing = false
+        transfer.start()
+        #expect(await eventually { transfer.changesSeen > 0 })
+        let writes = cloud.writes.count
+        transfer.replaceKeyDerived = { model.signOut() }
+        #expect(!(await transfer.replaceICloud()))
+        #expect(!transfer.isSharing)
+        #expect(cloud.writes.count == writes)
+        #expect(cloud.keys() == ["v1.settings.\(phoneInstall)"])
+        #expect(transfer.accountKey == nil)
+    }
+
+    /// M6: a change of account while Replace's key is derived writes nothing, and the old account's key isn't kept.
+    @Test func accountChangeDuringReplaceWritesNothing() async throws {
+        let model = makeModel()
+        try await signIn(model)
+        let first = try #require(model.navidromeScope)
+        put(.iPhone, at: 100, installId: phoneInstall)
+        let transfer = makeTransfer(model)
+        transfer.isSharing = false
+        transfer.start()
+        #expect(await eventually { transfer.changesSeen > 0 })
+        let writes = cloud.writes.count
+        transfer.replaceKeyDerived = {
+            model.signOut()
+            try? await model.signIn(urls: [URL(string: "http://nas.local:4600")!], username: "jordan", password: "pw")
+        }
+        #expect(!(await transfer.replaceICloud()))
+        #expect(model.navidromeScope != nil && model.navidromeScope != first, "signed in to another account")
+        #expect(!transfer.isSharing)
+        #expect(cloud.writes.count == writes)
+        #expect(cloud.keys() == ["v1.settings.\(phoneInstall)"])
+        #expect(transfer.accountKey?.scope != first)
+    }
+
+    /// M2, M6: the over-the-cap guard is defensive only. The settings are bounded far below the record's 256 KB cap
+    /// (genres normalise to 64 hidden names of at most 100 characters, and so on), so even 300 KB of hidden genres
+    /// publish and Replace removes the others. The cap itself is pinned by `SettingsSnapshotTests` (an over-cap record
+    /// encodes to nil, so `SnapshotShelf.publish` writes nothing and Replace stops before removing anything).
+    @Test func settingsNeverReachTheCap() async throws {
+        let model = makeModel()
+        try await signIn(model)
+        put(.iPhone, at: 100, installId: phoneInstall)
+        let names = (0..<1_000).map { "genre-\($0)-" + String(repeating: "x", count: 300) }
+        model.updatePreferences { $0.genres.hidden = .init(names) }
+        let transfer = makeTransfer(model)
+        transfer.isSharing = false
+        transfer.start()
+        #expect(await eventually { transfer.changesSeen > 0 })
+        #expect(await transfer.replaceICloud())
+        let data = try #require(cloud.data(forKey: "v1.settings.\(transfer.installId)"))
+        #expect(data.count < SnapshotRecord.maxBytes / 4, "\(data.count) bytes")
+        #expect(cloud.keys() == ["v1.settings.\(transfer.installId)"])
+    }
+
+    /// M3, M4: the outcome line shows only while sharing and the listing are as they were when Replace ended.
+    @Test func outcomeLineNeverOutlivesTheTruth() throws {
+        put(.iPhone, at: 100, installId: phoneInstall)
+        let entry = try #require(SnapshotShelf(cloud: cloud).entries(excluding: padInstall).first)
+        let done = ICloudSettingsActions.Outcome(replaced: true, sharing: true, listed: [])
+        #expect(ICloudSettingsActions.Outcome.shown(done, sharing: true, listed: []) == done)
+        #expect(ICloudSettingsActions.Outcome.shown(done, sharing: false, listed: []) == nil, "sharing turned off")
+        #expect(ICloudSettingsActions.Outcome.shown(done, sharing: true, listed: [entry]) == nil, "another device published")
+        #expect(ICloudSettingsActions.Outcome.shown(nil, sharing: true, listed: []) == nil)
+        let failed = ICloudSettingsActions.Outcome(replaced: false, sharing: true, listed: [entry.id])
+        #expect(ICloudSettingsActions.Outcome.shown(failed, sharing: true, listed: [entry]) == failed)
+        #expect(TransferCopy.replaceFailed == "Couldn\u{2019}t replace iCloud\u{2019}s settings. Try again in a moment.")
+        #expect(ICloudSettingsActions.replaceFailedIdentifier == "settings-replace-failed")
+    }
+
     // MARK: - Words
 
     /// R1's words, the device named through DeviceCopy.

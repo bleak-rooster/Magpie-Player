@@ -24,7 +24,7 @@ enum TransferCopy {
     static let cancel = "Cancel"
 
     /// Round 33 S1 (owner, 2026-12-08, R1): Replace and Use the settings in iCloud (D500–D503). "iCloud" is named here
-    /// as the switch names it, in Settings only (D435); the device through `DeviceCopy` ("this iPhone" / "this iPad").
+    /// as the switch names it, in Settings only (D503); the device through `DeviceCopy` ("this iPhone" / "this iPad").
     static func replaceTitle(_ device: SnapshotDevice) -> String { "Replace iCloud\u{2019}s settings with \(this(device))\u{2019}s" }
     static func replaceConfirmTitle(_ device: SnapshotDevice) -> String { replaceTitle(device) + "?" }
     static let replaceConfirm = "Replace"
@@ -37,6 +37,8 @@ enum TransferCopy {
 
     static func replaced(_ device: SnapshotDevice) -> String { "iCloud now has \(this(device))\u{2019}s settings." }
     static let useICloud = "Use the settings in iCloud"
+    /// Fix round 1 (M3): Replace was confirmed but nothing could be written.
+    static let replaceFailed = "Couldn\u{2019}t replace iCloud\u{2019}s settings. Try again in a moment."
 
     /// "this iPhone" / "this iPad".
     private static func this(_ device: SnapshotDevice) -> String {

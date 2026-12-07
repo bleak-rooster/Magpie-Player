@@ -15,13 +15,28 @@ struct ICloudSettingsActions: View {
     static let newerIdentifier = "settings-use-icloud-newer"
     static let replaceIdentifier = "settings-replace-icloud"
     static let replacedIdentifier = "settings-replaced"
+    static let replaceFailedIdentifier = "settings-replace-failed"
+
+    /// Fix round 1 (M3, M4): how the last confirmed Replace ended, with what sharing and the listing were then. The line
+    /// shows only while both still are (`shown`), so it never outlives the truth.
+    struct Outcome: Equatable {
+        let replaced: Bool
+        let sharing: Bool
+        let listed: [String]
+
+        /// The outcome to show now: nil once sharing or the listing has changed since.
+        static func shown(_ outcome: Outcome?, sharing: Bool, listed: [SnapshotEntry]) -> Outcome? {
+            guard let outcome, outcome.sharing == sharing, outcome.listed == listed.map(\.id) else { return nil }
+            return outcome
+        }
+    }
 
     let transfer: SettingsTransfer
     /// The section's offer sheet (shared with the per-device rows).
     @Binding var offering: SnapshotEntry?
     @State private var confirming = false
     @State private var working = false
-    @State private var replaced = false
+    @State private var outcome: Outcome?
 
     var body: some View {
         switch transfer.inICloud {
@@ -72,23 +87,25 @@ struct ICloudSettingsActions: View {
             } message: {
                 Text(TransferCopy.replaceMessage(transfer.device, turnsSharingOn: transfer.replaceTurnsSharingOn))
             }
-            if replaced {
-                Label(TransferCopy.replaced(transfer.device), systemImage: "checkmark.circle")
+            if let shown = Outcome.shown(outcome, sharing: transfer.isSharing, listed: transfer.listed) {
+                Label(shown.replaced ? TransferCopy.replaced(transfer.device) : TransferCopy.replaceFailed,
+                      systemImage: shown.replaced ? "checkmark.circle" : "exclamationmark.circle")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                    .accessibilityIdentifier(Self.replacedIdentifier)
+                    .accessibilityIdentifier(shown.replaced ? Self.replacedIdentifier : Self.replaceFailedIdentifier)
             }
         }
     }
 
     private func replace() {
         working = true
-        replaced = false
+        outcome = nil
         Task {
             let done = await transfer.replaceICloud()
             working = false
-            replaced = done
-            if done { AccessibilityNotification.Announcement(TransferCopy.replaced(transfer.device)).post() }
+            outcome = Outcome(replaced: done, sharing: transfer.isSharing, listed: transfer.listed.map(\.id))
+            let words = done ? TransferCopy.replaced(transfer.device) : TransferCopy.replaceFailed
+            AccessibilityNotification.Announcement(words).post()
         }
     }
 }
