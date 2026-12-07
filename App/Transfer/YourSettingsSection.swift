@@ -6,7 +6,8 @@ import SwiftUI
 /// through iCloud" switch (on by default), and "Copy settings from your iPhone" for each other device's snapshot,
 /// newest first, each with its device and time; a snapshot from a newer Magpie says so instead of copying. Fix round 1
 /// (security L2): each one can be removed from iCloud (swipe, or the VoiceOver action), after a confirmation; nothing
-/// is ever removed by itself. Shown in Settings through the one-line hook `YourSettingsSection()`.
+/// is ever removed by itself. Shown in Settings through the one-line hook `YourSettingsSection()`. Round 33 S1 (R1,
+/// D500–D503): "Use the settings in iCloud" and "Replace iCloud's settings with this iPhone's" (`ICloudSettingsActions`).
 struct YourSettingsSection: View {
     static let shareIdentifier = "settings-share-settings"
 
@@ -35,6 +36,7 @@ struct YourSettingsSection: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("settings-copy-none")
             }
+            ICloudSettingsActions(transfer: transfer, offering: $offering)   // Round 33 S1 (D500–D503)
             ForEach(transfer.listed) { entry in
                 row(entry)
                     .swipeActions(edge: .trailing) {

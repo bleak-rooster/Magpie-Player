@@ -101,4 +101,28 @@ import Testing
         cloud.setData(Data(#"{"device":"iPad","v":1,"at":7000,"body":{}}"#.utf8), forKey: "v1.settings.\(Self.pad)")
         #expect(SnapshotShelf(cloud: cloud).entries(excluding: Self.me).first?.device == .iPad)
     }
+
+    /// Round 33 S1 (owner, 2026-12-08, R1): "Replace iCloud's settings with this iPhone's" leaves this install's snapshot
+    /// only: every other snapshot key goes, listed or not (a newer Magpie's, an unreadable one, one past the listing's
+    /// cap), and nothing that isn't a snapshot's key is touched (D501).
+    @Test func removeOthersLeavesOnlyThisInstall() throws {
+        let cloud = FakeSettingsCloud()
+        cloud.put(Self.record(100, .iPhone), installId: Self.phone)
+        cloud.setData(try #require(Self.record(900, .iPad).encoded()), forKey: "v2.settings.\(Self.pad)")
+        cloud.setData(Data("garbage".utf8), forKey: "v1.settings.44444444-4444-4444-8444-444444444444")
+        for i in 0..<20 {
+            cloud.put(Self.record(TimeInterval(i), .iPad), installId: String(format: "00000000-0000-4000-8000-%012d", i))
+        }
+        cloud.setData(Data("{}".utf8), forKey: "someone.else")
+        let shelf = SnapshotShelf(cloud: cloud)
+        #expect(shelf.publish(Self.record(1_000, .iPhone), installId: Self.me))
+        #expect(shelf.removeOthers(excluding: Self.me) == 23)
+        #expect(cloud.keys() == ["someone.else", "v1.settings.\(Self.me)"])
+        #expect(shelf.entries(excluding: Self.me).isEmpty)
+        #expect(shelf.ownRecord(installId: Self.me)?.at == Date(timeIntervalSince1970: 1_000))
+        // A bad install id removes nothing (it could never have published).
+        cloud.put(Self.record(100, .iPhone), installId: Self.phone)
+        #expect(shelf.removeOthers(excluding: "../../etc") == 0)
+        #expect(cloud.keys().count == 3)
+    }
 }

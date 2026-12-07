@@ -82,6 +82,18 @@ public struct SnapshotShelf: Sendable {
         cloud.setData(nil, forKey: entry.id)
     }
 
+    /// Round 33 S1 (owner, 2026-12-08, R1): Settings › Your settings › "Replace iCloud's settings with this iPhone's"
+    /// takes every other install's snapshot out of iCloud, listed or not (a newer Magpie's, an unreadable one, one past
+    /// the listing's cap), so the store holds this install's only. Only snapshot keys are removed; a bad install id
+    /// removes nothing. Returns how many were removed (D501).
+    @discardableResult
+    public func removeOthers(excluding installId: String) -> Int {
+        guard let own = Self.key(installId: installId) else { return 0 }
+        let others = cloud.keys().filter { $0 != own && Self.schemeVersion(of: $0) != nil }
+        for key in others { cloud.setData(nil, forKey: key) }
+        return others.count
+    }
+
     /// The newest snapshot that can be used (the one offered).
     public func newest(excluding installId: String) -> SnapshotEntry? {
         entries(excluding: installId).first { $0.record != nil }
