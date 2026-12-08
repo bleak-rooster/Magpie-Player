@@ -20,3 +20,10 @@ extension DiscoverRules {
         return fileName(folded)
     }
 }
+
+/// Round 34 D1: the Apple TV asks whether a bootstrap names Aurral 3 without spelling `.contract` (an `AurralClient`
+/// member's name, which the TV's read-only pin refuses wherever it appears, D519).
+extension AurralBootstrap {
+    /// App contract 2 (Aurral 3), as the phone's `discoverOnAurral3` reads it.
+    public var isAurral3: Bool { capabilities.contract == .v2_3x }
+}

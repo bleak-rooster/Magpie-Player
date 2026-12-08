@@ -989,9 +989,15 @@ a1_inplace=(
   "Packages/MagpieKit/Sources/AurralKit/AurralClient+Gone.swift|pair|public extension AurralClient { static let plantedClosure: @Sendable () -> Void = {} }|||TV/Aurral/TVAurral.swift|||        AurralClient.plantedClosure()"
   "Packages/MagpieKit/Sources/AurralKit/AurralClient+Gone.swift|pair|public extension AurralClient { func\\n    plantedNextLine() async {} }|||TV/TVModel.swift|||        await client.plantedNextLine()"
   "Packages/MagpieKit/Sources/AurralKit/AurralClient+Gone.swift|append|public typealias PlantedClient = AurralClient"
-  # A1 fix round 2 (m2): `me` and `bootstrap` are off the allow-list now (the guard refuses their routes).
-  "TV/Aurral/TVAurral.swift|append|        _ = try await client.bootstrap()"
+  # A1 fix round 2 (m2): `me` is off the allow-list (the guard refuses its route). Round 34 D1: `bootstrap` is on it now
+  # (a read the guard lets through); `noteContract` stays off.
   "TV/Aurral/TVAurral.swift|append|        _ = try await client.me()"
+  "TV/Aurral/TVAurral.swift|append|        await client.noteContract(.v2_3x)"
+  # Round 34 D1: the music server's native playlist list named outside TV/TVModel.swift; an extra pair planted
+  # beside the guard's new bootstrap pair.
+  "TV/Aurral/TVDiscoverModel.swift|append|        _ = try await client.nativePlaylists()"
+  "Packages/MagpieKit/Sources/TVCore/TVCore.swift|append|    let planted = client.nativePlaylists"
+  "TV/Aurral/TVAurralReadOnlyTransport.swift|sed|s#Pair(\"GET\", \"api/health/bootstrap\"),#Pair(\"GET\", \"api/health/bootstrap\"), Pair(\"GET\", \"api/auth/me\"),#"
 )
 for entry in "${a1_inplace[@]}"; do
   rel="${entry%%|*}" rest="${entry#*|}"

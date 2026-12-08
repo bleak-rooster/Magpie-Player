@@ -7,10 +7,13 @@ import MagpieCore
 /// with no query, on the same scheme, host and port, under the address's own path. Anything else (a start, a download,
 /// a retry, any write a later change might reach for) throws `Refused` before a request leaves the TV, whatever the
 /// client was asked. The pairs are pinned whole in `scripts/check-writes.sh`.
+/// Round 34 D1 (owner, 2026-12-08; proposed D527): and `GET api/health/bootstrap`, a read: its contract and user tell
+/// the TV's Discover whether Aurral 3's file paths can be read as the phone reads them (D361).
 struct TVAurralReadOnlyTransport: HTTPTransport {
     /// The only calls the TV sends to Aurral (method, path under the address).
     static let allowed: Set<Pair> = [
         Pair("GET", "api/health"),
+        Pair("GET", "api/health/bootstrap"),   // Round 34 D1: the contract and the user (a read)
         Pair("GET", "api/playlists/status"),
         // G1 allowlist: tv aurral session (the session's sign-in and sign-out, D514)
         Pair("POST", "api/auth/login"),

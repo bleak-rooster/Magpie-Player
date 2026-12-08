@@ -68,6 +68,14 @@ final class TVModel {
         settings.onQualityChange = { [nowPlaying] in nowPlaying.qualityChanged($0) }
         settings.onFindsLibraryChange = { [nowPlaying] in nowPlaying.findsLibraryId = $0 }   // Round 32 T4 (D29, D480)
         discover.playlists = { [weak self] in try await self?.client?.playlists() ?? [] }   // Round 33 A1 (D515)
+        // Round 34 D1 (owner, 2026-12-08; D360, proposed D527): the music server's native playlist list, read only, for
+        // each playlist's file path; the one place the TV names it (scripts/check-writes.sh). Unreadable: nil.
+        discover.filePaths = { [weak self] in
+            guard let rows = try? await self?.client?.nativePlaylists() else { return nil }
+            var paths: [String: String] = [:]
+            for row in rows { if let path = row.path { paths[row.id] = path } }   // D360 M2: only what the list gave
+            return paths
+        }
         aurral.isWanted = { [weak self] in self?.phase == .signedIn && self?.session?.source == .navidrome }   // A1 fix round 1 (S-L3)
         restore()
     }

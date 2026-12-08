@@ -78,7 +78,7 @@
 #       The in-process stub names the verb it answers for those routes; it sends nothing.
 #   TV/Aurral/TVAurralReadOnlyTransport.swift  G1 allowlist: tv aurral session
 #       Round 33 A1 fix round 1 (S-M3, D519): the TV's read-only guard names the session's two POSTs (login, logout) as
-#       the only non-GET calls it lets through; it sends nothing itself. Its four pairs are pinned whole below.
+#       the only non-GET calls it lets through; it sends nothing itself. Its pairs are pinned whole below.
 #   Tests/MagpieTVTests/DiscoverTests.swift  G1 allowlist: tv aurral guard test
 #       Round 33 A1 fix round 1 (S-M3): the hosted test builds the write-shaped requests the guard must refuse; the
 #       guard throws before any is sent (the test asserts nothing reached its in-process fake).
@@ -2324,10 +2324,15 @@ if [ -z "${G1_SRC:-}" ]; then
   #   - AurralKit's other senders aren't named at all: `PreviewResolver`, `AurralImageProxy` (no image proxy on the TV:
   #     covers come from the music server, D454) and `AurralOpenTransport`;
   #   - fix round 1 (S-M3): every client the one file makes is given `TVAurralReadOnlyTransport(…)` (no other
-  #     `transport:` argument there), whose allowed calls are exactly these four pairs and whose two sends both check.
+  #     `transport:` argument there), whose allowed calls are exactly these pairs and whose two sends both check.
+  # Round 34 D1 (owner, 2026-12-08; proposed D527): one more read, `bootstrap` (`GET api/health/bootstrap`: the contract
+  # and the user, so the TV tells Aurral's playlists apart as the phone does, D361), on the allow-list and in the guard;
+  # and the music server's native playlist list (`nativePlaylists`, read only, D360) is named on the TV in one file only,
+  # TV/TVModel.swift, where it is handed to Discover.
   a1_file='TV/Aurral/TVAurral.swift'
   a1_guard='TV/Aurral/TVAurralReadOnlyTransport.swift'
-  a1_reads='signIn|logout|health|status'
+  a1_reads='signIn|logout|health|bootstrap|status'
+  a1_native_file='TV/TVModel.swift'
   a1_methods=$(perl -0777 -ne '
     while (/(public\s+extension\s+(?:AurralKit\s*\.\s*)?AurralClient\b|extension\s+(?:AurralKit\s*\.\s*)?AurralClient\b|public\s+struct\s+AurralClient\b)[^{]*\{/g) {
       my ($decl, $depth, $start, $body) = ($1, 1, pos($_), "");
@@ -2406,6 +2411,9 @@ for my $line (split /\n/, $out, -1) { $ln++; print "$file:$ln:$line\n" if $line 
                   grep -E '\.[[:space:]]*ok\b' <<< "$a1_code" | grep -vE '\b[Ss]elf[[:space:]]*\.[[:space:]]*ok\b' || true
                   grep -E "^$a1_file:" <<< "$a1_code" | grep -E '(\.[[:space:]]*(ok|send)\b)|(\b(ok|send)[[:space:]]*\()' || true; } | sort -u)
     [ -z "$a1_calls" ] || { echo "G1: the TV calls an Aurral method off its read allow-list (PD10, D519: $a1_reads): $(head -3 <<< "$a1_calls" | tr '\n' ' ')" >&2; bad=1; }
+    # Round 34 D1: the native playlist list (a read) only where TVModel hands it to Discover.
+    a1_native=$(grep -E '\bnativePlaylists\b' <<< "$a1_code" | grep -vE "^$a1_native_file:" || true)
+    [ -z "$a1_native" ] || { echo "G1: the TV reads the music server's native playlist list outside $a1_native_file (PD10, D519, R34 D1): $(head -3 <<< "$a1_native" | tr '\n' ' ')" >&2; bad=1; }
     a1_testable=$(grep -E '@testable[[:space:]]+import[[:space:]]+AurralKit\b' <<< "$a1_code" || true)
     [ -z "$a1_testable" ] || { echo "G1: the TV reaches AurralKit's internals through @testable (PD10, D519): $(head -3 <<< "$a1_testable" | tr '\n' ' ')" >&2; bad=1; }
     a1_senders=$(grep -E '\b(PreviewResolver|AurralImageProx(y|ies)|AurralOpenTransport)\b' <<< "$a1_code" || true)
@@ -2427,7 +2435,7 @@ for my $line (split /\n/, $out, -1) { $ln++; print "$file:$ln:$line\n" if $line 
     a1_guard_shape=$(perl -0777 -ne 's{//[^\n]*}{}g; my ($lit) = /(static\s+let\s+allowed\b.*?\n\s*\])/s;
       my ($chk) = /(func\s+check\(_\s+request:\s+URLRequest\)\s+throws\s*\{.*?\n    \})/s;
       for ($lit, $chk) { $_ //= "MISSING"; s/\s+//g } print "$lit\n$chk\n"' "$a1_guard" 2>/dev/null)
-    a1_guard_want='staticletallowed:Set<Pair>=[Pair("GET","api/health"),Pair("GET","api/playlists/status"),Pair("POST","api/auth/login"),Pair("POST","api/auth/logout"),]
+    a1_guard_want='staticletallowed:Set<Pair>=[Pair("GET","api/health"),Pair("GET","api/health/bootstrap"),Pair("GET","api/playlists/status"),Pair("POST","api/auth/login"),Pair("POST","api/auth/logout"),]
 funccheck(_request:URLRequest)throws{letmethod=(request.httpMethod??"GET").uppercased()guardleturl=request.url,letparts=URLComponents(url:url,resolvingAgainstBaseURL:false),lethome=URLComponents(url:base,resolvingAgainstBaseURL:false),parts.scheme?.lowercased()==home.scheme?.lowercased(),parts.host?.lowercased()==home.host?.lowercased(),parts.port==home.port,parts.percentEncodedQuery==nil,parts.fragment==nil,parts.user==nil,parts.password==nilelse{throwRefused(method:method,path:"")}letprefix=home.percentEncodedPath.hasSuffix("/")?home.percentEncodedPath:home.percentEncodedPath+"/"letfull=parts.percentEncodedPathguardfull.hasPrefix(prefix)else{throwRefused(method:method,path:"")}letpath=String(full.dropFirst(prefix.count))guardSelf.allowed.contains(Pair(method,path))else{throwRefused(method:method,path:path)}}'
     [ "$a1_guard_shape" = "$a1_guard_want" ] \
       || { echo "G1: $a1_guard's allowed calls or its check aren't exactly the pinned ones (PD10, D519)" >&2; bad=1; }

@@ -11,6 +11,9 @@ import TVCore
 /// that (task review M2).
 /// Nothing here downloads, retries, refreshes, creates, edits or deletes: the only buttons play music (on the page) or
 /// read again (Try Again, when Discover never answered).
+/// Round 34 D1 (owner, 2026-12-08; proposed D528): every Aurral flow and playlist, one tile per name (another user's says
+/// whose it is under its line), and the same "Show" All / Yours picker as Playlists: one stored choice
+/// (`magpie.tv.playlistShow`), so changing it on either tab changes both.
 struct TVDiscoverScreen: View {
     @Environment(TVModel.self) private var model
 
@@ -32,6 +35,7 @@ struct TVDiscoverScreen: View {
                                     symbol: "person.crop.circle.badge.exclamationmark")
                             .accessibilityIdentifier("tv-discover-sign-in-again")
                     } else {
+                        showPicker   // Round 34 D1
                         if model.aurral.state == .needsSignIn {
                             Label(TVDiscoverCopy.signInAgain, systemImage: "person.crop.circle.badge.exclamationmark")
                                 .foregroundStyle(.secondary)
@@ -49,6 +53,17 @@ struct TVDiscoverScreen: View {
         .task(id: model.aurral.generation) { await discover.refresh() }
     }
 
+    /// Round 34 D1: Playlists' own picker, on the same stored choice.
+    private var showPicker: some View {
+        let library = model.library
+        return Picker("Show", selection: Binding(get: { library.layout.playlistShow }, set: { library.setPlaylistShow($0) })) {
+            ForEach(TVPlaylistShow.allCases, id: \.self) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        .frame(maxWidth: 600)
+        .accessibilityIdentifier("tv-discover-show")
+    }
+
     @ViewBuilder
     private func content(_ discover: TVDiscoverModel) -> some View {
         switch discover.phase {
@@ -64,8 +79,12 @@ struct TVDiscoverScreen: View {
         case .notPermitted:
             TVEmptyView(title: TVDiscoverCopy.noneTitle, line: TVDiscoverCopy.notPermitted, symbol: "sparkles")
         case .loaded:
-            let items = discover.split.items
-            if items.isEmpty {
+            let show = model.library.layout.playlistShow
+            let items = discover.items(for: show)   // Round 34 D1: All or Yours
+            if items.isEmpty, show == .yours, !discover.items(for: .all).isEmpty {
+                TVEmptyView(title: TVDiscoverCopy.noneOfYoursTitle, line: TVDiscoverCopy.noneOfYoursLine, symbol: "person")
+                    .accessibilityIdentifier("tv-discover-none-of-yours")
+            } else if items.isEmpty {
                 TVEmptyView(title: TVDiscoverCopy.noneTitle, line: TVDiscoverCopy.noneLine, symbol: "sparkles")
             } else {
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(260), spacing: 40, alignment: .top), count: 6),
@@ -78,7 +97,7 @@ struct TVDiscoverScreen: View {
 }
 
 /// A flow or playlist tile: its cover, its name, and what it is in words beside a symbol ("Flow · 25 songs", "Not ready
-/// yet. Check back later.").
+/// yet. Check back later."). Round 34 D1: another user's shows their name beside a person under the line.
 struct TVDiscoverCard: View {
     let item: TVDiscoverItem
     var size: CGFloat = 260
@@ -89,6 +108,9 @@ struct TVDiscoverCard: View {
                 TVArtwork(coverId: item.playlist?.coverArtId, size: size, symbol: item.kind == .flow ? "sparkles" : "music.note.list")
                 Text(item.name).font(.callout).lineLimit(1)
                 Label(item.line, systemImage: item.symbol).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                if let owner = item.owner {   // Round 34 D1 (D205's caption: text beside a person)
+                    Label(owner, systemImage: "person").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
             }
             .frame(width: size)
         }

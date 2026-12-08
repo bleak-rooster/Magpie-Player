@@ -228,14 +228,16 @@ private final class MemorySessionStore: TVSessionStoring, @unchecked Sendable {
         model.discover.sessionChanged()
         await model.discover.refresh()
         #expect(model.discover.phase == .loaded)
-        let items = model.discover.split.items
+        let items = model.discover.items(for: .yours)
         #expect(items.map(\.name) == ["Chill Mix", "Fresh Finds", "Weekly Flow"])
         #expect(items.map { $0.playlist?.id } == ["p2", nil, "p1"])
         #expect(items.first { $0.id == "f2" }?.line == "Not ready yet. Check back later.")
-        #expect(model.discover.playlistsShown(playlists).map(\.id) == ["p3", "p4"], "R-M4: sam's stays reachable")
-        // Only reads went to Aurral: the health check, the login and the flows' status.
+        // Round 34 D1: under All, sam's too (with whose it is); none of Aurral's stays in Playlists.
+        #expect(model.discover.items(for: .all).map(\.name) == ["Chill Mix", "Fresh Finds", "Late Night", "Weekly Flow"])
+        #expect(model.discover.playlistsShown(playlists).map(\.id) == ["p4"])
+        // Only reads went to Aurral: the health check, the login, the bootstrap (Round 34 D1) and the flows' status.
         let sent = Set(servers.aurralRequests.map { "\($0.httpMethod ?? "") \($0.url?.path ?? "")" })
-        #expect(sent == ["GET /api/health", "POST /api/auth/login", "GET /api/playlists/status"])
+        #expect(sent == ["GET /api/health", "POST /api/auth/login", "GET /api/health/bootstrap", "GET /api/playlists/status"])
     }
 
     /// Before Aurral answers (a failed read), the ids the last read found keep Aurral's out of Playlists (D185), and
@@ -249,7 +251,7 @@ private final class MemorySessionStore: TVSessionStoring, @unchecked Sendable {
         servers.statusCode = 500
         await model.discover.refresh(force: true)
         #expect(model.discover.phase == .loaded)
-        #expect(model.discover.playlistsShown(playlists).map(\.id) == ["p3", "p4"])
+        #expect(model.discover.playlistsShown(playlists).map(\.id) == ["p4"])
 
         let other = try await self.model(servers)
         try await other.aurral.signIn(address: "https://nas.local:3001", username: "jordan", password: "test-password-not-real")
@@ -313,8 +315,9 @@ private final class MemorySessionStore: TVSessionStoring, @unchecked Sendable {
     }
 
     /// S-M3: the guard refuses a start, a download, a retry, another host, a query or a path outside the address,
-    /// before anything is sent; the four calls the TV makes go through.
-    @Test func theGuardRefusesEverythingButTheFourReads() async throws {
+    /// before anything is sent; the calls the TV makes go through (Round 34 D1: the bootstrap's too, pinned in
+    /// `DiscoverOneVersionTests`).
+    @Test func theGuardRefusesEverythingButItsCalls() async throws {
         let servers = FakeServers()
         let guarded = TVAurralReadOnlyTransport(base: URL(string: "https://nas.local:3001")!, inner: servers)
         let refused = [
@@ -328,7 +331,8 @@ private final class MemorySessionStore: TVSessionStoring, @unchecked Sendable {
             request("GET", "https://music.example/api/health"),
             request("GET", "https://nas.local:3002/api/health"),
             request("POST", "https://nas.local:3001/api/health"),
-            request("GET", "https://nas.local:3001/api/health/bootstrap"),
+            request("POST", "https://nas.local:3001/api/health/bootstrap"),
+            request("GET", "https://nas.local:3001/api/auth/me"),
         ]
         for r in refused {
             await #expect(throws: TVAurralReadOnlyTransport.Refused.self) { _ = try await guarded.send(r) }
@@ -350,7 +354,8 @@ private final class MemorySessionStore: TVSessionStoring, @unchecked Sendable {
         model.aurral.signOut()
         await eventually { servers.aurralRequests.contains { $0.url?.path == "/api/auth/logout" } }
         let sent = Set(servers.aurralRequests.map { "\($0.httpMethod ?? "") \($0.url?.path ?? "")" })
-        #expect(sent == ["GET /api/health", "POST /api/auth/login", "GET /api/playlists/status", "POST /api/auth/logout"])
+        #expect(sent == ["GET /api/health", "POST /api/auth/login", "GET /api/health/bootstrap", "GET /api/playlists/status",
+                         "POST /api/auth/logout"])
     }
 
     /// S-L3: a sign-in that comes back after the music server's sign-out saves nothing and ends its session in Aurral.
@@ -377,11 +382,11 @@ private final class MemorySessionStore: TVSessionStoring, @unchecked Sendable {
         let model = try await withAurral(servers)
         await model.discover.refresh()
         let before = model.discover.split
-        #expect(before.aurralPlaylistIds == ["p1", "p2"])
+        #expect(before.aurralPlaylistIds == ["p1", "p2", "p3"])   // Round 34 D1: sam's too
         servers.statusBody = #"{"flows":[],"sharedPlaylists":[],"flowStats":{}}"#
         await model.discover.refresh(force: true)
         #expect(model.discover.split == before)
-        #expect(Set(model.defaults.stringArray(forKey: TVDiscoverModel.savedIdsKey) ?? []) == ["p1", "p2"])
+        #expect(Set(model.defaults.stringArray(forKey: TVDiscoverModel.savedIdsKey) ?? []) == ["p1", "p2", "p3"])
     }
 
     /// M5: one read every 30 s unless forced, and a read under way is joined, not repeated.
@@ -448,8 +453,8 @@ private final class MemorySessionStore: TVSessionStoring, @unchecked Sendable {
         #expect(life.isAlive)
     }
 
-    /// I2 and R-M4: what Home's Playlists shelf and Playlists list while Aurral is signed in: only the playlists
-    /// Discover shows are left out.
+    /// I2: what Home's Playlists shelf and Playlists list while Aurral is signed in. Round 34 D1 (supersedes R-M4 on the
+    /// TV): every one of Aurral's is left out, sam's too, and each is in Discover under All.
     @Test func homeAndPlaylistsLeaveOutOnlyWhatDiscoverShows() async throws {
         let servers = FakeServers()
         let model = try await withAurral(servers)
@@ -457,7 +462,7 @@ private final class MemorySessionStore: TVSessionStoring, @unchecked Sendable {
         let lists = [Playlist(id: "p1", name: "Weekly Flow", songCount: 2, duration: 400),
                      Playlist(id: "p3", name: "sam - Late Night", songCount: 4, duration: 800),
                      Playlist(id: "p4", name: "Road Trip", songCount: 5, duration: 1000)]
-        #expect(model.discover.playlistsShown(lists).map(\.id) == ["p3", "p4"])
+        #expect(model.discover.playlistsShown(lists).map(\.id) == ["p4"])
         let discoverIds = Set(model.discover.split.items.compactMap { $0.playlist?.id })
         #expect(model.discover.split.aurralPlaylistIds.isSubset(of: discoverIds), "nothing left out is unreachable")
     }

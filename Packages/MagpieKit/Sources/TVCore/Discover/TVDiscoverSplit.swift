@@ -133,7 +133,7 @@ public struct TVDiscoverSplit: Sendable, Equatable {
         // D360–D362: step 0's claims and the old copies, on Aurral 3 only.
         let files = Self.fileEvidence(mine: mine, others: others, named: named, evidence: evidence)
         let old: [String: String]
-        switch evidence.bootstrap.map({ $0.capabilities.contract == .v2_3x }) {
+        switch evidence.bootstrap.map(\.isAurral3) {
         case false?: old = [:]; leftovers = [:]   // 2.13 (or a contract the phone doesn't vouch for): no old copies
         case nil: old = evidence.savedLeftovers.filter { namedIds.contains($0.key) }   // not read: the saved ones
         case true?:
@@ -178,7 +178,7 @@ public struct TVDiscoverSplit: Sendable, Equatable {
     /// both orders Aurral may have used (`listedOrder`).
     static func fileEvidence(mine: [(flow: AurralFlow, kind: TVDiscoverItem.Kind)], others: [AurralFlow], named: [Playlist],
                              evidence: TVDiscoverEvidence) -> DiscoverIdentity.FileEvidence? {
-        guard evidence.bootstrap?.capabilities.contract == .v2_3x, let paths = evidence.paths,
+        guard evidence.bootstrap?.isAurral3 == true, let paths = evidence.paths,
               !(mine.isEmpty && others.isEmpty), !named.isEmpty else { return nil }
         return DiscoverIdentity.fileEvidence(bootstrap: evidence.bootstrap,
                                              items: listedOrder(mine: mine, others: others, othersFirst: false),
