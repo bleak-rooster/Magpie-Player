@@ -739,6 +739,44 @@ Code: `Playback/Storage/AudioScopes.swift`, `App/AppModel+Downloads.swift`, `App
 `App/AppModel+DownloadsFilter.swift`, `App/AppModel+PhoneFirst.swift`, `App/Downloads/DownloadIndex.swift`,
 `Tests/Fixtures/compat-b31`
 
+### n. The Apple TV's Discover and Playlists (rounds 33–34, D514–D524, Round 34 D1)
+
+The TV signs in to Aurral as the phone does (D514) and only ever reads it (D519). With a Navidrome library and an Aurral
+account it tells Aurral's Navidrome playlists apart by the phone's rules (`TVDiscoverSplit`, TVCore):
+
+- **What it reads.** Aurral's `GET /api/playlists/status` (scoped to the signed-in Aurral user), Aurral's
+  `GET /api/health/bootstrap` (the contract and the user: Round 34 D1), the music server's playlist list and, on
+  Aurral 3 only, the music server's native list for each playlist's file path (`nativePlaylists`, read only). Every
+  Aurral call goes through `TVAurralReadOnlyTransport` (five pairs: health, bootstrap, status, login, logout).
+  A failed bootstrap or native read is "no evidence", never a failed Discover. One read at a time, again after 30 s.
+- **Which playlists are Aurral's, and whose.** Named as any item, anyone's (D181); without proof every one is Aurral's
+  (the TV never reads Aurral's copies or jobs). On Aurral 3, step 0 claims each item's own `_playlists/<file>.m3u`
+  copy (D361, both orders, exact names for an admin, only "<username> - <name>" forms for anyone else) and finds the
+  old copies (D362); then D203 with D204's saved claims. Claims and old copies are saved in the TV's UserDefaults
+  (`magpie.tv.aurral.claims`, `magpie.tv.aurral.leftovers`: item and playlist ids only) beside
+  `magpie.tv.aurral.playlistIds`, and forgotten with the Aurral sign-in or the music server's.
+- **Discover: one version per name.** Every item, the user's and other users', is a tile with its claimed playlist
+  (or "Not ready yet" while it has none); a playlist no item could claim that has songs is a tile with no owner.
+  Tiles are grouped by the item's own name (case and accents folded, no "(2)", no "[A]"/"Aurral" prefix; a playlist by
+  the items it is named as) and one is shown: your own with its playlist, your own without, another user's with its
+  playlist, an unclaimed playlist with songs, another user's without; then the oldest, then the id. Another user's
+  tile shows their name beside a person under the line (VoiceOver "made by sam"). Old copies and empty unclaimed
+  playlists are never tiles.
+- **All / Yours.** Discover has Playlists' "Show" picker on the same stored choice (`magpie.tv.playlistShow`, starting
+  on the phone's): changing it on either tab changes both. Yours on Discover lists only items Aurral says are the
+  signed-in Aurral user's (still one per name; "Nothing of yours in Discover yet" when there are none); Yours on
+  Playlists lists the playlists the music server says the signed-in user owns.
+- **Playlists (and Home's Playlists shelf)** leave out every playlist named as an Aurral item, the user's or another's,
+  claimed or not, old copies included, plus D75's kept ids; before the first read the saved ids, and only while that
+  read is still to come (D516 fix round 2: nothing unreachable). Without Aurral, Playlists is unchanged.
+- **Every setup.** Navidrome alone: Discover says to connect Aurral, Playlists unchanged. Aurral asking to sign in
+  again: what was read stays. An Aurral library on the TV: Discover isn't available. Aurral 2.13: no step 0, the name
+  rules only; a name two users share is one owner-less tile under All.
+
+Code: `TVCore/Discover/TVDiscoverSplit.swift`, `TVDiscoverOneVersion.swift`, `TVDiscoverEvidence.swift`,
+`TV/Aurral/TVDiscoverModel.swift`, `TV/Aurral/TVAurral.swift`, `TV/Screens/Discover/TVDiscoverScreen.swift`,
+`AurralKit/DiscoverRules+OneVersion.swift`
+
 ## 4. Where data lives and what leaves the phone
 
 | Data | Where | Protection |

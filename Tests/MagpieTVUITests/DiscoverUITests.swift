@@ -28,13 +28,15 @@ final class DiscoverUITests: XCTestCase {
 
         let flow = app.buttons["tv-discover-f1"]
         XCTAssertTrue(flow.waitForExistence(timeout: 20), "the flow's tile, once Aurral is signed in")
-        remote.press(.down)
+        // Round 34 D1: the Show picker sits above the grid; down past it into the tiles.
+        let tiles = ["f1", "f2", "f9", "s1"].map { app.buttons["tv-discover-\($0)"] }
+        for _ in 0..<4 where !tiles.contains(where: \.hasFocus) { remote.press(.down) }
         XCTAssertTrue(app.buttons["tv-discover-s1"].exists, "the Aurral playlist's tile, in the same grid")
         XCTAssertTrue(app.buttons["tv-discover-f2"].exists, "a flow still being made has a tile that says so")
         XCTAssertTrue(app.buttons["tv-discover-f2"].label.contains("Not ready yet"))
         attach("A1-discover", app)
-        for direction in [XCUIRemote.Button.left, .left, .left] where !flow.hasFocus { remote.press(direction) }
-        if !flow.hasFocus { for _ in 0..<4 where !flow.hasFocus { remote.press(.right) } }
+        for direction in [XCUIRemote.Button.left, .left, .left, .left] where !flow.hasFocus { remote.press(direction) }
+        if !flow.hasFocus { for _ in 0..<5 where !flow.hasFocus { remote.press(.right) } }
         XCTAssertTrue(flow.hasFocus, "the flow's tile has focus")
         remote.press(.select)
 
@@ -81,12 +83,59 @@ final class DiscoverUITests: XCTestCase {
         XCTAssertTrue(app.buttons["tv-playlist-p4"].waitForExistence(timeout: 15), "your own playlist stays in Playlists")
         XCTAssertFalse(app.buttons["tv-playlist-p1"].exists, "the flow's playlist is in Discover, not Playlists")
         XCTAssertFalse(app.buttons["tv-playlist-p2"].exists, "the Aurral playlist's too")
+        XCTAssertFalse(app.buttons["tv-playlist-p3"].exists, "Round 34 D1: and another user's (it's in Discover under All)")
         // Fix round 1 (I2): Home's Playlists shelf leaves them out too.
         focusTab(app.tabBars.buttons["Home"], remote)
         XCTAssertTrue(app.buttons["tv-playlist-p4"].waitForExistence(timeout: 15), "your own playlist on Home")
         XCTAssertFalse(app.buttons["tv-playlist-p1"].exists, "the flow's playlist isn't on Home's shelf")
         XCTAssertFalse(app.buttons["tv-playlist-p2"].exists)
         XCTAssertEqual(fakes.aurralWrites, [], "nothing but sign-in went to Aurral as a POST")
+    }
+
+    /// Round 34 D1 (owner, 2026-12-08): "there should be a setting to only show your own playlists/flows." Discover has
+    /// Playlists' Show picker; under All another user's flow is a tile with their name; Yours hides it, and Playlists
+    /// shows Yours too (one stored choice).
+    @MainActor
+    func testDiscoverShowPickerYoursHidesAnotherUsersTile() throws {
+        let (app, remote) = signedIn()
+        focusTab(app.tabBars.buttons["Discover"], remote)
+        let sams = app.buttons["tv-discover-f9"]
+        XCTAssertTrue(sams.waitForExistence(timeout: 20), "sam's flow is a tile under All")
+        XCTAssertTrue(sams.label.contains("made by sam"), "with whose it is: \(sams.label)")
+        XCTAssertTrue(app.buttons["tv-discover-f1"].exists)
+
+        let picker = app.segmentedControls["tv-discover-show"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 10), "Discover's Show picker")
+        let yours = picker.buttons["Yours"]
+        XCTAssertTrue(yours.exists, "with All and Yours")
+        // Down from the tab bar into the grid (the focus engine may skip the picker, which sits to the left), up once to
+        // the picker above it; then right to Yours and Select. tvOS reports focus on the control, not on its segment, so
+        // the choice is checked by what is selected.
+        let tiles = ["f1", "f2", "f9", "s1"].map { app.buttons["tv-discover-\($0)"] }
+        let bar = app.tabBars.buttons
+        for _ in 0..<3 where !tiles.contains(where: \.hasFocus) { remote.press(.down) }
+        XCTAssertTrue(tiles.contains(where: \.hasFocus), "a tile has focus")
+        for _ in 0..<6 { remote.press(.left) }   // the first tile, under the picker
+        remote.press(.up)
+        XCTAssertFalse(tiles.contains(where: \.hasFocus), "focus is on the picker, not a tile")
+        XCTAssertFalse(bar.allElementsBoundByIndex.contains(where: \.hasFocus), "nor the tab bar")
+        for _ in 0..<3 where !yours.isSelected {
+            remote.press(.right)
+            remote.press(.select)
+        }
+        XCTAssertTrue(yours.isSelected, "Yours is chosen")
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: sams)
+        XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 10), .completed, "Yours hides sam's tile")
+        XCTAssertTrue(app.buttons["tv-discover-f1"].exists, "and keeps your own")
+        attach("D1-discover-yours", app)
+
+        focusTab(app.tabBars.buttons["Playlists"], remote)
+        let playlistsPicker = app.segmentedControls["tv-playlists-show"]
+        XCTAssertTrue(playlistsPicker.waitForExistence(timeout: 10))
+        XCTAssertTrue(playlistsPicker.buttons["Yours"].isSelected, "Playlists shows Yours too")
+        XCTAssertTrue(app.buttons["tv-playlist-p4"].waitForExistence(timeout: 15), "your own playlist")
+        XCTAssertFalse(app.buttons["tv-playlist-p3"].exists, "another user's Aurral playlist isn't in Playlists")
+        attach("D1-playlists-yours", app)
     }
 
     // MARK: - Helpers
@@ -151,7 +200,8 @@ final class DiscoverUITests: XCTestCase {
 
 /// A music server at `/` and an Aurral under `/aurral`, on 127.0.0.1. jordan's flows "Weekly Flow" (its playlist p1, two
 /// songs) and "Fresh Finds" (no playlist yet), jordan's Aurral playlist "Chill Mix" (p2, "jordan - Chill Mix"), and
-/// jordan's own "Road Trip" (p4). Never anything but loopback.
+/// jordan's own "Road Trip" (p4). Round 34 D1: and sam's flow "Late Night" (p3, "sam - Late Night"), which Aurral shows
+/// jordan too. Never anything but loopback.
 final class TVDiscoverFakes: @unchecked Sendable {
     private let listener: NWListener
     private let queue = DispatchQueue(label: "tv-discover-fakes")
@@ -241,7 +291,7 @@ final class TVDiscoverFakes: @unchecked Sendable {
         let name = path.split(separator: "/").last.map(String.init)?.replacingOccurrences(of: ".view", with: "") ?? ""
         switch name {
         case "getPlaylists":
-            return (200, Self.ok(#","playlists":{"playlist":[{"id":"p1","name":"Weekly Flow","songCount":2,"duration":400,"owner":"jordan"},{"id":"p2","name":"jordan - Chill Mix","songCount":2,"duration":400,"owner":"jordan"},{"id":"p4","name":"Road Trip","songCount":2,"duration":400,"owner":"jordan"}]}"#))
+            return (200, Self.ok(#","playlists":{"playlist":[{"id":"p1","name":"Weekly Flow","songCount":2,"duration":400,"owner":"jordan"},{"id":"p2","name":"jordan - Chill Mix","songCount":2,"duration":400,"owner":"jordan"},{"id":"p3","name":"sam - Late Night","songCount":2,"duration":400,"owner":"jordan"},{"id":"p4","name":"Road Trip","songCount":2,"duration":400,"owner":"jordan"}]}"#))
         case "getPlaylist":
             lock.withLock { reads += 1 }
             return (200, Self.ok(#","playlist":{"id":"p1","name":"Weekly Flow","songCount":2,"duration":400,"owner":"jordan","entry":\#(Self.songs)}"#))
@@ -260,7 +310,7 @@ final class TVDiscoverFakes: @unchecked Sendable {
         case ("POST", "/api/auth/logout"):
             return (200, Data("{}".utf8))
         case ("GET", "/api/playlists/status"):
-            return (200, Data(#"{"flows":[{"id":"f1","name":"Weekly Flow","ownerUserId":1,"ownerUsername":"jordan"},{"id":"f2","name":"Fresh Finds","ownerUserId":1,"ownerUsername":"jordan"}],"sharedPlaylists":[{"id":"s1","name":"Chill Mix","ownerUserId":1,"ownerUsername":"jordan"}],"flowStats":{}}"#.utf8))
+            return (200, Data(#"{"flows":[{"id":"f1","name":"Weekly Flow","ownerUserId":1,"ownerUsername":"jordan"},{"id":"f2","name":"Fresh Finds","ownerUserId":1,"ownerUsername":"jordan"},{"id":"f9","name":"Late Night","ownerUserId":2,"ownerUsername":"sam"}],"sharedPlaylists":[{"id":"s1","name":"Chill Mix","ownerUserId":1,"ownerUsername":"jordan"}],"flowStats":{}}"#.utf8))
         default:
             return (404, Data("{}".utf8))
         }
