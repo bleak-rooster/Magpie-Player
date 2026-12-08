@@ -27,6 +27,12 @@ public enum TVDiscoverCopy {
     /// Aurral answered 403 for the flows (`accessFlow` is off for this user, round 14): Discover says so, quietly.
     public static let notPermitted = "Your account can\u{2019}t see flows. Ask whoever runs your server."
 
+    /// Round 34 D1 (owner, 2026-12-08): Discover under Yours with nothing of the user's own (proposed D528).
+    public static let noneOfYoursTitle = "Nothing of yours in Discover yet"
+    public static let noneOfYoursLine = "Flows and playlists you made show here. Choose All to see everyone\u{2019}s."
+    /// D205's words under another user's tile, and what VoiceOver says for them.
+    public static func madeBy(_ owner: String) -> String { "made by \(owner)" }
+
     public static func emptyTitle(_ kind: TVDiscoverItem.Kind) -> String {
         kind == .flow ? "No songs in this flow yet" : "No songs in this playlist yet"
     }
