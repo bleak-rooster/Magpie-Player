@@ -83,14 +83,8 @@ enum FindsStatus: Equatable {
         }
     }
 
-    var footer: String {
-        switch self {
-        case .off: FindsCopy.off
-        case .notFinished: FindsCopy.notFinished
-        case .needsSetUpAgain: FindsCopy.setUpAgain
-        case .on: FindsCopy.done
-        }
-    }
+    // Round 34 L1 fix round 1 (M1): no footer here. The set-up-again line depends on this device's Allow changes
+    // (D542), which a status can't know: the Finds page's footer is `AppModel.findsFooter`.
 }
 
 enum FindsCopy {
@@ -101,8 +95,20 @@ enum FindsCopy {
     static let off = "Off: new music goes straight into your library."
     static let notFinished = "Until this is finished, new music goes straight into your library."
     static let done = "Finds are set up."
-    /// The Finds folder is set up but Lidarr's setup predates Finds (no `magpie-find` tag yet).
-    static let setUpAgain = "Tap \u{2018}Set up Magpie in Lidarr\u{2019} again to start using your Finds folder."
+    /// The Finds folder is set up but Lidarr isn't set up for it on this device: set up before Finds (no `magpie-find`
+    /// tag yet), or on another device only (shared sign-ins, D439). Round 34 L1 (D542): names the steps left on this
+    /// device, and where (read through `AppModel.findsFooter`).
+    static func setUpHere(changesAllowed: Bool) -> String {
+        let start = "To start using your Finds folder on \(DeviceCopy.thisIPhone), "
+        return changesAllowed
+            ? start + "tap \u{201C}Set up Magpie in Lidarr\u{201D} in Settings \u{203A} Lidarr."
+            : start + "turn on \u{201C}Allow Magpie to change your library\u{201D}, then tap \u{201C}Set up Magpie in Lidarr\u{201D}. "
+                + "Both are in Settings \u{203A} Lidarr."
+    }
+    /// The Finds page's button to those steps (D542).
+    static let goToSetUp = "Go to Settings \u{203A} Lidarr"
+    /// Round 34 L1 (D540): Lidarr was read and has no root folder: what to do, never the bare fact.
+    static let noRootFolder = "Lidarr has no root folder yet. Add one in Lidarr \u{203A} Settings \u{203A} Media Management, then come back."
     static let librariesForbidden = "Sign in to your music server with an admin account to choose the library."
     static let librariesFailed = "Couldn't read your music server's libraries. Try again."
 }
