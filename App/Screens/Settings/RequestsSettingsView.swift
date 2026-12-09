@@ -102,8 +102,8 @@ struct RequestsSettingsView: View {
                 .foregroundStyle(.primary)
                 .accessibilityIdentifier("settings-lidarr")
                 // Round 34 L1 (D540): Lidarr not read here: why, and the fix (the address has its own section below;
-                // offline has its notice above).
-                if let reach = model.lidarrReach, ![.read, .needsAllow, .offline].contains(reach) {
+                // offline has its notice above; still reading is said by the rows themselves, fix round 1 M4).
+                if let reach = model.lidarrReach, ![.read, .needsAllow, .offline, .reading].contains(reach) {
                     LidarrReachNotice(reach: reach)
                 }
                 rootPicker
@@ -198,7 +198,8 @@ struct RequestsSettingsView: View {
 
     /// Round 34 L1 (D540): while Lidarr hasn't been read here and Finds isn't on, the row says why (text and symbol).
     @ViewBuilder private var findsValue: some View {
-        if let reach = model.lidarrReach, reach != .read, model.findsStatus != .on {
+        // Fix round 1 (M4): not while it's only reading (the Finds page's folder list says so).
+        if let reach = model.lidarrReach, ![.read, .reading].contains(reach), model.findsStatus != .on {
             Label(LidarrReachCopy.short(reach), systemImage: LidarrReachCopy.symbol(reach))
         } else {
             Text(findsSummary)

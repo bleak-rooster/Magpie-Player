@@ -83,14 +83,8 @@ enum FindsStatus: Equatable {
         }
     }
 
-    var footer: String {
-        switch self {
-        case .off: FindsCopy.off
-        case .notFinished: FindsCopy.notFinished
-        case .needsSetUpAgain: FindsCopy.setUpAgain
-        case .on: FindsCopy.done
-        }
-    }
+    // Round 34 L1 fix round 1 (M1): no footer here. The set-up-again line depends on this device's Allow changes
+    // (D542), which a status can't know: the Finds page's footer is `AppModel.findsFooter`.
 }
 
 enum FindsCopy {
@@ -102,8 +96,8 @@ enum FindsCopy {
     static let notFinished = "Until this is finished, new music goes straight into your library."
     static let done = "Finds are set up."
     /// The Finds folder is set up but Lidarr isn't set up for it on this device: set up before Finds (no `magpie-find`
-    /// tag yet), or on another device only (shared sign-ins, D439). Round 34 L1 (D542): names both steps, and where.
-    static var setUpAgain: String { setUpHere(changesAllowed: false) }
+    /// tag yet), or on another device only (shared sign-ins, D439). Round 34 L1 (D542): names the steps left on this
+    /// device, and where (read through `AppModel.findsFooter`).
     static func setUpHere(changesAllowed: Bool) -> String {
         let start = "To start using your Finds folder on \(DeviceCopy.thisIPhone), "
         return changesAllowed

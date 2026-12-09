@@ -457,9 +457,8 @@ private let t0 = Date(timeIntervalSince1970: 1_900_000_000)
         #expect(model.findsSetup?.isComplete == true)
         #expect(model.findsStatus == .needsSetUpAgain)
         #expect(model.findsStatus.summary == "Not finished")
-        #expect(model.findsStatus.footer == FindsCopy.setUpAgain)
-        // Round 34 L1 (D542): the line names both steps, and where (was "Tap 'Set up Magpie in Lidarr' again…").
-        #expect(FindsCopy.setUpAgain == FindsCopy.setUpHere(changesAllowed: false))
+        // Round 34 L1 (D542; fix round 1 M1): the line names the steps left here, and where (was "Tap 'Set up Magpie in
+        // Lidarr' again…"); it follows this device's Allow changes.
         #expect(model.findsFooter == FindsCopy.setUpHere(changesAllowed: model.changesAllowed))
         #expect(model.lidarrSetup?.isProvisioned == true, "fallback Try isn't blocked")
         #expect(model.runnerSetup != nil && !model.triesGoIntoFinds)

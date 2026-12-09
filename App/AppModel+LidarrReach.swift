@@ -24,6 +24,18 @@ extension AppModel {
         return .notAnswering
     }
 
+    /// Fix round 1 (M5): Try Again's read is under way (its button reads "Reading Lidarr…" and is disabled).
+    var isRetryingLidarr: Bool { lidarrRetry != nil }
+
+    /// Try Again: reads Lidarr again, once at a time (a tap while a read runs starts nothing). A read only.
+    func retryLidarrRead() {
+        guard lidarrRetry == nil else { return }
+        lidarrRetry = Task { [weak self] in
+            _ = await self?.lidarrAudit()
+            self?.lidarrRetry = nil
+        }
+    }
+
     /// The steps left on this device before Try uses the Finds folder, once the folder itself is chosen (D542). Empty
     /// when nothing is left (or the Finds folder isn't finished: the page's own rows say what's left there).
     var findsSetUpSteps: [FindsSetUpStep] {
@@ -34,9 +46,15 @@ extension AppModel {
         return steps.contains(.setUp) ? steps : []
     }
 
-    /// The Finds page's footer line: the status's, with this device's steps named when set-up is left (D542).
+    /// The Finds page's footer line, with this device's steps named when set-up is left (D542). The only footer for a
+    /// `FindsStatus` (fix round 1, M1: the status has none, so no caller can show the wrong set-up line).
     var findsFooter: String {
-        findsStatus == .needsSetUpAgain ? FindsCopy.setUpHere(changesAllowed: changesAllowed) : findsStatus.footer
+        switch findsStatus {
+        case .off: FindsCopy.off
+        case .notFinished: FindsCopy.notFinished
+        case .needsSetUpAgain: FindsCopy.setUpHere(changesAllowed: changesAllowed)
+        case .on: FindsCopy.done
+        }
     }
 }
 
@@ -113,6 +131,9 @@ enum LidarrReachCopy {
         case .read, .reading, .offline: nil
         }
     }
+
+    /// Try Again while its read runs (fix round 1, M5).
+    static let retrying = "Reading Lidarr\u{2026}"
 
     /// Under the Finds folder header while Lidarr hasn't been read: the folders come from Lidarr.
     static let foldersWait = "Lidarr\u{2019}s folders show here once it has been read."

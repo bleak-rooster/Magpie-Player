@@ -1,4 +1,3 @@
-import Observation
 import SwiftUI
 
 /// Round 34 L1 (D540): why the connected Lidarr hasn't been read on this device, in text with a symbol, and the fix's
@@ -19,7 +18,10 @@ struct LidarrReachNotice: View {
                 NavigationLink(value: SettingsPage.account) { Text(action) }
                     .accessibilityIdentifier("lidarr-reach-action")
             default:
-                Button(action) { act() }
+                // Fix round 1 (M5): Try Again says it's reading, and can't be tapped again, while its read runs.
+                let retrying = reach == .notAnswering && model.isRetryingLidarr
+                Button(retrying ? LidarrReachCopy.retrying : action) { act() }
+                    .disabled(retrying)
                     .accessibilityIdentifier("lidarr-reach-action")
                     .alert(LidarrConnectCopy.plainHTTPTitle, isPresented: $asksConsent) {
                         Button(LidarrConnectCopy.plainHTTPConfirm, role: .destructive) {
@@ -38,15 +40,16 @@ struct LidarrReachNotice: View {
         switch reach {
         case .needsAllow: asksConsent = true
         case .keyRejected: showsConnect = true
-        case .notAnswering: Task { _ = await model.lidarrAudit() }
+        case .notAnswering: model.retryLidarrRead()
         case .read, .reading, .offline, .localNetworkOff: break
         }
     }
 }
 
 /// Round 34 L1 (D541, D542): where the Lidarr page should take you when it next shows: the Finds page's "Go to Settings ›
-/// Lidarr" goes back to it at the step left. One per app (Settings shows one Lidarr page at a time).
-@MainActor @Observable final class LidarrPageFocus {
+/// Lidarr" goes back to it at the step left. One per app (Settings shows one Lidarr page at a time). Read once when the
+/// Lidarr page appears, so it isn't observed (fix round 1, M3).
+@MainActor final class LidarrPageFocus {
     enum Target: Hashable { case allowChanges, setUp }
 
     static let shared = LidarrPageFocus()

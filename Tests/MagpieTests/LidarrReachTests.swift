@@ -184,8 +184,85 @@ private let awayLidarr = URL(string: "http://music.example:8686")!
         cleanUp(model)
     }
 
+    /// Fix round 1 (M5): Try Again reads Lidarr once at a time. While its read runs the button reads "Reading Lidarr…"
+    /// and is disabled; a second tap starts nothing.
+    @Test func tryAgainReadsOnceAtATime() async throws {
+        statusAnswers(503)
+        let model = try await sharedLidarr(homeLidarr)
+        #expect(await eventually { model.lidarrReach == .notAnswering })
+        let latch = Latch()
+        transport.setHook { request in
+            if request.url?.path.hasSuffix("/system/status") == true { await latch.wait() }
+        }
+        let statusReads = { transport.inner.requests.filter { $0.url?.path.hasSuffix("/system/status") == true }.count }
+        let before = statusReads()
+        model.retryLidarrRead()
+        #expect(model.isRetryingLidarr)
+        #expect(await eventually { await latch.arrivals == 1 }, "the read went out (held at the latch)")
+        model.retryLidarrRead()   // a second tap while it runs
+        #expect(model.isRetryingLidarr)
+        await latch.open()
+        #expect(await eventually { !model.isRetryingLidarr })
+        #expect(statusReads() == before + 1, "no overlapping read")
+        #expect(model.lidarrReach == .notAnswering)
+        #expect(LidarrReachCopy.retrying == "Reading Lidarr\u{2026}")
+        transport.setHook(nil)
+        cleanUp(model)
+    }
+
+    /// Fix round 1 (M6): a set-up made before this update (all three ids and the find tag saved, changes allowed) stays
+    /// on: nothing new is asked of a device that set Lidarr up itself.
+    @Test func setUpMadeBeforeThisUpdateStaysOn() async throws {
+        statusAnswers(200)
+        let first = makeModel()
+        try await first.signIn(urls: [home], username: "admin", password: "pw")
+        _ = try await first.connectLidarr(base: homeLidarr, apiKey: "test-key-lidarr")
+        await first.setChangesAllowed(true)
+        first.chooseRoot("/music/library")
+        first.setUseFindsFolder(true)
+        try first.confirmFindsRoot("/music/samples")
+        let libraries = try await first.navidromeLibraries()
+        try first.chooseFindsLibrary(libraries[1], among: libraries, mapping: nil)
+        // The set-up as an older build saved it, straight into the app's defaults.
+        var saved = try #require(first.lidarrSetup)
+        saved.fastStartProfileId = 11
+        saved.findsMetadataProfileId = 12
+        saved.magpieTagId = 7
+        saved.findTagId = 8
+        LidarrSetupStore(defaults: defaults).save(saved)
+
+        let model = makeModel()
+        model.resumeSavedSession()
+        #expect(model.lidarrSetup?.isProvisioned == true)
+        #expect(model.findsSetup?.isComplete == true)
+        #expect(model.findsStatus == .on)
+        #expect(model.findsSetUpSteps.isEmpty)
+        #expect(model.findsFooter == FindsCopy.done)
+        cleanUp(model)
+    }
+
     /// The provision button's reason, said beside it while Allow changes is off (D541).
     @Test func provisionNeedsAllowCopy() {
         #expect(LidarrPageCopy.provisionNeedsAllow == "Turn on \u{201C}Allow Magpie to change your library\u{201D} first")
+    }
+}
+
+/// Holds a request until opened (no sleeps): waiters resume when `open` is called, or at once once it was.
+private actor Latch {
+    private var isOpen = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+    /// Requests that reached the latch.
+    private(set) var arrivals = 0
+
+    func wait() async {
+        arrivals += 1
+        if isOpen { return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+
+    func open() {
+        isOpen = true
+        waiters.forEach { $0.resume() }
+        waiters = []
     }
 }

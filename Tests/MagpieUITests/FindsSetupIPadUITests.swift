@@ -35,10 +35,11 @@ final class FindsSetupIPadUITests: XCTestCase {
         add(shot)
     }
 
-    @MainActor private func launch(reset: Bool = true) -> XCUIApplication {
+    @MainActor private func launch(reset: Bool = true, textSize: String? = nil) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-MagpieResetState", reset ? "YES" : "NO", "-MagpieUITesting", "YES",
                                "-MagpieResetLayouts", "YES", "-MagpieNetwork", "wifi"]
+            + (textSize.map { ["-UIPreferredContentSizeCategoryName", $0] } ?? [])
         app.launch()
         return app
     }
@@ -62,6 +63,12 @@ final class FindsSetupIPadUITests: XCTestCase {
         app.buttons["connect-continue"].tap()
         dismissSavePassword(app)
         XCTAssertTrue(app.buttons["Library"].firstMatch.waitForExistence(timeout: 20), "did not reach the tabs")
+    }
+
+    /// A short drag on the page (negative: content moves up), for scrolling by less than a screen.
+    @MainActor private func drag(_ app: XCUIApplication, by points: CGFloat) {
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: points)))
     }
 
     @MainActor private func openSettings(_ app: XCUIApplication) {
@@ -188,7 +195,7 @@ final class FindsSetupIPadUITests: XCTestCase {
         XCTAssertTrue(lidarrRow.waitForExistence(timeout: 10))
         lidarrRow.tap()
         connectLidarr(phone, s)
-        XCTAssertTrue(phone.buttons["settings-root"].waitForExistence(timeout: 15))
+        XCTAssertTrue(phone.buttons["settings-lidarr"].waitForExistence(timeout: 15), "Lidarr connected and shared")
         phone.terminate()
 
         let pad = launch()
@@ -208,35 +215,56 @@ final class FindsSetupIPadUITests: XCTestCase {
 
         // D541, D542: Lidarr's set-up is this iPad's own (D439). The Finds page names both steps and reaches them: back on
         // the Lidarr page at "Allow Magpie to change your library"; the greyed set-up button says why beside it, and its
-        // row goes to the switch.
-        let goSetUp = pad.buttons["finds-go-set-up"]
-        XCTAssertTrue(goSetUp.waitForExistence(timeout: 5), "the Finds page reaches the set-up steps")
-        keep(pad, "shared-finds-set-up-here")
+        // row goes to the switch. Fix round 1 (M2): at the largest accessibility text size, so the switch and the set-up
+        // row can't both be on screen: the switch is off screen before the row is tapped, and on screen after.
+        pad.terminate()
+        let big = launch(reset: false, textSize: "UICTContentSizeCategoryAccessibilityXXXL")
+        openSettings(big)
+        let bigLidarr = big.buttons["settings-lidarr-account"]
+        XCTAssertTrue(bigLidarr.waitForExistence(timeout: 10))
+        bigLidarr.tap()
+        XCTAssertTrue(big.navigationBars["Lidarr"].waitForExistence(timeout: 10), "on the Lidarr page")
+        let allow = big.switches["settings-allow-changes"]
+        let finds = big.buttons["settings-finds"]
+        XCTAssertTrue(finds.waitForExistence(timeout: 10))
+        for _ in 0..<6 where !finds.isHittable { drag(big, by: 160) }
+        // The Finds row sits above the switch, and an iPad shows both at the page's top even at this size, so coming
+        // back from Finds can only be checked as "at the switch" (the set-up row's check below is the one that bites).
+        finds.tap()
+        let goSetUp = big.buttons["finds-go-set-up"]
+        for _ in 0..<6 where !goSetUp.isHittable { big.swipeUp() }
+        XCTAssertTrue(goSetUp.isHittable, "the Finds page reaches the set-up steps")
+        keep(big, "shared-finds-set-up-here")
         goSetUp.tap()
-        let allow = pad.switches["settings-allow-changes"]
-        XCTAssertTrue(allow.waitForExistence(timeout: 10), "back on the Lidarr page")
         XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: allow)],
-                                     timeout: 5) == .completed, "at the switch")
-        let needsAllow = pad.buttons["settings-provision-needs-allow"]
-        for _ in 0..<6 where !needsAllow.isHittable { pad.swipeUp() }
-        XCTAssertTrue(needsAllow.exists, "beside the greyed set-up button: why, and a way to the switch")
-        keep(pad, "shared-provision-needs-allow")
+                                     timeout: 5) == .completed, "back on the Lidarr page, at the switch")
+
+        let needsAllow = big.buttons["settings-provision-needs-allow"]
+        let window = big.windows.firstMatch.frame
+        for _ in 0..<20 where allow.isHittable || !needsAllow.isHittable {
+            // Small drags: up while the switch shows, then toward the row until it shows (the switch stays off screen).
+            let below = allow.isHittable || !needsAllow.exists || needsAllow.frame.minY > window.midY
+            drag(big, by: below ? -160 : 120)
+        }
+        XCTAssertFalse(allow.isHittable, "the switch is off screen before the row is tapped")
+        XCTAssertTrue(needsAllow.isHittable, "beside the greyed set-up button: why, and a way to the switch")
+        keep(big, "shared-provision-needs-allow")
         needsAllow.tap()
         XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: allow)],
                                      timeout: 5) == .completed, "the row goes to the switch")
 
         // Clean up: Sign Out Everywhere takes the shared sign-ins out of the simulator's Keychain and clears this
         // account's set-up, so the next test's reset starts from nothing (a reset only stops sharing here).
-        pad.navigationBars.buttons.firstMatch.tap()   // › Settings
-        let padAccount = pad.buttons["settings-account"]
+        big.navigationBars.buttons.firstMatch.tap()   // › Settings
+        let padAccount = big.buttons["settings-account"]
         XCTAssertTrue(padAccount.waitForExistence(timeout: 10))
         padAccount.tap()
-        let signOut = pad.buttons["settings-sign-out"]
-        for _ in 0..<6 where !signOut.isHittable { pad.swipeUp() }
+        let signOut = big.buttons["settings-sign-out"]
+        for _ in 0..<6 where !signOut.isHittable { big.swipeUp() }
         signOut.tap()
-        let everywhere = pad.buttons["settings-sign-out-everywhere"].firstMatch
+        let everywhere = big.buttons["settings-sign-out-everywhere"].firstMatch
         XCTAssertTrue(everywhere.waitForExistence(timeout: 5))
         everywhere.tap()
-        XCTAssertTrue(pad.textFields["connect-address-0"].waitForExistence(timeout: 15), "signed out")
+        XCTAssertTrue(big.textFields["connect-address-0"].waitForExistence(timeout: 15), "signed out")
     }
 }
