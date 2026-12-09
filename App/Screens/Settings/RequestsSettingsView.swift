@@ -19,7 +19,11 @@ struct RequestsSettingsView: View {
     /// Only Soulseek copies are given up on (R17); the footer says so without naming the service (§5).
     static let stuckCopyFooter = "Copies shared by other listeners can stop coming. When one hasn't moved for this long, Magpie drops it and finds another."
 
+    /// Round 34 L1 (D541, D542): the row to bring into view (the set-up steps), from this page or the Finds page.
+    @State private var scrollTarget: LidarrPageFocus.Target?
+
     var body: some View {
+        ScrollViewReader { proxy in   // Round 34 L1: the hook for D541/D542's "go to" rows
         Form {
             if model.isOffline {
                 Section { OfflineNotice() }   // just above the Lidarr sections it disables
@@ -35,6 +39,17 @@ struct RequestsSettingsView: View {
                     Section { pageLink(page) }
                 }
             }
+        }
+        .onChange(of: scrollTarget) { _, target in
+            guard let target else { return }
+            withAnimation { proxy.scrollTo(target, anchor: .center) }
+            scrollTarget = nil
+        }
+        .onAppear {   // the Finds page's "Go to Settings › Lidarr" (D542)
+            guard let target = LidarrPageFocus.shared.target else { return }
+            LidarrPageFocus.shared.target = nil
+            scrollTarget = target
+        }
         }
         .navigationTitle(SettingsCopy.lidarr)
         .navigationBarTitleDisplayMode(.inline)
@@ -86,11 +101,16 @@ struct RequestsSettingsView: View {
                 }
                 .foregroundStyle(.primary)
                 .accessibilityIdentifier("settings-lidarr")
+                // Round 34 L1 (D540): Lidarr not read here: why, and the fix (the address has its own section below;
+                // offline has its notice above).
+                if let reach = model.lidarrReach, ![.read, .needsAllow, .offline].contains(reach) {
+                    LidarrReachNotice(reach: reach)
+                }
                 rootPicker
                 LabeledContent("Speed", value: model.speedTier.title)
                     .accessibilityIdentifier("settings-speed")
                 NavigationLink(value: SettingsPage.findsSetup) {   // a page Finish setting up can open directly
-                    LabeledContent("Finds", value: findsSummary)
+                    LabeledContent("Finds") { findsValue }
                 }
                 .accessibilityIdentifier("settings-finds")
             } header: {
@@ -117,6 +137,7 @@ struct RequestsSettingsView: View {
                     get: { model.changesAllowed },
                     set: { on in Task { await model.setChangesAllowed(on) } }))
                     .accessibilityIdentifier("settings-allow-changes")
+                    .id(LidarrPageFocus.Target.allowChanges)   // Round 34 L1 (D541)
             } footer: {
                 Text("Turn on to bring songs home. Every change is logged.")
             }
@@ -149,6 +170,15 @@ struct RequestsSettingsView: View {
                 }
                 .disabled(!model.changesAllowed || provisioning)
                 .accessibilityIdentifier("settings-provision")
+                .id(LidarrPageFocus.Target.setUp)   // Round 34 L1 (D542)
+                if !model.changesAllowed {   // Round 34 L1 (D541): why it's greyed, beside it, and a way to the switch
+                    Button {
+                        scrollTarget = .allowChanges
+                    } label: {
+                        Label(LidarrPageCopy.provisionNeedsAllow, systemImage: "arrow.up.circle")
+                    }
+                    .accessibilityIdentifier("settings-provision-needs-allow")
+                }
                 if let provisionMessage {
                     Text(provisionMessage).font(.footnote).accessibilityIdentifier("settings-provision-message")
                 }
@@ -166,6 +196,15 @@ struct RequestsSettingsView: View {
 
     private var findsSummary: String { model.findsStatus.summary }
 
+    /// Round 34 L1 (D540): while Lidarr hasn't been read here and Finds isn't on, the row says why (text and symbol).
+    @ViewBuilder private var findsValue: some View {
+        if let reach = model.lidarrReach, reach != .read, model.findsStatus != .on {
+            Label(LidarrReachCopy.short(reach), systemImage: LidarrReachCopy.symbol(reach))
+        } else {
+            Text(findsSummary)
+        }
+    }
+
     @ViewBuilder private var rootPicker: some View {
         // The confirmed Finds folder is never also where new music goes (G2).
         let roots = (model.lidarrStatus?.roots.map(\.path) ?? []).filter { !model.isFindsRoot($0) }
@@ -179,8 +218,15 @@ struct RequestsSettingsView: View {
             .accessibilityIdentifier("settings-root")
         } else if let root = model.lidarrSetup?.rootFolderPath {
             LabeledContent("New music goes to", value: root)
-        } else if model.lidarrStatus != nil {
-            LabeledContent("New music goes to", value: "No root folder in Lidarr")
+        } else if let reach = model.lidarrReach, reach != .read {   // Round 34 L1 (D540): not read here, and why
+            LabeledContent("New music goes to") {
+                Label(LidarrReachCopy.short(reach), systemImage: LidarrReachCopy.symbol(reach))
+            }
+            .accessibilityIdentifier("settings-root-unread")
+        } else if model.lidarrStatus != nil {   // read, and Lidarr has none: what to do (D540)
+            LabeledContent("New music goes to") {
+                Label(LidarrPageCopy.noRoot, systemImage: "folder.badge.questionmark")
+            }
         }
     }
 

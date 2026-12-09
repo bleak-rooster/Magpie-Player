@@ -86,7 +86,8 @@ final class FindsSetupIPadUITests: XCTestCase {
         app.buttons["lidarr-connect"].tap()
         let version = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Version")).firstMatch
         XCTAssertTrue(version.waitForExistence(timeout: 20), "connected to the dev Lidarr")
-        app.buttons["Done"].firstMatch.tap()
+        // The Connect sheet's Done, never Settings' own (in landscape both are in the tree, and Settings' closed it).
+        app.buttons.matching(NSPredicate(format: "label == 'Done' AND identifier != 'settings-done'")).firstMatch.tap()
     }
 
     /// On Settings › Lidarr: New music goes to /music/library, then Finds: on, /music/samples, Use for Finds, Samples.
@@ -123,7 +124,7 @@ final class FindsSetupIPadUITests: XCTestCase {
         XCTAssertTrue(samplesLibrary.waitForExistence(timeout: 15), "the library choices show once the folder is confirmed")
         samplesLibrary.tap()
         let status = app.descendants(matching: .any)["finds-status"]
-        let done = NSPredicate(format: "label CONTAINS 'Finds are set up' OR label CONTAINS 'again to start using'")
+        let done = NSPredicate(format: "label CONTAINS 'Finds are set up' OR label CONTAINS 'start using your Finds folder'")
         XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: done, object: status)], timeout: 10) == .completed,
                       "set-up finished: \(status.label)")
         keep(app, "\(tag)-finds-done")
@@ -205,9 +206,27 @@ final class FindsSetupIPadUITests: XCTestCase {
         XCTAssertFalse(pad.buttons["settings-connect-lidarr"].exists, "the shared Lidarr came along")
         setUpFinds(pad, "shared")
 
+        // D541, D542: Lidarr's set-up is this iPad's own (D439). The Finds page names both steps and reaches them: back on
+        // the Lidarr page at "Allow Magpie to change your library"; the greyed set-up button says why beside it, and its
+        // row goes to the switch.
+        let goSetUp = pad.buttons["finds-go-set-up"]
+        XCTAssertTrue(goSetUp.waitForExistence(timeout: 5), "the Finds page reaches the set-up steps")
+        keep(pad, "shared-finds-set-up-here")
+        goSetUp.tap()
+        let allow = pad.switches["settings-allow-changes"]
+        XCTAssertTrue(allow.waitForExistence(timeout: 10), "back on the Lidarr page")
+        XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: allow)],
+                                     timeout: 5) == .completed, "at the switch")
+        let needsAllow = pad.buttons["settings-provision-needs-allow"]
+        for _ in 0..<6 where !needsAllow.isHittable { pad.swipeUp() }
+        XCTAssertTrue(needsAllow.exists, "beside the greyed set-up button: why, and a way to the switch")
+        keep(pad, "shared-provision-needs-allow")
+        needsAllow.tap()
+        XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: allow)],
+                                     timeout: 5) == .completed, "the row goes to the switch")
+
         // Clean up: Sign Out Everywhere takes the shared sign-ins out of the simulator's Keychain and clears this
         // account's set-up, so the next test's reset starts from nothing (a reset only stops sharing here).
-        pad.navigationBars.buttons.firstMatch.tap()   // › Lidarr
         pad.navigationBars.buttons.firstMatch.tap()   // › Settings
         let padAccount = pad.buttons["settings-account"]
         XCTAssertTrue(padAccount.waitForExistence(timeout: 10))

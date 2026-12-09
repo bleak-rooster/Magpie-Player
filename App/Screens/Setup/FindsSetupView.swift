@@ -7,6 +7,7 @@ import SwiftUI
 /// folder, and says how the paths match when they differ (B6). Nothing here writes to Lidarr (G5).
 struct FindsSetupView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
     @State private var pendingRoot: String?
     @State private var rootError: String?
     @State private var libraries: [NavidromeLibrary]?
@@ -20,6 +21,10 @@ struct FindsSetupView: View {
 
     var body: some View {
         Form {
+            // Round 34 L1 (D540): Lidarr not read on this device: why, and the fix, before anything that needs it.
+            if let reach = model.lidarrReach, reach != .read {
+                Section { LidarrReachNotice(reach: reach) }
+            }
             Section {
                 Toggle("Use a Finds folder", isOn: Binding(
                     get: { setup?.useFindsFolder ?? false }, set: { model.setUseFindsFolder($0) }))
@@ -27,8 +32,19 @@ struct FindsSetupView: View {
                     .disabled(setup == nil)
             } footer: {
                 Text("Finds are songs you're trying out. They live in a folder of their own, so you can keep them or let them go. "
-                     + model.findsStatus.footer)
+                     + model.findsFooter)   // Round 34 L1 (D542): this device's steps, named
                     .accessibilityIdentifier("finds-status")
+            }
+            if !model.findsSetUpSteps.isEmpty {   // Round 34 L1 (D542): and a way to them
+                Section {
+                    Button {
+                        LidarrPageFocus.shared.target = model.findsSetUpSteps.contains(.allowChanges) ? .allowChanges : .setUp
+                        dismiss()   // back to the Lidarr page: Finds always opens on top of it
+                    } label: {
+                        Label(FindsCopy.goToSetUp, systemImage: "arrow.uturn.backward")
+                    }
+                    .accessibilityIdentifier("finds-go-set-up")
+                }
             }
             if setup?.useFindsFolder == true {
                 rootSection
@@ -72,8 +88,14 @@ struct FindsSetupView: View {
     @ViewBuilder private var rootSection: some View {
         let roots = model.lidarrStatus?.roots.map(\.path) ?? []
         Section {
-            if roots.isEmpty {
-                Text("No root folder in Lidarr").foregroundStyle(.secondary)
+            if roots.isEmpty {   // Round 34 L1 (D540): what to do, or why the folders aren't known yet
+                if model.lidarrReach == .read {
+                    Label(FindsCopy.noRootFolder, systemImage: "folder.badge.questionmark").foregroundStyle(.secondary)
+                        .accessibilityIdentifier("finds-no-root")
+                } else {
+                    Label(LidarrReachCopy.foldersWait, systemImage: "hourglass").foregroundStyle(.secondary)
+                        .accessibilityIdentifier("finds-roots-wait")
+                }
             }
             ForEach(roots, id: \.self) { root in
                 let problem = model.findsRootProblem(root)

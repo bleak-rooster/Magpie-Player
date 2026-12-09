@@ -32,16 +32,21 @@ enum SettingsSummaries {
 
     /// "Connected · Finds on", "Not connected", the address waiting for the owner's OK (T2), or "You're offline"
     /// while offline (Task 14 disables the page).
-    static func requests(connected: Bool, awaitingConsent: Bool, finds: FindsStatus, offline: Bool = false) -> SettingsSummary {
+    static func requests(connected: Bool, awaitingConsent: Bool, finds: FindsStatus, offline: Bool = false,
+                         reach: LidarrReach? = nil) -> SettingsSummary {
         if offline { return SettingsSummary(AppModel.offlineCopy, symbol: "wifi.slash") }
         guard connected else { return SettingsSummary("Not connected") }
         if awaitingConsent { return SettingsSummary("\(LidarrConnectCopy.allowAddress) needed", symbol: "lock.open") }
+        // Round 34 L1 (D540): never "Connected" for a Lidarr this device couldn't read.
+        if let reach, [.notAnswering, .keyRejected, .localNetworkOff].contains(reach) {
+            return SettingsSummary(LidarrReachCopy.short(reach), symbol: LidarrReachCopy.symbol(reach))
+        }
         return SettingsSummary("Connected · Finds \(finds.summary.lowercased())")
     }
 
     @MainActor static func requests(_ model: AppModel) -> SettingsSummary {
         requests(connected: model.lidarr != nil, awaitingConsent: model.lidarrAwaitingConsent, finds: model.findsStatus,
-                 offline: model.isOffline)
+                 offline: model.isOffline, reach: model.lidarrReach)
     }
 
     /// Round 13 item 14, the ListenBrainz row (one line): the token, and "plays off" when plays aren't counted; a
