@@ -99,6 +99,8 @@ final class AppModel {
     var lidarrStatus: LidarrAudit? {
         didSet { if oldValue?.roots.map(\.path) != lidarrStatus?.roots.map(\.path) { mainLibraryInputsChanged() } }   // Y3
     }
+    /// Round 34 L1 fix round 1 (M5): Try Again's read of Lidarr while it runs (AppModel+LidarrReach.swift).
+    var lidarrRetry: Task<Void, Never>?
     /// Finds mode's setup for this Lidarr and Navidrome account (AppModel+Finds.swift). Nil unless both are connected.
     var findsSetup: FindsSetup? {
         didSet {

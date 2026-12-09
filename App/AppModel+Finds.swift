@@ -123,6 +123,9 @@ extension AppModel {
     var findsStatus: FindsStatus {
         guard let finds = findsSetup, finds.useFindsFolder else { return .off }
         guard finds.isComplete else { return .notFinished }
+        // Round 34 L1 (D542): set-up is per device (D439). A Lidarr set up on another device (shared sign-ins) isn't set
+        // up here until "Set up Magpie in Lidarr" has run here, and until then nothing goes into Finds.
+        guard lidarrSetup?.isProvisioned == true else { return .needsSetUpAgain }
         return lidarrSetup?.findTagId == nil ? .needsSetUpAgain : .on
     }
 
