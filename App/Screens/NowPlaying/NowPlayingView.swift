@@ -205,9 +205,12 @@ struct NowPlayingView: View {
     }
 
     /// Round 32 I1 (owner, 2026-12-06; PD3, D444): a wide window's two columns. The top bar spans both; the art sits
-    /// left (at most 520 pt, the height below the top bar otherwise); the right column has the title, scrubber, any hint
-    /// or error, the transport, then Up next (as many songs as fit) or the lyrics filling the rest, then the bottom row.
-    /// Nothing scrolls but the lyrics (D43/D47 per column); the page shows once its parts have measured.
+    /// left; the right column has the title, scrubber, any hint or error, the transport, then Up next (as many songs as
+    /// fit) or the lyrics filling the rest, then the bottom row. Nothing scrolls but the lyrics (D43/D47 per column); the
+    /// page shows once its parts have measured.
+    /// Round 34 I1 (owner, 2026-12-09, D535): the art is the big half, the right column is as tall as the art (the whole
+    /// room in lyrics mode), the pair is centred both ways in the room below the top bar, and the top bar is as wide as
+    /// the pair, so the close button sits over the art's left edge and the menu over the column's right edge.
     private func columns(_ song: Song, _ player: Player, available size: CGSize) -> some View {
         let plan = columnsPlan(player, available: size)
         let measured = ["top", "meta", "scrubber", "transport", "bottom"].allSatisfy { columnHeights[$0] != nil }
@@ -219,6 +222,7 @@ struct NowPlayingView: View {
                 art(song, player)
                     .frame(width: plan.side, height: plan.side)
                     .nowPlayingProbe("art")
+                    .nowPlayingUITestFrame("np-art-frame")   // Round 34 I1: UI tests only
                     .frame(width: plan.leftWidth)
                 VStack(spacing: plan.spacing) {
                     meta(song).nowPlayingPart("meta", into: $columnHeights)
@@ -229,6 +233,7 @@ struct NowPlayingView: View {
                     bottomBar.nowPlayingPart("bottom", into: $columnHeights)
                 }
                 .frame(width: plan.rightWidth)
+                .nowPlayingUITestFrame("np-right-column")   // Round 34 I1: UI tests only
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -248,7 +253,7 @@ struct NowPlayingView: View {
         return NowPlayingLayout.columnsPlan(available: content, top: columnHeights["top"] ?? Tokens.minHitSize,
                                             rightParts: shown.values.reduce(0, +), rightGaps: shown.count,
                                             rowHeight: upNextHeight, headerHeight: upNextHeadingHeight,
-                                            upcoming: player.queue.upcomingCount)
+                                            upcoming: player.queue.upcomingCount, lyrics: lyricsMode)
     }
 
     /// The playback hint (with Dismiss) and the "didn't play" line, each measured for the plan; one builder for the
@@ -373,6 +378,7 @@ struct NowPlayingView: View {
             SleeveArt(image: image, side: nil)
                 .aspectRatio(1, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: Tokens.Radius.hero, style: .continuous))
+                .artworkTestMarker("np-art-loaded", loaded: image != nil)   // Round 34 I1: UI tests only
         }
         .shadow(color: .black.opacity(0.22), radius: 24, y: 12)
         .scaleEffect(player.isPlaying ? 1 : 0.92)

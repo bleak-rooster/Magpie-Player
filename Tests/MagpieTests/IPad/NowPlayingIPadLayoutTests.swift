@@ -51,8 +51,9 @@ import UIKit
         let plan = NowPlayingLayout.columnsPlan(available: CGSize(width: 1376 - 48, height: 1032 - 32), top: 44,
                                                 rightParts: 60 + 50 + 76 + 44, rightGaps: 4, rowHeight: 52,
                                                 headerHeight: 18, upcoming: 7)
-        #expect(plan.side == 520)
-        #expect(plan.leftWidth == 520)
+        // Round 34 I1 (D535): the art is the big half (half of 1280 beside the gap), no longer capped at 520.
+        #expect(plan.side == 640)
+        #expect(plan.leftWidth == 640)
         #expect(plan.rightWidth <= NowPlayingLayout.columnsRightMaxWidth)
         #expect(plan.fillerHeight > 300)
         #expect(plan.upNextRows >= 3 && plan.upNextRows <= 7)
@@ -70,8 +71,10 @@ import UIKit
 
     // MARK: - Hosted, at each review size
 
-    /// iPad Pro 13-inch, landscape: two columns, the art left at 520 pt at most, the right column top to bottom.
-    @Test func landscape1376x1032ArtLeft520Max() async throws {
+    /// iPad Pro 13-inch, landscape: two columns, the art left, the right column top to bottom.
+    /// Round 34 I1 (owner, 2026-12-09, D535): the art is the big half (over 520 pt, at most 720), and the right column is
+    /// as tall as the art: the title starts at the art's top and the bottom row ends at its bottom.
+    @Test func landscape1376x1032ArtIsTheBigHalf() async throws {
         let size = CGSize(width: 1376, height: 1032)
         let (model, cleanup) = makeFixture("landscape")
         defer { cleanup() }
@@ -81,8 +84,11 @@ import UIKit
 
         #expect(!Self.containsScrollView(host.view), "the page scrolls at the default text size")
         let art = try #require(frames.byPart["art"], "art never laid out: \(frames.byPart.keys.sorted())")
-        #expect(art.width <= 520.5 && art.width >= 400, "art \(art.size)")
+        #expect(art.width > 520.5 && art.width <= 720.5, "art \(art.size)")
         #expect(abs(art.width - art.height) < 1, "the art is square")
+        let meta = try #require(frames.byPart["meta"]), bottom = try #require(frames.byPart["bottom"])
+        #expect(abs(meta.minY - art.minY) <= 1, "the title starts at the art's top: meta \(meta), art \(art)")
+        #expect(abs(bottom.maxY - art.maxY) <= 1, "the bottom row ends at the art's bottom: \(bottom), art \(art)")
         // The right column: title, scrubber, transport, Up next filling, then the bottom row; all beside the art.
         Self.expectFits(frames, in: window.bounds, order: ["top", "meta", "scrubber", "transport", "upNextList", "bottom"])
         for key in ["meta", "scrubber", "transport", "upNextList", "bottom"] {

@@ -1,4 +1,5 @@
 import Network
+import UIKit
 import XCTest
 
 /// Round 32 I1 (owner, 2026-12-06: "identical to the ios version without the carplay features"; PD2–PD6): on an iPad
@@ -21,43 +22,9 @@ final class IPadLayoutUITests: XCTestCase {
     }
 
     /// Signs in to the fake library, opens its album and plays the first song; returns once the mini player shows.
+    /// Round 34 I1: the steps live in `launchPlaying(on:arguments:)`, shared with the landscape Now Playing tests.
     @MainActor private func launchPlaying() throws -> XCUIApplication {
-        let app = XCUIApplication()
-        app.launchArguments = ["-MagpieResetState", "YES", "-MagpieUITesting", "YES", "-MagpieResetLayouts", "YES",
-                               "-MagpieNetwork", "wifi"]
-        app.launch()
-        guard app.windows.firstMatch.frame.width >= 700 else {
-            throw XCTSkip("an iPad layout test: this window is compact (\(app.windows.firstMatch.frame.width) pt)")
-        }
-        let address = app.textFields["connect-address-0"]
-        XCTAssertTrue(address.waitForExistence(timeout: 10))
-        address.tap()
-        address.typeText(library.url)
-        app.textFields["connect-username"].tap()
-        app.textFields["connect-username"].typeText("jordan")
-        app.secureTextFields["connect-password"].tap()
-        app.secureTextFields["connect-password"].typeText("test-password")
-        app.buttons["connect-continue"].tap()
-        let notNow = app.buttons["Not Now"]   // the save-password prompt (see BrowseFlowTests)
-        if notNow.waitForExistence(timeout: 5) {
-            for _ in 0..<3 where notNow.exists { notNow.tap(); _ = notNow.waitForNonExistence(timeout: 2) }
-        }
-        // iPadOS 26's tabs sit at the top (PD2); they are buttons whichever bar shows them.
-        let tab = app.buttons["Library"].firstMatch
-        XCTAssertTrue(tab.waitForExistence(timeout: 20), "did not reach the tabs")
-        let albums = app.buttons["library-albums"]
-        for _ in 0..<3 where !albums.exists {
-            tab.tap()
-            _ = albums.waitForExistence(timeout: 5)
-        }
-        albums.tap()
-        let album = app.buttons["album-0"]
-        XCTAssertTrue(album.waitForExistence(timeout: 15), "the album")
-        album.tap()
-        let track = app.buttons["track-0"]
-        XCTAssertTrue(track.waitForExistence(timeout: 15), "the album's first song")
-        track.tap()
-        XCTAssertTrue(miniPlayer(app).waitForExistence(timeout: 15), "the mini player")
+        let app = try launchPlaying(on: library)
         attach(app, "mini-player")   // where iPadOS puts the mini player (the tab accessory, or the fallback)
         return app
     }
@@ -216,10 +183,13 @@ final class IPadLayoutUITests: XCTestCase {
 /// A fake library on 127.0.0.1, served by the test runner: the Subsonic ping, Navidrome's `auth/login`, one album
 /// ("Atlas of Small Hours", six songs) for every album list, the album itself, and each song as a minute of silence
 /// (a WAV, with byte ranges, as AVFoundation asks). Anything else is an empty "ok" (or `[]` for the native API).
+/// Round 34 I1 (owner, 2026-12-09): `showcase` also serves a cover for the album, a long first title and artist, and
+/// synced lyrics (with `songLyrics` advertised), so the landscape Now Playing shots show what the owner sees.
 final class IPadFakeLibrary: @unchecked Sendable {
     private let listener: NWListener
     private let queue = DispatchQueue(label: "ipad-fake-library")
     private(set) var url = ""
+    private let showcase: Bool
 
     static let titles = ["Track One", "Track Two", "Track Three", "Track Four", "Track Five", "Track Six"]
     /// One minute of 8 kHz, 16-bit mono silence.
@@ -236,12 +206,30 @@ final class IPadFakeLibrary: @unchecked Sendable {
         return d
     }()
 
-    private init(listener: NWListener) { self.listener = listener }
+    /// Round 34 I1: the showcase's first song and artist, long enough to wrap in the right column.
+    static let showcaseTitle = "Track One (North by Northwest, Under the Lighthouse at the End of the Long Pier)"
+    static let showcaseArtist = "The Midnight Cartographers and the Harbour Lights Orchestra"
+    /// Round 34 I1: the showcase's cover, a 600 pt square of colour bands (any picture will do; this one reads as art).
+    static let cover: Data = UIGraphicsImageRenderer(size: CGSize(width: 600, height: 600)).pngData { context in
+        let colours: [UIColor] = [.systemIndigo, .systemPurple, .systemPink, .systemOrange, .systemYellow]
+        for (i, colour) in colours.enumerated() {
+            colour.setFill()
+            context.fill(CGRect(x: 0, y: CGFloat(i) * 120, width: 600, height: 120))
+        }
+        UIColor.white.withAlphaComponent(0.85).setFill()
+        context.cgContext.fillEllipse(in: CGRect(x: 180, y: 180, width: 240, height: 240))
+    }
+    /// Round 34 I1: synced lyrics, more lines than any column shows at once.
+    static let lyrics: String = (0..<40).map { i in
+        #"{"start":\#(i * 4000),"value":"Line \#(i + 1) of the long way home, under the harbour lights"}"#
+    }.joined(separator: ",")
 
-    static func start() async throws -> IPadFakeLibrary {
+    private init(listener: NWListener, showcase: Bool) { self.listener = listener; self.showcase = showcase }
+
+    static func start(showcase: Bool = false) async throws -> IPadFakeLibrary {
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
-        let library = IPadFakeLibrary(listener: try NWListener(using: parameters))
+        let library = IPadFakeLibrary(listener: try NWListener(using: parameters), showcase: showcase)
         let port: UInt16 = try await withCheckedThrowingContinuation { done in
             let once = IPadOnce()
             library.listener.stateUpdateHandler = { [listener = library.listener] state in
@@ -319,10 +307,17 @@ final class IPadFakeLibrary: @unchecked Sendable {
         Data(#"{"subsonic-response":{"status":"ok","version":"1.16.1","type":"navidrome","serverVersion":"0.64.2","openSubsonic":true\#(body.isEmpty ? "" : "," + body)}}"#.utf8)
     }
 
-    private static let album = #"{"id":"al0","name":"Atlas of Small Hours","artist":"Corin Hale","artistId":"ar1","songCount":6,"duration":360}"#
+    private var album: String {
+        #"{"id":"al0","name":"Atlas of Small Hours","artist":"Corin Hale","artistId":"ar1","songCount":6,"duration":360\#(coverField)}"#
+    }
 
-    private static func song(_ i: Int) -> String {
-        #"{"id":"t\#(i)","parent":"al0","isDir":false,"title":"\#(titles[i])","album":"Atlas of Small Hours","artist":"Corin Hale","albumId":"al0","artistId":"ar1","track":\#(i + 1),"duration":60,"suffix":"wav","contentType":"audio/wav","bitRate":128,"type":"music","size":\#(wav.count)}"#
+    /// Round 34 I1: the showcase's cover id on the album and its songs.
+    private var coverField: String { showcase ? #","coverArt":"al0""# : "" }
+
+    private func song(_ i: Int) -> String {
+        let title = showcase && i == 0 ? Self.showcaseTitle : Self.titles[i]
+        let artist = showcase && i == 0 ? Self.showcaseArtist : "Corin Hale"
+        return #"{"id":"t\#(i)","parent":"al0","isDir":false,"title":"\#(title)","album":"Atlas of Small Hours","artist":"\#(artist)","albumId":"al0","artistId":"ar1","track":\#(i + 1),"duration":60,"suffix":"wav","contentType":"audio/wav","bitRate":128,"type":"music","size":\#(Self.wav.count)\#(coverField)}"#
     }
 
     private func answer(_ method: String, _ target: String, range: ClosedRange<Int>?) -> (Int, [(String, String)], Data) {
@@ -333,7 +328,15 @@ final class IPadFakeLibrary: @unchecked Sendable {
             return (200, json, Data(#"{"id":"u1","isAdmin":true,"name":"Jordan","subsonicSalt":"salt","subsonicToken":"tok","token":"jwt","username":"jordan"}"#.utf8))
         }
         if path.hasPrefix("/api/") { return (200, json + [("X-Total-Count", "0")], Data("[]".utf8)) }
-        if path.hasSuffix("/getCoverArt") || path.hasSuffix("/getCoverArt.view") { return (404, [], Data()) }
+        if path.hasSuffix("/getCoverArt") || path.hasSuffix("/getCoverArt.view") {
+            return showcase ? (200, [("Content-Type", "image/png")], Self.cover) : (404, [], Data())
+        }
+        if showcase, path.hasSuffix("/getOpenSubsonicExtensions") || path.hasSuffix("/getOpenSubsonicExtensions.view") {
+            return (200, json, Self.ok(#""openSubsonicExtensions":[{"name":"songLyrics","versions":[1]}]"#))
+        }
+        if showcase, path.hasSuffix("/getLyricsBySongId") || path.hasSuffix("/getLyricsBySongId.view") {
+            return (200, json, Self.ok(#""lyricsList":{"structuredLyrics":[{"lang":"eng","offset":0,"synced":true,"line":[\#(Self.lyrics)]}]}"#))
+        }
         if path.hasSuffix("/stream") || path.hasSuffix("/stream.view") || path.hasSuffix("/download")
             || path.hasSuffix("/download.view") {
             let audio = [("Content-Type", "audio/wav"), ("Accept-Ranges", "bytes")]
@@ -345,11 +348,11 @@ final class IPadFakeLibrary: @unchecked Sendable {
         }
         if path.hasSuffix("/getAlbumList2") || path.hasSuffix("/getAlbumList2.view") {
             let offset = Int(parts?.queryItems?.first { $0.name == "offset" }?.value ?? "") ?? 0
-            return (200, json, Self.ok(#""albumList2":{"album":[\#(offset == 0 ? Self.album : "")]}"#))
+            return (200, json, Self.ok(#""albumList2":{"album":[\#(offset == 0 ? album : "")]}"#))
         }
         if path.hasSuffix("/getAlbum") || path.hasSuffix("/getAlbum.view") {
-            let songs = Self.titles.indices.map(Self.song).joined(separator: ",")
-            let body = Self.album.dropLast() + #","song":[\#(songs)]}"#
+            let songs = Self.titles.indices.map(song).joined(separator: ",")
+            let body = album.dropLast() + #","song":[\#(songs)]}"#
             return (200, json, Self.ok(#""album":\#(body)"#))
         }
         return (200, json, Self.ok())
