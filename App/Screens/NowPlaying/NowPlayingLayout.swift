@@ -60,6 +60,9 @@ enum NowPlayingLayout {
     static let centredMaxWidth: CGFloat = 600
     /// PD3: the art's cap in a regular-width window (the phone's is 360, D43).
     static let regularMaxSide: CGFloat = 520
+    /// Round 34 I1 (owner, 2026-12-09, D535): the art's cap in two columns. It is also at most half the width beside the
+    /// gap, so the art is the big half on every landscape iPad (640 pt on a 13-inch, 557 on an 11-inch, 518 on a mini).
+    static let columnsMaxSide: CGFloat = 720
     /// D444: the right column's cap, so the transport doesn't spread across a 13-inch screen; the pair is centred.
     static let columnsRightMaxWidth: CGFloat = 560
     /// D444: between the art's column and the right one.
@@ -72,8 +75,8 @@ enum NowPlayingLayout {
         return size.width > size.height ? .columns : .centred
     }
 
-    /// The two-column page (D444): the art's side and column widths, the gap between parts, and what's left in the right
-    /// column for Up next (or the lyrics) with how many Up next songs fit there.
+    /// The two-column page (D444, D535): the art's side and column widths, the gap between parts, the right column's
+    /// height, and what's left in it for Up next (or the lyrics) with how many Up next songs fit there.
     struct ColumnsPlan: Equatable {
         var side: CGFloat
         var leftWidth: CGFloat
@@ -84,31 +87,42 @@ enum NowPlayingLayout {
         /// Fix round 1 (M6): the right column's parts fit even at the tight spacing. When they don't (a short window at a
         /// large standard text size), Now Playing falls back to the centred column, which scrolls.
         var fits: Bool
+        /// Round 34 I1 (D535): the art, the gap and the right column side by side; the top bar is this wide too, so its
+        /// close button sits over the art's left edge and its menu over the column's right edge.
+        var pairWidth: CGFloat
+        /// Round 34 I1 (D535): the right column's height: the art's side (taller only when its parts need it), or in
+        /// lyrics mode the whole room below the top bar.
+        var columnHeight: CGFloat
     }
 
     /// `available`: the page less its padding. `top`: the top bar's measured height (it spans both columns).
     /// `rightParts`: the right column's measured parts (title, scrubber, any hint or error, transport, bottom row);
     /// `rightGaps`: the spaces between them and the filler. `rowHeight`/`headerHeight`: one Up next row and its heading.
-    /// D43/D47 per column: nothing scrolls; the art takes the height below the top bar (120 to 520 pt), and the filler
-    /// takes what the right column's parts leave. If even that is negative, the spacing tightens (as D43's does).
+    /// D43/D47 per column: nothing scrolls. If the parts don't fit the room below the top bar at the roomy spacing, the
+    /// spacing tightens (as D43's does); if not even then, `fits` is false (the page falls back to one column).
+    /// Round 34 I1 (owner, 2026-12-09: "the landscape view of the now playing looks terrible", D535, amending D444): the
+    /// art is as big as the room below the top bar allows, up to half the width beside the gap and `columnsMaxSide`, in
+    /// whole points; the right column is as tall as the art, so its title starts at the art's top and its bottom row ends
+    /// at the art's bottom, with Up next filling the rows between (it grows past the art only when its parts need it);
+    /// in `lyrics` mode it takes the whole room. The view centres the pair both ways.
     static func columnsPlan(available: CGSize, top: CGFloat, rightParts: CGFloat, rightGaps: Int, rowHeight: CGFloat,
-                            headerHeight: CGFloat, upcoming: Int) -> ColumnsPlan {
+                            headerHeight: CGFloat, upcoming: Int, lyrics: Bool = false) -> ColumnsPlan {
         let width = max(0, available.width - columnGap)
-        let left = min(regularMaxSide, width / 2)
-        let right = min(columnsRightMaxWidth, width - left)
-        func filler(_ spacing: CGFloat) -> CGFloat {
-            available.height - top - spacing - rightParts - CGFloat(max(0, rightGaps)) * spacing
-        }
-        let spacing = filler(Tokens.Spacing.xl) >= 0 ? Tokens.Spacing.xl : Tokens.Spacing.m
-        let fits = filler(Tokens.Spacing.m) >= 0
-        let below = available.height - top - spacing
-        let side = max(120, min(left, below, regularMaxSide))
-        let room = max(0, filler(spacing))
-        // The heading, then rows with `upNextGap` between them and above the first: header + n × (row + gap) ≤ room.
-        let fit = ((room - headerHeight) / max(1, rowHeight + upNextGap)).rounded(.down)
-        let rows = fit.isFinite ? min(max(0, upcoming), Int(min(max(fit, 0), 1000))) : 0
-        return ColumnsPlan(side: side, leftWidth: left, rightWidth: right, spacing: spacing, fillerHeight: room,
-                           upNextRows: rows, fits: fits)
+        let gaps = CGFloat(max(0, rightGaps))
+        func spare(_ spacing: CGFloat) -> CGFloat { available.height - top - spacing - rightParts - gaps * spacing }
+        let spacing = spare(Tokens.Spacing.xl) >= 0 ? Tokens.Spacing.xl : Tokens.Spacing.m
+        let fits = spare(Tokens.Spacing.m) >= 0
+        let room = max(0, available.height - top - spacing)
+        let side = max(120, min(columnsMaxSide, width / 2, room).rounded(.down))
+        let right = max(0, min(columnsRightMaxWidth, width - side))
+        let parts = rightParts + gaps * spacing
+        let column = lyrics ? room : min(room, max(side, parts))
+        let filler = max(0, column - parts)
+        // The heading, then rows with `upNextGap` between them and above the first: header + n × (row + gap) ≤ filler.
+        let fit = ((filler - headerHeight) / max(1, rowHeight + upNextGap)).rounded(.down)
+        let rows = lyrics || !fit.isFinite ? 0 : min(max(0, upcoming), Int(min(max(fit, 0), 1000)))
+        return ColumnsPlan(side: side, leftWidth: side, rightWidth: right, spacing: spacing, fillerHeight: filler,
+                           upNextRows: rows, fits: fits, pairWidth: side + columnGap + right, columnHeight: column)
     }
 }
 
@@ -134,6 +148,22 @@ extension View {
     /// Reports only the frame, to the test probe.
     func nowPlayingProbe(_ key: String) -> some View {
         modifier(NowPlayingPartReport(key: key, heights: nil))
+    }
+
+    /// Round 34 I1, UI tests only (`-MagpieUITesting YES`): an element covering this part, named `id`, so an iPad UI test
+    /// reads where it sits. It takes no touches; nothing at all is added otherwise (VoiceOver never meets it).
+    @ViewBuilder func nowPlayingUITestFrame(_ id: String) -> some View {
+        if ArtworkTestMarker.enabled {
+            overlay {
+                Color.clear
+                    .accessibilityElement()
+                    .accessibilityLabel(id)
+                    .accessibilityIdentifier(id)
+                    .allowsHitTesting(false)
+            }
+        } else {
+            self
+        }
     }
 }
 
