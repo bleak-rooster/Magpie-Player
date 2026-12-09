@@ -84,6 +84,8 @@ final class IPadNowPlayingLandscapeUITests: XCTestCase {
         // at the art's top and its bottom row ends at the art's bottom, rather than running from the top bar to the
         // page's foot with the art floating halfway.
         let title = app.staticTexts["np-title"].frame, queue = app.buttons["Queue"].frame
+        // R34I1 review M1: never shorter than the art; exactly as tall while Up next fills it.
+        XCTAssertGreaterThanOrEqual(c.height, a.height - 2, "the column is at least as tall as the art: \(detail)")
         if app.buttons["np-up-next-list"].exists {
             XCTAssertLessThanOrEqual(abs(c.height - a.height), 2, "the column is as tall as the art: \(detail)")
         }

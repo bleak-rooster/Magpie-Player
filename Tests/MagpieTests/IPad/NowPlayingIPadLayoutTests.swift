@@ -204,8 +204,8 @@ import UIKit
         #expect(frames.settled, "Now Playing at 1002 × \(height + 2) kept changing its layout")
         if !Self.containsScrollView(host.view) {
             for key in ["top", "meta", "scrubber", "hint", "error", "transport", "bottom"] {
-                guard let frame = frames.byPart[key] else { Issue.record("\(key) never laid out at \(height)"); continue }
-                #expect(window.bounds.insetBy(dx: -0.5, dy: -0.5).contains(frame), "\(key) \(frame) runs off at \(height)")
+                guard let frame = frames.byPart[key] else { Issue.record("\(key) never laid out at \(height + 2)"); continue }
+                #expect(window.bounds.insetBy(dx: -0.5, dy: -0.5).contains(frame), "\(key) \(frame) runs off at \(height + 2)")
             }
         }
     }
