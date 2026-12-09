@@ -107,22 +107,22 @@ enum NowPlayingLayout {
     /// in `lyrics` mode it takes the whole room. The view centres the pair both ways.
     static func columnsPlan(available: CGSize, top: CGFloat, rightParts: CGFloat, rightGaps: Int, rowHeight: CGFloat,
                             headerHeight: CGFloat, upcoming: Int, lyrics: Bool = false) -> ColumnsPlan {
-        // Round 34 I1 step 1: today's plan (D444), reported in the new fields; the corrected plan comes next.
         let width = max(0, available.width - columnGap)
-        let left = min(regularMaxSide, width / 2)
-        let right = min(columnsRightMaxWidth, width - left)
-        func filler(_ spacing: CGFloat) -> CGFloat {
-            available.height - top - spacing - rightParts - CGFloat(max(0, rightGaps)) * spacing
-        }
-        let spacing = filler(Tokens.Spacing.xl) >= 0 ? Tokens.Spacing.xl : Tokens.Spacing.m
-        let fits = filler(Tokens.Spacing.m) >= 0
-        let below = available.height - top - spacing
-        let side = max(120, min(left, below, regularMaxSide))
-        let room = max(0, filler(spacing))
-        let fit = ((room - headerHeight) / max(1, rowHeight + upNextGap)).rounded(.down)
-        let rows = fit.isFinite ? min(max(0, upcoming), Int(min(max(fit, 0), 1000))) : 0
-        return ColumnsPlan(side: side, leftWidth: left, rightWidth: right, spacing: spacing, fillerHeight: room,
-                           upNextRows: rows, fits: fits, pairWidth: left + columnGap + right, columnHeight: below)
+        let gaps = CGFloat(max(0, rightGaps))
+        func spare(_ spacing: CGFloat) -> CGFloat { available.height - top - spacing - rightParts - gaps * spacing }
+        let spacing = spare(Tokens.Spacing.xl) >= 0 ? Tokens.Spacing.xl : Tokens.Spacing.m
+        let fits = spare(Tokens.Spacing.m) >= 0
+        let room = max(0, available.height - top - spacing)
+        let side = max(120, min(columnsMaxSide, width / 2, room).rounded(.down))
+        let right = max(0, min(columnsRightMaxWidth, width - side))
+        let parts = rightParts + gaps * spacing
+        let column = lyrics ? room : min(room, max(side, parts))
+        let filler = max(0, column - parts)
+        // The heading, then rows with `upNextGap` between them and above the first: header + n × (row + gap) ≤ filler.
+        let fit = ((filler - headerHeight) / max(1, rowHeight + upNextGap)).rounded(.down)
+        let rows = lyrics || !fit.isFinite ? 0 : min(max(0, upcoming), Int(min(max(fit, 0), 1000)))
+        return ColumnsPlan(side: side, leftWidth: side, rightWidth: right, spacing: spacing, fillerHeight: filler,
+                           upNextRows: rows, fits: fits, pairWidth: side + columnGap + right, columnHeight: column)
     }
 }
 

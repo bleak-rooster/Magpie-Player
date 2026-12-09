@@ -201,7 +201,7 @@ import UIKit
         #expect(frames.settled, "Now Playing at 1000 × \(height) kept changing its layout")
         // The probes keep frames from earlier passes; nudge the window so every part reports from where it settled.
         try await Self.resettle(window, host, frames)
-        #expect(frames.settled, "Now Playing at 1001 × \(height) kept changing its layout")
+        #expect(frames.settled, "Now Playing at 1002 × \(height + 2) kept changing its layout")
         if !Self.containsScrollView(host.view) {
             for key in ["top", "meta", "scrubber", "hint", "error", "transport", "bottom"] {
                 guard let frame = frames.byPart[key] else { Issue.record("\(key) never laid out at \(height)"); continue }
@@ -323,11 +323,13 @@ import UIKit
         return (window, host)
     }
 
-    /// Fix round 2 (R1): clears the frames, widens the window by a point and polls again until they stop changing, so
-    /// what's left is only where the page settled.
+    /// Fix round 2 (R1): clears the frames, nudges the window and polls again until they stop changing, so what's left is
+    /// only where the page settled. Round 34 I1 (D535): two points wider and taller, so every part moves (the probes
+    /// report only a change): the art, whose side is set by the room's height or by the width, changes either way.
     private static func resettle(_ window: UIWindow, _ host: UIViewController, _ frames: Frames) async throws {
         frames.byPart = [:]
-        window.frame.size.width += 1
+        window.frame.size.width += 2
+        window.frame.size.height += 2
         var last: [String: CGRect] = [:]
         var steady = 0
         let deadline = Date().addingTimeInterval(4)

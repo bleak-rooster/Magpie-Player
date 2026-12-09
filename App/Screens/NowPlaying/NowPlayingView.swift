@@ -217,6 +217,7 @@ struct NowPlayingView: View {
         return VStack(spacing: 0) {
             topRow(song)
                 .nowPlayingPart("top", into: $columnHeights)
+                .frame(width: plan.pairWidth)
                 .padding(.bottom, plan.spacing)
             HStack(alignment: .center, spacing: NowPlayingLayout.columnGap) {
                 art(song, player)
@@ -232,7 +233,7 @@ struct NowPlayingView: View {
                     columnFiller(player, plan: plan)
                     bottomBar.nowPlayingPart("bottom", into: $columnHeights)
                 }
-                .frame(width: plan.rightWidth)
+                .frame(width: plan.rightWidth, height: plan.columnHeight)
                 .nowPlayingUITestFrame("np-right-column")   // Round 34 I1: UI tests only
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

@@ -88,7 +88,7 @@ final class IPadNowPlayingLandscapeUITests: XCTestCase {
             XCTAssertLessThanOrEqual(abs(c.height - a.height), 2, "the column is as tall as the art: \(detail)")
         }
         XCTAssertLessThanOrEqual(abs(title.minY - c.minY), 4, "the title starts the column: \(detail), title \(title)")
-        XCTAssertLessThanOrEqual(abs(queue.maxY - c.maxY), 4, "the bottom row ends the column: \(detail), queue \(queue)")
+        XCTAssertLessThanOrEqual(abs(queue.midY - (c.maxY - 22)), 4, "the bottom row (44 pt) ends the column: \(detail), queue \(queue)")
     }
 
     /// Polls until the frames stop moving (the page lays out once its parts have measured).
