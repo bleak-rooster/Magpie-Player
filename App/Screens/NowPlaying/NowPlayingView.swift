@@ -374,6 +374,7 @@ struct NowPlayingView: View {
         }
         .frame(width: side, height: lyricsHeight ?? side)
         .nowPlayingProbe(lyricsHeight == nil ? "art" : "lyrics")
+        .nowPlayingUITestFrame(lyricsHeight == nil ? "np-art-frame" : "np-lyrics-slot")   // Round 35 I2 review M2: UI tests only
     }
 
     /// The cover, a little smaller while paused.
