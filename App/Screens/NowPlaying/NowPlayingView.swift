@@ -211,6 +211,9 @@ struct NowPlayingView: View {
     /// Round 34 I1 (owner, 2026-12-09, D535): the art is the big half, the right column is as tall as the art (the whole
     /// room in lyrics mode), the pair is centred both ways in the room below the top bar, and the top bar is as wide as
     /// the pair, so the close button sits over the art's left edge and the menu over the column's right edge.
+    /// Round 35 I2 (owner, 2026-12-11, D550, D551): the views obey the plan exactly: the cover is drawn only inside its
+    /// square (`art`), the outer margins are the plan's (matching the gutter), and Up next sits on the bottom row, so any
+    /// height left over after whole rows opens between the transport and Up next rather than above the bottom row.
     private func columns(_ song: Song, _ player: Player, available size: CGSize) -> some View {
         let plan = columnsPlan(player, available: size)
         let measured = ["top", "meta", "scrubber", "transport", "bottom"].allSatisfy { columnHeights[$0] != nil }
@@ -238,20 +241,19 @@ struct NowPlayingView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .padding(.horizontal, Tokens.Spacing.xxl)
+        .padding(.horizontal, plan.margin)   // Round 35 I2 (D550)
         .padding(.vertical, Tokens.Spacing.l)
         .opacity(measured ? 1 : 0)
     }
 
     /// The two columns' plan for a window of `size`, from the right column's own measured parts (D444; fix round 2,
-    /// R1: never the single column's).
+    /// R1: never the single column's). Round 35 I2 (D550): the plan takes the whole page and owns its margins.
     private func columnsPlan(_ player: Player, available size: CGSize) -> NowPlayingLayout.ColumnsPlan {
         let shown = columnHeights.filter { key, _ in
             ["meta", "scrubber", "transport", "bottom"].contains(key)
                 || (key == "hint" && model.playbackHint != nil) || (key == "error" && player.lastError != nil)
         }
-        let content = CGSize(width: size.width - 2 * Tokens.Spacing.xxl, height: size.height - 2 * Tokens.Spacing.l)
-        return NowPlayingLayout.columnsPlan(available: content, top: columnHeights["top"] ?? Tokens.minHitSize,
+        return NowPlayingLayout.columnsPlan(page: size, top: columnHeights["top"] ?? Tokens.minHitSize,
                                             rightParts: shown.values.reduce(0, +), rightGaps: shown.count,
                                             rowHeight: upNextHeight, headerHeight: upNextHeadingHeight,
                                             upcoming: player.queue.upcomingCount, lyrics: lyricsMode)
@@ -295,7 +297,7 @@ struct NowPlayingView: View {
             } else if plan.upNextRows > 0 {
                 upNextList(player.queue.upcoming(limit: plan.upNextRows), total: player.queue.upcomingCount)
                     .transition(.opacity)
-                    .frame(maxHeight: .infinity, alignment: .top)
+                    .frame(maxHeight: .infinity, alignment: .bottom)   // Round 35 I2 (D551)
                     .nowPlayingProbe("upNextList")
             }
         }
@@ -374,10 +376,15 @@ struct NowPlayingView: View {
     }
 
     /// The cover, a little smaller while paused.
+    /// Round 35 I2 (owner, 2026-12-11: "The album art is overlapping the content on the right", D551): a cover that
+    /// isn't square fills its square and is cropped to it. `SleeveArt` without a side reports the filled picture's own
+    /// size (a wide cover came out wider than its square, spilling over the right column in landscape), so it is laid
+    /// over a square that takes the slot's proposal and clipped there. A square cover draws exactly as before.
     private func art(_ song: Song, _ player: Player) -> some View {
         Artwork(song.coverArtId, side: 340) { image in
-            SleeveArt(image: image, side: nil)
+            Color.clear
                 .aspectRatio(1, contentMode: .fit)
+                .overlay { SleeveArt(image: image, side: nil) }
                 .clipShape(RoundedRectangle(cornerRadius: Tokens.Radius.hero, style: .continuous))
                 .nowPlayingUITestFrame("np-art-drawn")   // Round 35 I2: UI tests only, where the cover is drawn
                 .artworkTestMarker("np-art-loaded", loaded: image != nil)   // Round 34 I1: UI tests only

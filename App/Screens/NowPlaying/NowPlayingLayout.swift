@@ -60,13 +60,20 @@ enum NowPlayingLayout {
     static let centredMaxWidth: CGFloat = 600
     /// PD3: the art's cap in a regular-width window (the phone's is 360, D43).
     static let regularMaxSide: CGFloat = 520
-    /// Round 34 I1 (owner, 2026-12-09, D535): the art's cap in two columns. It is also at most half the width beside the
-    /// gap, so the art is the big half on every landscape iPad (640 pt on a 13-inch, 557 on an 11-inch, 518 on a mini).
+    /// Round 34 I1 (owner, 2026-12-09, D535): the art's cap in two columns. Round 35 I2 (D550): reached on a 13-inch.
     static let columnsMaxSide: CGFloat = 720
     /// D444: the right column's cap, so the transport doesn't spread across a 13-inch screen; the pair is centred.
     static let columnsRightMaxWidth: CGFloat = 560
+    /// Round 35 I2 (owner, 2026-12-11, D550): the right column's floor beside the art: 440 pt, or 45% of the width
+    /// between the margins in a narrower window, so the art takes the rest of the width up to the room's height.
+    static let columnsRightMinWidth: CGFloat = 440
+    static let columnsRightMinShare: CGFloat = 0.45
     /// D444: between the art's column and the right one.
     static let columnGap: CGFloat = 2 * Tokens.Spacing.xxl
+    /// Round 35 I2 (D550): the page's outer margin either side of the pair, the same as the gap, from a window 1000 pt
+    /// wide; it eases down to 24 pt (the phone's page padding) at the narrowest two-column window (700 pt).
+    static let columnsMargin: CGFloat = 2 * Tokens.Spacing.xxl
+    static let columnsMarginFullWidth: CGFloat = 1000
     /// The space between the Up next heading and each of its rows in the right column.
     static let upNextGap: CGFloat = Tokens.Spacing.s
 
@@ -93,37 +100,45 @@ enum NowPlayingLayout {
         /// Round 34 I1 (D535): the right column's height: the art's side (taller only when its parts need it), or in
         /// lyrics mode the whole room below the top bar.
         var columnHeight: CGFloat
-        /// Round 35 I2 (D550): the page's outer margin either side of the pair.
-        var margin: CGFloat = Tokens.Spacing.xxl
+        /// Round 35 I2 (D550): the page's outer margin either side of the pair (the top bar's too).
+        var margin: CGFloat
     }
 
-    /// Round 35 I2 (RED step only): today's plan, given the whole page.
-    static func columnsPlan(page: CGSize, top: CGFloat, rightParts: CGFloat, rightGaps: Int, rowHeight: CGFloat,
-                            headerHeight: CGFloat, upcoming: Int, lyrics: Bool = false) -> ColumnsPlan {
-        columnsPlan(available: CGSize(width: page.width - 2 * Tokens.Spacing.xxl, height: page.height - 2 * Tokens.Spacing.l),
-                    top: top, rightParts: rightParts, rightGaps: rightGaps, rowHeight: rowHeight,
-                    headerHeight: headerHeight, upcoming: upcoming, lyrics: lyrics)
+    /// Round 35 I2 (D550): the outer margin for a page `width` wide: 24 pt at 700, easing to 48 from 1000.
+    static func columnsMargin(width: CGFloat) -> CGFloat {
+        let low = Tokens.Spacing.xxl
+        guard width.isFinite else { return low }
+        let eased = low + (columnsMargin - low) * (width - regularWidth) / (columnsMarginFullWidth - regularWidth)
+        return min(columnsMargin, max(low, eased))
     }
 
-    /// `available`: the page less its padding. `top`: the top bar's measured height (it spans both columns).
+    /// `page`: the whole page (inside the safe area); the plan takes off its 16 pt top and bottom padding and its
+    /// margins. `top`: the top bar's measured height (it spans both columns).
     /// `rightParts`: the right column's measured parts (title, scrubber, any hint or error, transport, bottom row);
     /// `rightGaps`: the spaces between them and the filler. `rowHeight`/`headerHeight`: one Up next row and its heading.
     /// D43/D47 per column: nothing scrolls. If the parts don't fit the room below the top bar at the roomy spacing, the
     /// spacing tightens (as D43's does); if not even then, `fits` is false (the page falls back to one column).
     /// Round 34 I1 (owner, 2026-12-09: "the landscape view of the now playing looks terrible", D535, amending D444): the
-    /// art is as big as the room below the top bar allows, up to half the width beside the gap and `columnsMaxSide`, in
-    /// whole points; the right column is as tall as the art, so its title starts at the art's top and its bottom row ends
-    /// at the art's bottom, with Up next filling the rows between (it grows past the art only when its parts need it);
-    /// in `lyrics` mode it takes the whole room. The view centres the pair both ways.
-    static func columnsPlan(available: CGSize, top: CGFloat, rightParts: CGFloat, rightGaps: Int, rowHeight: CGFloat,
+    /// right column is as tall as the art, so its title starts at the art's top and its bottom row ends at the art's
+    /// bottom, with Up next filling the rows between (it grows past the art only when its parts need it); in `lyrics` mode
+    /// it takes the whole room. The view centres the pair both ways.
+    /// Round 35 I2 (owner, 2026-12-11, on an 11-inch iPad: "completely inappropriately arranged. The album art is
+    /// overlapping the content on the right", D550, amending D535): the margins match the gutter (`columnsMargin(width:)`);
+    /// the art is as tall as the room allows, up to `columnsMaxSide`, beside a column of at least `columnsRightMinWidth`
+    /// (or 45% of the width in a narrow window), in whole points: 720 / 626 / 596 / 549 pt on a 13-inch / 11-inch Pro /
+    /// 11-inch Air and iPad / mini. The pair always fits between the margins, and the art never shrinks as a window widens.
+    static func columnsPlan(page: CGSize, top: CGFloat, rightParts: CGFloat, rightGaps: Int, rowHeight: CGFloat,
                             headerHeight: CGFloat, upcoming: Int, lyrics: Bool = false) -> ColumnsPlan {
-        let width = max(0, available.width - columnGap)
+        let margin = columnsMargin(width: page.width)
+        let height = max(0, page.height - 2 * Tokens.Spacing.l)
+        let width = max(0, page.width - 2 * margin - columnGap)
         let gaps = CGFloat(max(0, rightGaps))
-        func spare(_ spacing: CGFloat) -> CGFloat { available.height - top - spacing - rightParts - gaps * spacing }
+        func spare(_ spacing: CGFloat) -> CGFloat { height - top - spacing - rightParts - gaps * spacing }
         let spacing = spare(Tokens.Spacing.xl) >= 0 ? Tokens.Spacing.xl : Tokens.Spacing.m
         let fits = spare(Tokens.Spacing.m) >= 0
-        let room = max(0, available.height - top - spacing)
-        let side = max(120, min(columnsMaxSide, width / 2, room).rounded(.down))
+        let room = max(0, height - top - spacing)
+        let minRight = min(columnsRightMinWidth, (width * columnsRightMinShare).rounded(.down))
+        let side = max(120, min(columnsMaxSide, width - minRight, room).rounded(.down))
         let right = max(0, min(columnsRightMaxWidth, width - side))
         let parts = rightParts + gaps * spacing
         let column = lyrics ? room : min(room, max(side, parts))
@@ -132,10 +147,10 @@ enum NowPlayingLayout {
         let fit = ((filler - headerHeight) / max(1, rowHeight + upNextGap)).rounded(.down)
         let rows = lyrics || !fit.isFinite ? 0 : min(max(0, upcoming), Int(min(max(fit, 0), 1000)))
         return ColumnsPlan(side: side, leftWidth: side, rightWidth: right, spacing: spacing, fillerHeight: filler,
-                           upNextRows: rows, fits: fits, pairWidth: side + columnGap + right, columnHeight: column)
+                           upNextRows: rows, fits: fits, pairWidth: side + columnGap + right, columnHeight: column,
+                           margin: margin)
     }
 }
-
 extension EnvironmentValues {
     /// Tests only: told each Now Playing part's frame in window coordinates as it lays out.
     @Entry var nowPlayingFrameProbe: (@MainActor (String, CGRect) -> Void)?
