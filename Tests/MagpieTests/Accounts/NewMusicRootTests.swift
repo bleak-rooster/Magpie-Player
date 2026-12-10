@@ -138,6 +138,58 @@ import Testing
         #expect(model.newMusicRootRow == .choose(["/music/library", "/music/samples"], chosen: nil))
     }
 
+    /// Review N1: the I1 guard itself. Lidarr B (another key) has one root, at the path that is A's Finds folder. While
+    /// the in-memory Finds set-up is still A's, B's one root is B's main root, adopted as any single root is.
+    @Test func anotherLidarrsFindsFolderNeverBlocksItsOnlyRoot() async throws {
+        let cloud = InMemoryKeychain.Cloud()
+        let (phone, snapshot) = try await phone(cloud)
+        let (pad, model) = try await pad(cloud, snapshot) { request in
+            let isB = request.value(forHTTPHeaderField: "X-Api-Key") == "test-key-lidarr-b"
+            return .init(status: 200, body: Data((isB ? #"[{"id":5,"path":"/music/samples"}]"# : NewMusicRootTests.twoRoots).utf8))
+        }
+        defer { phone.clean(); pad.clean() }
+        model.setUseFindsFolder(true)
+        try model.confirmFindsRoot("/music/samples")
+        let scopeA = try #require(model.lidarrScope)
+        _ = try await model.connectLidarr(base: Self.lidarrBase, apiKey: "test-key-lidarr-b")
+        #expect(model.lidarrScope != scopeA)
+        #expect(model.lidarrSetup?.rootFolderPath == "/music/samples", "B's only root is where new music goes")
+        if model.findsSetup?.lidarrScope == scopeA {   // A's set-up still in memory: it must not count for B
+            #expect(!model.isFindsRoot("/music/samples"))
+        }
+    }
+
+    // MARK: - Review N2: a Finds folder is chosen only from folders read whole
+
+    @Test func aFindsFolderIsNotConfirmedFromAPartlyReadList() async throws {
+        let cloud = InMemoryKeychain.Cloud()
+        let (phone, snapshot) = try await phone(cloud)
+        let partial = #"[{"id":"x","path":"/music/odd"},{"id":1,"path":"/music/library"},{"id":2,"path":"/music/samples"}]"#
+        let (pad, model) = try await pad(cloud, snapshot) { _ in .init(status: 200, body: Data(partial.utf8)) }
+        defer { phone.clean(); pad.clean() }
+        model.setUseFindsFolder(true)
+        #expect(model.findsRootProblem("/music/samples") == .foldersNotRead)
+        #expect(throws: FindsProblem.foldersNotRead) { try model.confirmFindsRoot("/music/samples") }
+        #expect(model.findsSetup?.findsRoot == nil)
+        #expect(FindsProblem.foldersNotRead.message
+            == "Not all of Lidarr\u{2019}s folders could be read, so the Finds folder can\u{2019}t be chosen yet. Try again at the top of this page.")
+        #expect(LidarrReachCopy.action(model.lidarrReach ?? .read) == "Try Again", "Try Again is there")
+    }
+
+    @Test func theSwapIsNotTakenFromAPartlyReadList() async throws {
+        let cloud = InMemoryKeychain.Cloud()
+        let (phone, snapshot) = try await phone(cloud)
+        let partial = #"[{"id":"x","path":"/music/odd"},{"id":1,"path":"/music/library"},{"id":2,"path":"/music/samples"}]"#
+        let (pad, model) = try await pad(cloud, snapshot) { _ in .init(status: 200, body: Data(partial.utf8)) }
+        defer { phone.clean(); pad.clean() }
+        model.setUseFindsFolder(true)
+        model.chooseRoot("/music/library")
+        #expect(!model.findsRootCanReplaceMainRoot("/music/library"))
+        #expect(throws: FindsProblem.foldersNotRead) { try model.confirmFindsRoot("/music/library", replacingMainRoot: true) }
+        #expect(model.lidarrSetup?.rootFolderPath == "/music/library", "the main root is kept")
+        #expect(model.findsSetup?.findsRoot == nil)
+    }
+
     /// M5: relaunched with the Finds folder confirmed and no main root: the offer shows, nothing is adopted.
     @Test func afterARelaunchTheOfferShowsAndNothingIsAdopted() async throws {
         let cloud = InMemoryKeychain.Cloud()
