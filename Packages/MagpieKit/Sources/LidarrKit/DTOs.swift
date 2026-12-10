@@ -19,6 +19,8 @@ extension String {
 /// Decodes an array, skipping elements that fail to decode.
 struct LossyArray<T: Decodable>: Decodable {
     var values: [T]
+    /// Round 35 L2 (D556): how many items the answer held, decodable or not.
+    var count = 0
 
     init(from decoder: Decoder) throws {
         var container = try decoder.unkeyedContainer()
@@ -27,6 +29,7 @@ struct LossyArray<T: Decodable>: Decodable {
             if let value = try? container.decode(T.self) { out.append(value) } else { _ = try? container.decode(Skip.self) }
         }
         values = out
+        count = container.currentIndex
     }
 
     private struct Skip: Decodable {}

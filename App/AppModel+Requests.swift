@@ -274,11 +274,13 @@ extension AppModel {
     }
 
     /// Exactly one root folder: that is where new music goes. Several: the owner picks; never guessed.
+    /// Round 35 L2 fix round 1 (D555, controller ruling): only from a list read whole (D556, M1), and never a root
+    /// Lidarr says it can't reach (M2). The one root left beside a Finds folder is offered on the row, never adopted.
     func adoptOnlyRoot(_ audit: LidarrAudit) {
-        guard var setup = lidarrSetup, audit.reachable else { return }
-        let paths = audit.roots.map(\.path)
-        if setup.rootFolderPath == nil, paths.count == 1, !isFindsRoot(paths[0]) {
-            setup.rootFolderPath = paths[0]
+        guard var setup = lidarrSetup, audit.reachable, audit.rootsFailure == nil else { return }
+        let roots = audit.roots
+        if setup.rootFolderPath == nil, roots.count == 1, roots[0].accessible != false, !isFindsRoot(roots[0].path) {
+            setup.rootFolderPath = roots[0].path
             saveSetup(setup)
         }
     }

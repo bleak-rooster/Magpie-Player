@@ -18,7 +18,14 @@ extension AppModel {
         if isOffline { return .offline }
         if lidarrAwaitingConsent { return .needsAllow }
         guard let status = lidarrStatus else { return .reading }
-        if status.reachable { return .read }
+        if status.reachable {
+            // Round 35 L2 (D556): answered, but its folders weren't read: say what failed, never "no root folder".
+            switch status.rootsFailure {
+            case nil: return .read
+            case .keyRejected: return .keyRejected
+            case let failure?: return .foldersUnread(failure)
+            }
+        }
         if status.keyRejected { return .keyRejected }
         if ServerAddress.needsLocalNetworkPermission(lidarr.base), localNetwork.state == .denied { return .localNetworkOff }
         return .notAnswering
@@ -71,6 +78,16 @@ enum LidarrReach: Equatable {
     /// Not read yet (the audit is under way).
     case reading
     case offline
+    /// Round 35 L2 (D556): Lidarr answered, but reading its root folders failed (never shown as "no root folder").
+    case foldersUnread(LidarrReadFailure)
+
+    /// The cases Try Again reads again for.
+    var retries: Bool {
+        switch self {
+        case .notAnswering, .foldersUnread: true
+        default: false
+        }
+    }
 }
 
 /// Round 34 L1 (D542): a step left on this device before Finds is in use.
@@ -93,6 +110,21 @@ enum LidarrReachCopy {
         case .notAnswering: "Lidarr isn\u{2019}t answering \(here) right now. Check it\u{2019}s running and reachable from here, then try again."
         case .reading: "Reading Lidarr\u{2019}s folders\u{2026}"
         case .offline: "You\u{2019}re offline. Lidarr is read again once you\u{2019}re back online."
+        case .foldersUnread(let failure):
+            "Lidarr answered \(here), but its folders couldn\u{2019}t be read (\(what(failure))). Try again in a moment."
+        }
+    }
+
+    /// Round 35 L2 (D556): what failed, in plain words.
+    static func what(_ failure: LidarrReadFailure) -> String {
+        switch failure {
+        // Fix round 1 (M3): `lidarrReach` turns a refused key into `.keyRejected` (its own line and Connect Lidarr
+        // Again), so this is never shown; it is kept so the switch stays exhaustive without a `default`.
+        case .keyRejected: "the API key was refused"
+        case .http(let status): "it answered with error \(status)"
+        case .unreadable: "its answer wasn\u{2019}t a list of folders"
+        case .notAnswering: "it stopped answering"
+        case .partial(let read, let listed): "only \(read) of \(listed) could be read"
         }
     }
 
@@ -106,6 +138,7 @@ enum LidarrReachCopy {
         case .notAnswering: "Not answering"
         case .reading: "Reading Lidarr\u{2026}"
         case .offline: "You\u{2019}re offline"
+        case .foldersUnread: "Folders couldn\u{2019}t be read"
         }
     }
 
@@ -118,6 +151,7 @@ enum LidarrReachCopy {
         case .notAnswering: "wifi.exclamationmark"
         case .reading: "arrow.triangle.2.circlepath"
         case .offline: "wifi.slash"
+        case .foldersUnread: "exclamationmark.triangle"
         }
     }
 
@@ -127,7 +161,7 @@ enum LidarrReachCopy {
         case .needsAllow: LidarrConnectCopy.allowAddress
         case .localNetworkOff: "Go to Settings \u{203A} Navidrome"
         case .keyRejected: "Connect Lidarr Again"
-        case .notAnswering: "Try Again"
+        case .notAnswering, .foldersUnread: "Try Again"
         case .read, .reading, .offline: nil
         }
     }
@@ -145,4 +179,6 @@ enum LidarrPageCopy {
     static let provisionNeedsAllow = "Turn on \u{201C}Allow Magpie to change your library\u{201D} first"
     /// "New music goes to" when Lidarr was read and has no root folder (D540): what to do.
     static let noRoot = "None yet: add one in Lidarr"
+    /// Round 35 L2 (D557): read, and its only root folder is this device's Finds folder.
+    static let onlyFinds = "Only your Finds folder: add another in Lidarr"
 }
