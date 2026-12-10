@@ -39,6 +39,8 @@ final class TVDiscoverModel {
     /// Round 34 D1 (D360): each playlist's file path from the music server's native list (`[id: path]`, "" for no file);
     /// nil when it couldn't be read (set by `TVModel`).
     @ObservationIgnored var filePaths: @MainActor () async -> [String: String]? = { nil }
+    /// Fix round 1 (F2, F7): who is signed in to the music server (set by `TVModel`; nil signed out).
+    @ObservationIgnored var navidromeUsername: @MainActor () -> String? = { nil }
     /// Round 34 D1: Aurral's bootstrap as last read this session (a failed read keeps it; a sign-in or sign-out forgets it).
     @ObservationIgnored private var bootstrap: AurralBootstrap?
     @ObservationIgnored private var reading: Task<Void, Never>?
@@ -123,7 +125,9 @@ final class TVDiscoverModel {
             return
         }
         // Round 34 D1 (D361): the contract and the user; a failure keeps the one read before (no evidence otherwise).
-        if let read = try? await aurral.bootstrap(), generation == self.generation { bootstrap = read }
+        // Fix round 1 (F5): only a bootstrap read in this pass says whose items are listed (exact names).
+        var fresh = false
+        if let read = try? await aurral.bootstrap(), generation == self.generation { bootstrap = read; fresh = true }
         guard let all = try? await playlists() else {
             if generation == self.generation, readAt == nil { phase = .failed }
             return
@@ -133,9 +137,10 @@ final class TVDiscoverModel {
         let paths = bootstrap?.isAurral3 == true && listsItems ? await filePaths() : nil
         guard generation == self.generation else { return }
         let evidence = TVDiscoverEvidence(
-            bootstrap: bootstrap, paths: paths,
+            bootstrap: bootstrap, bootstrapIsFresh: fresh, paths: paths,
             savedClaims: defaults.dictionary(forKey: Self.savedClaimsKey) as? [String: String],
-            savedLeftovers: defaults.dictionary(forKey: Self.savedLeftoversKey) as? [String: String] ?? [:])
+            savedLeftovers: defaults.dictionary(forKey: Self.savedLeftoversKey) as? [String: String] ?? [:],
+            navidromeUsername: navidromeUsername())
         readAt = now()
         phase = .loaded
         // Fix round 1 (task review I1; D202, Z1's fail-closed status): a status listing no items at all (the user isn't

@@ -251,19 +251,79 @@ private final class OneVersionSessionStore: TVSessionStoring, @unchecked Sendabl
         #expect(!servers.aurralSent.contains("GET /api/playlists/status"))
     }
 
-    /// Aurral 2.13 (contract 1): no step 0 and no native read; the name rules alone. jordan's flows tie with the other
-    /// users' bare names, so those tiles have no owner, one per name under All; still none of Aurral's in Playlists.
+    /// Which playlist each name's tile is, and whose (nil: the user's own, no caption).
+    private func winners(_ items: [TVDiscoverItem]) -> [String: String] {
+        Dictionary(items.map { ($0.playlist?.id ?? $0.id, $0.owner ?? "mine") }, uniquingKeysWith: { a, _ in a })
+    }
+
+    private let ownersWinners = ["p1": "mine", "p3": "mine", "p5": "mine", "p7": "mine", "p9": "mine", "p11": "sam"]
+
+    /// Aurral 2.13 (contract 1): no step 0 and no native read; the name rules alone. Fix round 1 (F1): jordan's own
+    /// flows still win their names (the bare-named copy no item could claim carries jordan's item's name), never sam's or
+    /// alex's "<owner> - <name>" copy; jordan's are under Yours too; none of Aurral's in Playlists.
     @Test func aurral213NameRulesOnly() async throws {
         let servers = OneVersionServers()
         servers.bootstrapBody = OwnersServerJSON.bootstrap(version: "2.13.0", api: 1, role: "admin")
         let model = try await model(servers)
         #expect(servers.nativeReads == 0)
-        let all = model.discover.items(for: .all)
-        let names = all.map { DiscoverRules.versionKey($0.name.replacingOccurrences(of: "sam - ", with: "")
-            .replacingOccurrences(of: "alex - ", with: "")) }
-        #expect(Set(names).count == 6 && names.count == 6, "one per name")
+        #expect(winners(model.discover.items(for: .all)) == ownersWinners)
+        #expect(Set(model.discover.items(for: .yours).compactMap { $0.playlist?.id }) == ["p1", "p3", "p5", "p7", "p9"])
         #expect(model.discover.playlistsShown(allLists).map(\.id) == ["p10"])
         #expect(model.defaults.dictionary(forKey: TVDiscoverModel.savedLeftoversKey) == nil, "2.13 has no old copies")
+    }
+
+    /// Fix round 1 (F2): jordan's own Navidrome playlist "Road Trip" (no file, owned by jordan) shares its name with sam's
+    /// Aurral flow: it stays in Playlists (All and Yours), is never an old copy or sam's, and sam's own copy is sam's tile.
+    @Test func theUsersOwnPlainPlaylistStaysInPlaylists() async throws {
+        let servers = OneVersionServers()
+        servers.statusBody = OwnersServerJSON.status.replacingOccurrences(
+            of: #"],"sharedPlaylists""#, with: "," + OwnersServerJSON.flow("o6", "Road Trip", 2, "sam", 15) + #"],"sharedPlaylists""#)
+        servers.playlistsBody = OwnersServerJSON.playlists.replacingOccurrences(
+            of: "]", with: #",{"id":"p12","name":"sam - Road Trip","songCount":3,"duration":600,"owner":"admin"}]"#)
+        servers.nativeBody = OwnersServerJSON.native.replacingOccurrences(
+            of: "]", with: #",{"id":"p12","name":"sam - Road Trip","path":"/music/_playlists/sam - Road Trip.m3u"}]"#)
+        let model = try await model(servers)
+        let lists = allLists + [Playlist(id: "p12", name: "sam - Road Trip", songCount: 3, duration: 600, owner: "admin")]
+        #expect(model.discover.playlistsShown(lists).map(\.id) == ["p10"])
+        #expect(TVPlaylistShow.yours.filter(model.discover.playlistsShown(lists), username: "jordan").map(\.id) == ["p10"])
+        #expect((model.defaults.dictionary(forKey: TVDiscoverModel.savedLeftoversKey) as? [String: String])?["p10"] == nil)
+        #expect(model.discover.items(for: .all).first { $0.id == "o6" }?.playlist?.id == "p12")
+    }
+
+    /// Fix round 1 (F5): a bootstrap kept from an earlier read gives only the contract. An admin's read first; then the
+    /// bootstrap fails and Aurral lists jordan as a user who isn't an admin (only jordan's own item): the bare-named file
+    /// (an older user's) is never claimed for jordan, and no claim on it is saved.
+    @Test func aKeptBootstrapNeverGivesExactNames() async throws {
+        let servers = OneVersionServers()
+        let model = try await model(servers)
+        model.defaults.removeObject(forKey: TVDiscoverModel.savedClaimsKey)
+        servers.bootstrapCode = 500
+        servers.statusBody = #"{"flows":["# + OwnersServerJSON.flow("f1", "Weekly Flow", 1, "jordan", 20) + #"],"sharedPlaylists":[],"flowStats":{}}"#
+        servers.playlistsBody = #"[{"id":"p1","name":"Weekly Flow","songCount":3,"duration":600,"owner":"admin"},{"id":"p2","name":"jordan - Weekly Flow","songCount":3,"duration":600,"owner":"admin"}]"#
+        servers.nativeBody = #"[{"id":"p1","name":"Weekly Flow","path":"/music/_playlists/Weekly Flow.m3u"},{"id":"p2","name":"jordan - Weekly Flow","path":"/music/_playlists/jordan - Weekly Flow.m3u"}]"#
+        await model.discover.refresh(force: true)
+        let claims = model.defaults.dictionary(forKey: TVDiscoverModel.savedClaimsKey) as? [String: String]
+        #expect(claims?["f1"] == "p2", "jordan's own \u{201C}jordan - Weekly Flow\u{201D}, never the bare file")
+    }
+
+    /// Fix round 1 (F12): the music server's sign-out, and a typed sign-in as another account, forget all three keys.
+    @Test func signOutAndAnotherAccountForgetEverySavedKey() async throws {
+        let keys = [TVDiscoverModel.savedIdsKey, TVDiscoverModel.savedClaimsKey, TVDiscoverModel.savedLeftoversKey]
+        let servers = OneVersionServers()
+        servers.nativeBody = OwnersServerJSON.native.replacingOccurrences(
+            of: "]", with: #",{"id":"q1","name":"Weekly Flow","path":""}]"#)
+        servers.playlistsBody = OwnersServerJSON.playlists.replacingOccurrences(
+            of: "]", with: #",{"id":"q1","name":"Weekly Flow","songCount":3,"duration":600,"owner":"admin"}]"#)
+        let model = try await model(servers)
+        #expect(keys.allSatisfy { model.defaults.object(forKey: $0) != nil }, "ids, claims and an old copy saved")
+        model.signOut()
+        #expect(keys.allSatisfy { model.defaults.object(forKey: $0) == nil }, "the music server's sign-out")
+
+        let other = try await self.model(servers)
+        #expect(keys.allSatisfy { other.defaults.object(forKey: $0) != nil })
+        try await other.signIn(TVSignInForm(source: .navidrome, address: "https://music.example", username: "sam",
+                                            password: "test-password-not-real"))
+        #expect(keys.allSatisfy { other.defaults.object(forKey: $0) == nil }, "a typed sign-in as another account")
     }
 
     /// The music server's username differs from Aurral's: Yours on Discover goes by Aurral's user, Yours on Playlists by
@@ -278,22 +338,23 @@ private final class OneVersionSessionStore: TVSessionStoring, @unchecked Sendabl
         #expect(TVPlaylistShow.yours.filter(model.discover.playlistsShown(allLists), username: "jordan").map(\.id) == ["p10"])
     }
 
-    /// A failed bootstrap or native read is no evidence: no step 0, Discover still loads (one per name under All), and
-    /// nothing of Aurral's is in Playlists.
+    /// A failed bootstrap or native read is no evidence: no step 0, Discover still loads, and nothing of Aurral's is in
+    /// Playlists. Fix round 1 (F1): jordan's own flows still win their names under All and Yours.
     @Test func aFailedEvidenceReadNeverFailsDiscover() async throws {
         let servers = OneVersionServers()
         servers.bootstrapCode = 500
         let model = try await model(servers)
         #expect(model.discover.phase == .loaded)
         #expect(servers.nativeReads == 0, "the contract isn't known: no native read")
-        #expect(model.discover.items(for: .all).count == 6)
+        #expect(winners(model.discover.items(for: .all)) == ownersWinners)
         #expect(model.discover.playlistsShown(allLists).map(\.id) == ["p10"])
 
         let other = OneVersionServers()
         other.nativeCode = 500
         let second = try await self.model(other)
         #expect(second.discover.phase == .loaded)
-        #expect(second.discover.items(for: .yours).map(\.id) == ["f5"], "only a name nobody else uses is surely jordan's")
+        #expect(winners(second.discover.items(for: .all)) == ownersWinners)
+        #expect(Set(second.discover.items(for: .yours).compactMap { $0.playlist?.id }) == ["p1", "p3", "p5", "p7", "p9"])
     }
 
     /// D204: the claims a read proved are used by the next launch before any evidence is read, and are forgotten with the

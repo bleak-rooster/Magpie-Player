@@ -178,7 +178,8 @@ final class TVAurral {
         guard let client, state == .signedIn else { throw AurralError.signInNeeded }
         let generation = generation
         do {
-            return try await client.bootstrap()
+            // Fix round 1 (F4, security M1): read only; the session's spelling of renamed routes is never changed by it.
+            return try await client.bootstrap(notingContract: false)
         } catch AurralError.signInNeeded {
             if generation == self.generation { state = .needsSignIn }
             throw AurralError.signInNeeded

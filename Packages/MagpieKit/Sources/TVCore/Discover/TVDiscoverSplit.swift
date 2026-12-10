@@ -210,7 +210,12 @@ public struct TVDiscoverSplit: Sendable, Equatable {
         return Set(named.filter { playlist in
             guard owns(playlist, username) else { return false }
             if let path = evidence.paths?[playlist.id], !path.isEmpty { return false }   // a file: Aurral's copy
-            return index.itemIds(named: playlist.name).isDisjoint(with: mine)
+            let items = index.itemIds(named: playlist.name)
+            guard items.isDisjoint(with: mine) else { return false }
+            // Only the plain name: Aurral's own forms ("sam - Road Trip", "[A] …", " (2)") are Aurral's even when
+            // Navidrome names the user the owner (Aurral publishes through one Navidrome account, maybe theirs).
+            let name = DiscoverRules.normalised(playlist.name)
+            return every.contains { items.contains($0.id) && DiscoverRules.normalised($0.name) == name }
         }.map(\.id))
     }
 

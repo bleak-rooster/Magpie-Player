@@ -76,6 +76,8 @@ final class TVModel {
             for row in rows { if let path = row.path { paths[row.id] = path } }   // D360 M2: only what the list gave
             return paths
         }
+        // R34D1 fix round 1 (F2, F7): the user's own plain playlists and kept tiles are told by the music server's owner.
+        discover.navidromeUsername = { [weak self] in self?.session?.credentials.username }
         aurral.isWanted = { [weak self] in self?.phase == .signedIn && self?.session?.source == .navidrome }   // A1 fix round 1 (S-L3)
         restore()
     }

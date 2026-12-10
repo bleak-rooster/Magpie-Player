@@ -290,6 +290,18 @@ extension TVDiscoverOwnersBugTests {
         }
     }
 
+    /// F2's limit: only the plain name is the user's. Aurral publishes through one Navidrome account, which may be the
+    /// signed-in user's, so a copy in one of Aurral's own forms ("sam - Road Trip", "[A] Road Trip", "Road Trip (2)")
+    /// stays Aurral's even when the music server says the user owns it and no path is known.
+    @Test func aurralsOwnFormsAreNeverTheUsersPlainPlaylist() {
+        let status = AurralStatus(flows: [item("o6", "Road Trip", owner: 2, "sam", day: 2)]).scoped(to: jordan)
+        let lists = [playlist("p1", "sam - Road Trip", owner: "jordan"), playlist("p2", "[A] Road Trip", owner: "jordan"),
+                     playlist("p3", "Road Trip (2)", owner: "jordan"), playlist("p10", "Road Trip", owner: "jordan")]
+        let split = TVDiscoverSplit(status: status, playlists: lists,
+                                    evidence: TVDiscoverEvidence(bootstrap: aurral213, navidromeUsername: "jordan"))
+        #expect(split.playlistsShown(lists).map(\.id) == ["p10"])
+    }
+
     /// F2 with F1: a plain playlist named as one of the user's own items is still Aurral's (out of Playlists).
     @Test func aPlainPlaylistNamedAsTheUsersOwnItemIsStillAurrals() {
         let status = AurralStatus(flows: [item("f1", "Mix", owner: 1, "jordan", day: 1)]).scoped(to: jordan)

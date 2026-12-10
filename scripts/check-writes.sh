@@ -2414,6 +2414,12 @@ for my $line (split /\n/, $out, -1) { $ln++; print "$file:$ln:$line\n" if $line 
     # Round 34 D1: the native playlist list (a read) only where TVModel hands it to Discover.
     a1_native=$(grep -E '\bnativePlaylists\b' <<< "$a1_code" | grep -vE "^$a1_native_file:" || true)
     [ -z "$a1_native" ] || { echo "G1: the TV reads the music server's native playlist list outside $a1_native_file (PD10, D519, R34 D1): $(head -3 <<< "$a1_native" | tr '\n' ' ')" >&2; bad=1; }
+    # R34D1 fix round 1 (F4, security M1): the TV's bootstrap read never notes a contract in the session (the session
+    # spells renamed routes by it): every `bootstrap(` in the one Aurral file passes `notingContract: false`.
+    a1_bootstrap=$(grep -E "^$a1_file:" <<< "$a1_code" | grep -E '\bbootstrap[[:space:]]*\(' \
+      | grep -vE '\bbootstrap[[:space:]]*\([[:space:]]*notingContract[[:space:]]*:[[:space:]]*false[[:space:]]*\)' \
+      | grep -vE 'func[[:space:]]+bootstrap[[:space:]]*\([[:space:]]*\)' || true)
+    [ -z "$a1_bootstrap" ] || { echo "G1: the TV reads Aurral's bootstrap without notingContract: false (PD10, D519, R34 D1): $(head -3 <<< "$a1_bootstrap" | tr '\n' ' ')" >&2; bad=1; }
     a1_testable=$(grep -E '@testable[[:space:]]+import[[:space:]]+AurralKit\b' <<< "$a1_code" || true)
     [ -z "$a1_testable" ] || { echo "G1: the TV reaches AurralKit's internals through @testable (PD10, D519): $(head -3 <<< "$a1_testable" | tr '\n' ' ')" >&2; bad=1; }
     a1_senders=$(grep -E '\b(PreviewResolver|AurralImageProx(y|ies)|AurralOpenTransport)\b' <<< "$a1_code" || true)

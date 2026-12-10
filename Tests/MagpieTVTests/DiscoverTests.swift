@@ -454,8 +454,10 @@ private final class MemorySessionStore: TVSessionStoring, @unchecked Sendable {
     }
 
     /// I2: what Home's Playlists shelf and Playlists list while Aurral is signed in. Round 34 D1 (supersedes R-M4 on the
-    /// TV): every one of Aurral's is left out, sam's too, and each is in Discover under All.
-    @Test func homeAndPlaylistsLeaveOutOnlyWhatDiscoverShows() async throws {
+    /// TV): every playlist named as Aurral's is left out, sam's too. A version that loses its name's tile is left out on
+    /// purpose (one version per name), but nothing that is the user's own is unreachable: each of jordan's own Aurral
+    /// playlists is a tile under All and under Yours (fix round 1, F10).
+    @Test func homeAndPlaylistsLeaveOutAurralsButNothingOfYoursIsUnreachable() async throws {
         let servers = FakeServers()
         let model = try await withAurral(servers)
         await model.discover.refresh()
@@ -463,8 +465,11 @@ private final class MemorySessionStore: TVSessionStoring, @unchecked Sendable {
                      Playlist(id: "p3", name: "sam - Late Night", songCount: 4, duration: 800),
                      Playlist(id: "p4", name: "Road Trip", songCount: 5, duration: 1000)]
         #expect(model.discover.playlistsShown(lists).map(\.id) == ["p4"])
-        let discoverIds = Set(model.discover.split.items.compactMap { $0.playlist?.id })
-        #expect(model.discover.split.aurralPlaylistIds.isSubset(of: discoverIds), "nothing left out is unreachable")
+        let all = Set(model.discover.items(for: .all).compactMap { $0.playlist?.id })
+        let yours = Set(model.discover.items(for: .yours).compactMap { $0.playlist?.id })
+        #expect(model.discover.split.aurralPlaylistIds == ["p1", "p2", "p3"])
+        #expect(all == ["p1", "p2", "p3"], "under All, each name's tile")
+        #expect(yours == ["p1", "p2"], "jordan's own (the flow's and the Aurral playlist's) under Yours too")
     }
 }
 

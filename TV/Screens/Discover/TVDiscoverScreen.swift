@@ -35,7 +35,7 @@ struct TVDiscoverScreen: View {
                                     symbol: "person.crop.circle.badge.exclamationmark")
                             .accessibilityIdentifier("tv-discover-sign-in-again")
                     } else {
-                        showPicker   // Round 34 D1
+                        if discover.phase == .loaded { showPicker }   // Round 34 D1; fix round 1 (F8): only with a list
                         if model.aurral.state == .needsSignIn {
                             Label(TVDiscoverCopy.signInAgain, systemImage: "person.crop.circle.badge.exclamationmark")
                                 .foregroundStyle(.secondary)

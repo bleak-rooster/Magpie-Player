@@ -753,27 +753,38 @@ account it tells Aurral's Navidrome playlists apart by the phone's rules (`TVDis
   A failed bootstrap or native read is "no evidence", never a failed Discover. One read at a time, again after 30 s.
 - **Which playlists are Aurral's, and whose.** Named as any item, anyone's (D181); without proof every one is Aurral's
   (the TV never reads Aurral's copies or jobs). On Aurral 3, step 0 claims each item's own `_playlists/<file>.m3u`
-  copy (D361, both orders, exact names for an admin, only "<username> - <name>" forms for anyone else) and finds the
-  old copies (D362); then D203 with D204's saved claims. Claims and old copies are saved in the TV's UserDefaults
+  copy (D361, both orders; exact names only for an admin, and only from a bootstrap read in the same pass; only
+  "<username> - <name>" forms for anyone else) and finds the old copies (D362); then D203 with D204's saved claims.
+  The bootstrap is read without noting a contract in the session. **Your own plain playlists stay yours:** a playlist
+  the music server says you own, with no file (or no path known), named only as other users' items (your "Road Trip"
+  beside sam's "Road Trip" flow) is not Aurral's: never claimed, never an old copy, it stays in Playlists. Only the
+  plain name counts: Aurral's own forms ("sam - Road Trip", "[A] …", "(2)") stay Aurral's, since Aurral publishes
+  through one Navidrome account that may be yours. Without paths, a bare-named copy Aurral published under your account
+  for another user's item stays in Playlists (nothing of yours is ever hidden). Claims and old copies are saved in the TV's UserDefaults
   (`magpie.tv.aurral.claims`, `magpie.tv.aurral.leftovers`: item and playlist ids only) beside
   `magpie.tv.aurral.playlistIds`, and forgotten with the Aurral sign-in or the music server's.
 - **Discover: one version per name.** Every item, the user's and other users', is a tile with its claimed playlist
-  (or "Not ready yet" while it has none); a playlist no item could claim that has songs is a tile with no owner.
+  (or "Not ready yet" while it has none); a playlist no item could claim that has songs is a tile with no owner. One
+  that carries the name of one of your own items is yours: with no file evidence (2.13, a failed bootstrap or native
+  read, a first read) your flow keeps its name and is under Yours, never replaced by another user's copy.
   Tiles are grouped by the item's own name (case and accents folded, no "(2)", no "[A]"/"Aurral" prefix; a playlist by
-  the items it is named as) and one is shown: your own with its playlist, your own without, another user's with its
-  playlist, an unclaimed playlist with songs, another user's without; then the oldest, then the id. Another user's
-  tile shows their name beside a person under the line (VoiceOver "made by sam"). Old copies and empty unclaimed
-  playlists are never tiles.
+  the items it is named as) and one is shown: your own with its playlist, your own without, an unclaimed playlist with
+  your item's name, another user's with its playlist, any other unclaimed playlist with songs, another user's without;
+  then the oldest, then the id. Another user's tile shows their name beside a person under the line (VoiceOver "made
+  by sam"; "someone else" when Aurral gave no name). Old copies and empty unclaimed playlists are never tiles. Another
+  user's version of a name you also have can't be reached on the TV (one version per name, by the owner's choice).
 - **All / Yours.** Discover has Playlists' "Show" picker on the same stored choice (`magpie.tv.playlistShow`, starting
   on the phone's): changing it on either tab changes both. Yours on Discover lists only items Aurral says are the
-  signed-in Aurral user's (still one per name; "Nothing of yours in Discover yet" when there are none); Yours on
-  Playlists lists the playlists the music server says the signed-in user owns.
+  signed-in Aurral user's, the unclaimed playlists named as them, and D75's kept playlists the music server says you
+  own (still one per name; "Nothing of yours in Discover yet" when there are none); Yours on Playlists lists the
+  playlists the music server says the signed-in user owns. The picker shows once Discover has read its list.
 - **Playlists (and Home's Playlists shelf)** leave out every playlist named as an Aurral item, the user's or another's,
   claimed or not, old copies included, plus D75's kept ids; before the first read the saved ids, and only while that
   read is still to come (D516 fix round 2: nothing unreachable). Without Aurral, Playlists is unchanged.
 - **Every setup.** Navidrome alone: Discover says to connect Aurral, Playlists unchanged. Aurral asking to sign in
   again: what was read stays. An Aurral library on the TV: Discover isn't available. Aurral 2.13: no step 0, the name
-  rules only; a name two users share is one owner-less tile under All.
+  rules only; another user's "<owner> - <name>" copy is claimed by its prefix, and a bare name you share with them is
+  your tile (above).
 
 Code: `TVCore/Discover/TVDiscoverSplit.swift`, `TVDiscoverOneVersion.swift`, `TVDiscoverEvidence.swift`,
 `TV/Aurral/TVDiscoverModel.swift`, `TV/Aurral/TVAurral.swift`, `TV/Screens/Discover/TVDiscoverScreen.swift`,

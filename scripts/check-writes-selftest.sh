@@ -456,7 +456,9 @@ manage_weakened=(
   's/guard AurralRoute.isPlainId(Substring(flowId)) else { throw AurralError.forbidden("delete flow /guard true else { throw AurralError.forbidden("delete flow /'
   's|path: "api/playlists/jobs/" + jobId + "/approve")|path: "api/playlists/jobs/" + jobId + "/retry")|'
   's|path: "api/playlists/jobs/" + jobId + "/deny")|path: "api/playlists/jobs/" + jobId + "/cancel")|'
-  's|path: "api/playlists/shared-playlists/" + playlistId)|path: "api/playlists/shared-playlists/" + playlistId, body: Data())|'
+  # R34D1 fix round 1 (F3): round 29 A (D354) spells the shared-playlist delete through AurralSpelling, so the 2.13
+  # literal this weakening named no longer exists; it now gives the current send a body.
+  's|path: AurralSpelling.playlists(contract: contract) + "/" + playlistId)|path: AurralSpelling.playlists(contract: contract) + "/" + playlistId, body: Data())|'
 )
 for w in "${manage_weakened[@]}"; do
   cp "$manage_src.orig" "$manage_src"
@@ -998,6 +1000,8 @@ a1_inplace=(
   "TV/Aurral/TVDiscoverModel.swift|append|        _ = try await client.nativePlaylists()"
   "Packages/MagpieKit/Sources/TVCore/TVCore.swift|append|    let planted = client.nativePlaylists"
   "TV/Aurral/TVAurralReadOnlyTransport.swift|sed|s#Pair(\"GET\", \"api/health/bootstrap\"),#Pair(\"GET\", \"api/health/bootstrap\"), Pair(\"GET\", \"api/auth/me\"),#"
+  # R34D1 fix round 1 (F4): the TV's bootstrap read noting a contract in the session.
+  "TV/Aurral/TVAurral.swift|sed|s#client.bootstrap(notingContract: false)#client.bootstrap()#"
 )
 for entry in "${a1_inplace[@]}"; do
   rel="${entry%%|*}" rest="${entry#*|}"
