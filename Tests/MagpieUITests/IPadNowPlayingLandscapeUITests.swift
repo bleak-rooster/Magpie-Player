@@ -13,7 +13,8 @@ final class IPadNowPlayingLandscapeUITests: XCTestCase {
 
     override func setUp() async throws {
         continueAfterFailure = true   // every shot is taken, and every defect reported, in one run
-        library = try await IPadFakeLibrary.start(showcase: true)
+        // Round 35 I2: the covers test gets a wide and a tall cover too (set up here: an async test that waits hangs).
+        library = try await IPadFakeLibrary.start(showcase: true, oddCovers: name.contains("CoversOfAnyShape"))
     }
 
     override func tearDown() async throws {
@@ -35,9 +36,7 @@ final class IPadNowPlayingLandscapeUITests: XCTestCase {
     /// drawn only inside its square; nothing it draws touches the right column or any control; every control is inside
     /// the safe area and unclipped; the outer margins match and are generous, the gutter is clear, the top bar lines up
     /// with the pair and the pair is centred down the room. Shots: `<device>-portrait`, then `<device>-<cover>`.
-    @MainActor func testLandscapeIsWellArrangedWithCoversOfAnyShape() async throws {
-        library.stop()
-        library = try await IPadFakeLibrary.start(oddCovers: true)
+    @MainActor func testLandscapeIsWellArrangedWithCoversOfAnyShape() throws {
         try checkCovers()
     }
 
@@ -63,7 +62,7 @@ final class IPadNowPlayingLandscapeUITests: XCTestCase {
             try settle(app, [art, column, drawn])
             shoot(app, "\(device)-\(cover)")
             expectArranged(app, mode: "\(device) \(cover) cover")
-            if cover != "square" { app.buttons["Next"].tap() }
+            if cover != "square" { app.otherElements["now-playing"].buttons["Next"].tap() }
         }
     }
 
@@ -78,13 +77,15 @@ final class IPadNowPlayingLandscapeUITests: XCTestCase {
         XCTAssertTrue(art.insetBy(dx: -1, dy: -1).contains(drawn), "the cover is drawn inside its square: \(detail)")
         XCTAssertFalse(drawn.insetBy(dx: 1, dy: 1).intersects(column), "the cover doesn't reach the column: \(detail)")
         XCTAssertTrue(safe.insetBy(dx: -0.5, dy: -0.5).contains(drawn), "the cover is inside the safe area: \(detail)")
+        // Only Now Playing's own controls (the mini player under the cover has its own Previous and Next).
+        let page = app.otherElements["now-playing"]
         let controls: [(String, XCUIElement)] = [
-            ("close", app.buttons["Close Now Playing"]), ("more", app.buttons["np-more"]),
-            ("album", app.buttons["np-album-link"]), ("title", app.staticTexts["np-title"]),
-            ("artist", app.buttons["np-artist-link"]), ("star", app.buttons["Star"]),
-            ("position", app.sliders["Playback position"]), ("previous", app.buttons["Previous"]),
-            ("play", app.buttons["np-play-pause"]), ("next", app.buttons["Next"]), ("lyrics", app.buttons["Lyrics"]),
-            ("up next", app.buttons["np-up-next-list"]), ("queue", app.buttons["Queue"]),
+            ("close", page.buttons["Close Now Playing"]), ("more", page.buttons["np-more"]),
+            ("album", page.buttons["np-album-link"]), ("title", page.staticTexts["np-title"]),
+            ("artist", page.buttons["np-artist-link"]), ("star", page.buttons["Star"]),
+            ("position", page.sliders["Playback position"]), ("previous", page.buttons["Previous"]),
+            ("play", page.buttons["np-play-pause"]), ("next", page.buttons["Next"]), ("lyrics", page.buttons["Lyrics"]),
+            ("up next", page.buttons["np-up-next-list"]), ("queue", page.buttons["Queue"]),
         ]
         for (name, element) in controls where element.exists {
             let frame = element.frame
