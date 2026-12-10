@@ -156,3 +156,64 @@ Tests added or changed:
 - No dev-stack tests.
 - Shots not committed.
 - No FLOWS change.
+
+## 10. Review minors (after approval: no Critical or Important findings)
+The integration branch had moved (R35L2, D555–D558), so I merged it before the final run.
+
+The commits, in order:
+- `40136549` R35I2 review minors: tests (RED): SleeveArt with no side reports the square it is offered for wide and tall pictures; the cover stays in its slot in portrait on a phone and an iPad; lyrics beside a wide cover in landscape overlap nothing
+- `20825311` R35I2 review minors: M1 SleeveArt draws the picture over its square, so it reports the square it is offered and its outline falls on it (the Now Playing wrapper goes); M4 its taps stay in the square too, so a wide cover's overflow no longer swallows the Lyrics button beside it
+- a `Docs:` commit: D551 says the sleeve keeps its taps to its square too (review M4).
+- `312b4e38` Merge branch 'v0.0.1-custom' into r35-i2. The docs conflict was two round-35 sections; I kept both, R35L2's first. The merge has git's default message without the AI trailer, because the harness refused amending it as a history rewrite.
+
+### M1: the trap fixed at its source
+- **Change.** `Packages/MagpieKit/Sources/DesignSystem/Components/SleeveArt.swift` now draws `placeholder.overlay { image.resizable().scaledToFill() }`, then `.aspectRatio(1, .fit)`. The sleeve reports the square it is offered for every caller, and the clip and the 6% outline fall on that square. That restores the outline on a cropped cover's sides.
+- **Now Playing.** The call-site wrapper in `NowPlayingView.art` is gone; the code there is R34's again, plus the UI-test-only `np-art-drawn` marker.
+- **Test.** New `Tests/MagpieTests/SleeveArtSquareTests.swift` (hosted, 2 tests, 5 cases):
+  - `noSideIsTheProposedSquare`: wide, tall and square pictures in 4 proposals.
+  - `aFixedSideStaysThatSide`.
+- **RED** (built from `40136549`, iPhone 18 Pro): `✘ Test run with 2 tests in 1 suite failed … with 8 issues`. For example:
+  - "a wide cover in (542.0, 542.0) is (963.67, 542.0), not 542.0 square"
+  - "a tall cover in (300.0, 300.0) is (300.0, 450.0), not 300.0 square"
+- **GREEN:** 2/2.
+
+### M4: lyrics beside a wide cover, which found a second, real bug
+- **Test.** In the landscape covers test, with the wide cover, Lyrics is toggled on: overlap, safe area, margins and centring are checked again, and no lyric line may meet the drawn cover. Then it is toggled off and Up next returns.
+- **The bug.** The test failed every time: the Lyrics button never responded. The run logs, a shot taken after the tap, and an experiment test (since removed) showed why:
+  - A clip trims only what is drawn. A wide cover's invisible overflow, about 230 pt either side of the art in landscape, still caught taps.
+  - The Lyrics button (at x ≈ 714 on an 11-inch Air) sits inside that overflow, so its taps went to the cover.
+  - Play and Queue, outside the overflow, worked.
+  - With square covers it worked.
+  - The same overflow covered other controls for any non-square cover, in every layout, before R35I2 too. For example, a tall cover in portrait covered the title row.
+- **Fix.** `SleeveArt` adds `.contentShape(RoundedRectangle(…))` after its clip, so its taps stay in its square. No pixels change.
+- **RED:** "the lyrics" failed on the 11-inch Air and 13-inch with the M1 build (logs `m-ui-*`, `m2-ui-*`, `m3-ui-*`). **GREEN** after the fix.
+
+### M2: portrait with a wide cover
+- **New test.** `testPortraitCoverStaysInItsSlot` runs on a phone (`launchPlaying(…, allowCompact: true)`) and on an iPad. For the wide and then the tall cover, the drawn cover must be inside its slot and the window, square, and clear of the title.
+- **Hook.** The phone and portrait art slot gains the UI-test-only `np-art-frame` marker. The covers test also checks portrait before turning.
+- **RED:** none on a real device. Now Playing was already cropped by the earlier wrapper, so this is a regression guard. The before-shot `shots/r35-i2-before-air11-820x1180-portrait.png` shows the bug it guards against.
+
+### M3 and M5
+No change, as ruled.
+
+Follow-up, not fixed now: `NowPlayingIPadLayoutTests.swift` polls with `Task.sleep(for: .milliseconds(60))` in `host` and `resettle` (about lines 357 and 377). These are deadline-bounded polls, but they use sleeps where the rules ask for none.
+
+### Final run (merged tree `312b4e38`, my own simulators: iPhone 18 Pro, iPad Air 11-inch M4, iPad Pro 13-inch M5, all deleted afterwards)
+| What | Device | Result |
+|---|---|---|
+| `swift test` | | 2494 Swift Testing tests, 0 failures, exit 0 |
+| `SleeveArtSquareTests` | iPhone | 2/2 |
+| Hosted NowPlayingSmallPhoneTests, NowPlayingIPadLayoutTests, NowPlayingLyricsLayoutTests, NowPlayingLayoutTests, NowPlayingLandscapePlanTests | iPhone | `✔ 33 tests in 5 suites passed` |
+| The same hosted suites | iPad Air 11-inch | `✔ 33 tests in 5 suites passed` |
+| `IPadNowPlayingLandscapeUITests` | iPad Air 11-inch | 4/4 |
+| `IPadNowPlayingLandscapeUITests` | iPad Pro 13-inch | 4/4 |
+| `testPortraitCoverStaysInItsSlot` | iPhone | passed (the landscape tests skip on a phone, as designed) |
+| `scripts/check-writes.sh` | | exit 0 |
+
+- **`swift test` flake.** An earlier `swift test`, run while three simulators were busy, failed once in `OutsideArtHardeningTests.theRealTransportStopsReadingPastTwoMegabytes` (bytes sent under load). It passed alone and in the final run. That suite is unrelated to this change.
+- **Square covers still match.** The hosted renders from the original build (`aa3a4b84`'s app) and the final build are byte-identical for every portrait and phone render: `375x667`, hint-error, hearing, lyrics at 375 and 430, iPad portrait 1032×1376 and 744×1133, and the 1000×480 XXXL fall-back. That holds on both the iPhone and the iPad Air.
+- **Landscape renders.** They differ only from the old build; they are byte-identical to R35I2's approved ones.
+
+New shots:
+- `shots/r35-i2-after2-*`: the wide-cover lyrics, and portrait wide and tall on the iPhone, iPad Air and 13-inch.
+- `shots/r35-i2-final-*`: from the merged build.
