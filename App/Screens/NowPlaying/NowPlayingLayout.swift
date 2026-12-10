@@ -93,6 +93,16 @@ enum NowPlayingLayout {
         /// Round 34 I1 (D535): the right column's height: the art's side (taller only when its parts need it), or in
         /// lyrics mode the whole room below the top bar.
         var columnHeight: CGFloat
+        /// Round 35 I2 (D550): the page's outer margin either side of the pair.
+        var margin: CGFloat = Tokens.Spacing.xxl
+    }
+
+    /// Round 35 I2 (RED step only): today's plan, given the whole page.
+    static func columnsPlan(page: CGSize, top: CGFloat, rightParts: CGFloat, rightGaps: Int, rowHeight: CGFloat,
+                            headerHeight: CGFloat, upcoming: Int, lyrics: Bool = false) -> ColumnsPlan {
+        columnsPlan(available: CGSize(width: page.width - 2 * Tokens.Spacing.xxl, height: page.height - 2 * Tokens.Spacing.l),
+                    top: top, rightParts: rightParts, rightGaps: rightGaps, rowHeight: rowHeight,
+                    headerHeight: headerHeight, upcoming: upcoming, lyrics: lyrics)
     }
 
     /// `available`: the page less its padding. `top`: the top bar's measured height (it spans both columns).

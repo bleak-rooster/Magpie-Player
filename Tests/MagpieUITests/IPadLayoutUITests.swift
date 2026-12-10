@@ -190,6 +190,8 @@ final class IPadFakeLibrary: @unchecked Sendable {
     private let queue = DispatchQueue(label: "ipad-fake-library")
     private(set) var url = ""
     private let showcase: Bool
+    /// Round 35 I2 (owner, 2026-12-11): the first two songs have covers that aren't square (wide, then tall).
+    private let oddCovers: Bool
 
     static let titles = ["Track One", "Track Two", "Track Three", "Track Four", "Track Five", "Track Six"]
     /// One minute of 8 kHz, 16-bit mono silence.
@@ -219,17 +221,38 @@ final class IPadFakeLibrary: @unchecked Sendable {
         UIColor.white.withAlphaComponent(0.85).setFill()
         context.cgContext.fillEllipse(in: CGRect(x: 180, y: 180, width: 240, height: 240))
     }
+    /// Round 35 I2 (owner, 2026-12-11: "The album art is overlapping the content on the right"): covers that aren't
+    /// square, as real albums often have (a scan, a wide digital booklet). Bands of colour with a centred circle, as above.
+    static func cover(width: CGFloat, height: CGFloat) -> Data {
+        UIGraphicsImageRenderer(size: CGSize(width: width, height: height)).pngData { context in
+            let colours: [UIColor] = [.systemTeal, .systemBlue, .systemIndigo, .systemPurple, .systemPink]
+            for (i, colour) in colours.enumerated() {
+                colour.setFill()
+                context.fill(CGRect(x: CGFloat(i) * width / 5, y: 0, width: width / 5, height: height))
+            }
+            UIColor.white.withAlphaComponent(0.85).setFill()
+            let r = min(width, height) * 0.2
+            context.cgContext.fillEllipse(in: CGRect(x: width / 2 - r, y: height / 2 - r, width: 2 * r, height: 2 * r))
+        }
+    }
+    static let wideCover = cover(width: 1200, height: 675)
+    static let tallCover = cover(width: 600, height: 900)
+
     /// Round 34 I1: synced lyrics, more lines than any column shows at once.
     static let lyrics: String = (0..<40).map { i in
         #"{"start":\#(i * 4000),"value":"Line \#(i + 1) of the long way home, under the harbour lights"}"#
     }.joined(separator: ",")
 
-    private init(listener: NWListener, showcase: Bool) { self.listener = listener; self.showcase = showcase }
+    private init(listener: NWListener, showcase: Bool, oddCovers: Bool) {
+        self.listener = listener; self.showcase = showcase; self.oddCovers = oddCovers
+    }
 
-    static func start(showcase: Bool = false) async throws -> IPadFakeLibrary {
+    /// `oddCovers` (round 35 I2) implies `showcase`: the first song's cover is wide, the second's tall, the rest square.
+    static func start(showcase: Bool = false, oddCovers: Bool = false) async throws -> IPadFakeLibrary {
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
-        let library = IPadFakeLibrary(listener: try NWListener(using: parameters), showcase: showcase)
+        let library = IPadFakeLibrary(listener: try NWListener(using: parameters), showcase: showcase || oddCovers,
+                                      oddCovers: oddCovers)
         let port: UInt16 = try await withCheckedThrowingContinuation { done in
             let once = IPadOnce()
             library.listener.stateUpdateHandler = { [listener = library.listener] state in
@@ -317,7 +340,8 @@ final class IPadFakeLibrary: @unchecked Sendable {
     private func song(_ i: Int) -> String {
         let title = showcase && i == 0 ? Self.showcaseTitle : Self.titles[i]
         let artist = showcase && i == 0 ? Self.showcaseArtist : "Corin Hale"
-        return #"{"id":"t\#(i)","parent":"al0","isDir":false,"title":"\#(title)","album":"Atlas of Small Hours","artist":"\#(artist)","albumId":"al0","artistId":"ar1","track":\#(i + 1),"duration":60,"suffix":"wav","contentType":"audio/wav","bitRate":128,"type":"music","size":\#(Self.wav.count)\#(coverField)}"#
+        let cover = oddCovers && i < 2 ? #","coverArt":"\#(i == 0 ? "wide" : "tall")""# : coverField
+        return #"{"id":"t\#(i)","parent":"al0","isDir":false,"title":"\#(title)","album":"Atlas of Small Hours","artist":"\#(artist)","albumId":"al0","artistId":"ar1","track":\#(i + 1),"duration":60,"suffix":"wav","contentType":"audio/wav","bitRate":128,"type":"music","size":\#(Self.wav.count)\#(cover)}"#
     }
 
     private func answer(_ method: String, _ target: String, range: ClosedRange<Int>?) -> (Int, [(String, String)], Data) {
@@ -329,7 +353,10 @@ final class IPadFakeLibrary: @unchecked Sendable {
         }
         if path.hasPrefix("/api/") { return (200, json + [("X-Total-Count", "0")], Data("[]".utf8)) }
         if path.hasSuffix("/getCoverArt") || path.hasSuffix("/getCoverArt.view") {
-            return showcase ? (200, [("Content-Type", "image/png")], Self.cover) : (404, [], Data())
+            guard showcase else { return (404, [], Data()) }
+            let id = parts?.queryItems?.first { $0.name == "id" }?.value
+            let image = id == "wide" ? Self.wideCover : id == "tall" ? Self.tallCover : Self.cover
+            return (200, [("Content-Type", "image/png")], image)
         }
         if showcase, path.hasSuffix("/getOpenSubsonicExtensions") || path.hasSuffix("/getOpenSubsonicExtensions.view") {
             return (200, json, Self.ok(#""openSubsonicExtensions":[{"name":"songLyrics","versions":[1]}]"#))

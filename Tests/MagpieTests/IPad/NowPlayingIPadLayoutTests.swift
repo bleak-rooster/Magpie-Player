@@ -48,23 +48,24 @@ import UIKit
     }
 
     @Test func columnsPlanCapsTheArtAndFillsTheRight() {
-        let plan = NowPlayingLayout.columnsPlan(available: CGSize(width: 1376 - 48, height: 1032 - 32), top: 44,
+        let plan = NowPlayingLayout.columnsPlan(page: CGSize(width: 1376, height: 1032), top: 44,
                                                 rightParts: 60 + 50 + 76 + 44, rightGaps: 4, rowHeight: 52,
                                                 headerHeight: 18, upcoming: 7)
-        // Round 34 I1 (D535): the art is the big half (half of 1280 beside the gap), no longer capped at 520.
-        #expect(plan.side == 640)
-        #expect(plan.leftWidth == 640)
+        // Round 34 I1 (D535): the art is the big part, no longer capped at 520. Round 35 I2 (D550): up to 720 beside a
+        // column of at least 440, inside 48 pt margins.
+        #expect(plan.side == 720)
+        #expect(plan.leftWidth == 720)
         #expect(plan.rightWidth <= NowPlayingLayout.columnsRightMaxWidth)
         #expect(plan.fillerHeight > 300)
         #expect(plan.upNextRows >= 3 && plan.upNextRows <= 7)
         // A short window: the art shrinks with the height, never below 120; rows that don't fit go.
-        let short = NowPlayingLayout.columnsPlan(available: CGSize(width: 1000, height: 400), top: 44,
+        let short = NowPlayingLayout.columnsPlan(page: CGSize(width: 1048, height: 432), top: 44,
                                                  rightParts: 60 + 50 + 76 + 44, rightGaps: 4, rowHeight: 52,
                                                  headerHeight: 18, upcoming: 7)
         #expect(short.side < 400 && short.side >= 120)
         #expect(short.upNextRows == 0)
         // Never more rows than songs to come.
-        let few = NowPlayingLayout.columnsPlan(available: CGSize(width: 1328, height: 1000), top: 44,
+        let few = NowPlayingLayout.columnsPlan(page: CGSize(width: 1376, height: 1032), top: 44,
                                                rightParts: 230, rightGaps: 4, rowHeight: 52, headerHeight: 18, upcoming: 1)
         #expect(few.upNextRows == 1)
     }
@@ -117,6 +118,40 @@ import UIKit
             #expect(lyrics.insetBy(dx: -0.5, dy: -0.5).contains(frame), "a scroll view at \(frame) outside the lyrics \(lyrics)")
         }
         try Self.render(lyricsWindow, "now-playing-ipad-1376x1032-lyrics.png")
+    }
+
+    /// Round 35 I2 (owner, 2026-12-11, on an 11-inch iPad: "The album art is overlapping the content on the right";
+    /// D550): the iPad Air 11-inch's landscape page (1180 × 776 inside the safe area). The art is square, as tall as the
+    /// room allows beside a 440 pt column; nothing in the column reaches the art; 48 pt margins match the gutter; the top
+    /// bar spans the pair; the pair is centred down the room below the top bar.
+    @Test func landscape1180x776IsBalanced() async throws {
+        let size = CGSize(width: 1180, height: 776)
+        let (model, cleanup) = makeFixture("air11")
+        defer { cleanup() }
+        let frames = Frames()
+        let (window, host) = try await Self.host(model, frames, size: size)
+        defer { window.isHidden = true }
+        #expect(!Self.containsScrollView(host.view), "the page scrolls at the default text size")
+        let art = try #require(frames.byPart["art"], "art never laid out: \(frames.byPart.keys.sorted())")
+        let top = try #require(frames.byPart["top"])
+        #expect(abs(art.width - art.height) < 1 && abs(art.width - 596) < 1, "art \(art.size)")
+        #expect(abs(art.minX - 48) <= 1, "a 48 pt margin left of the art: \(art)")
+        #expect(abs(top.minX - art.minX) <= 1, "the top bar starts over the art: \(top), art \(art)")
+        var right: CGFloat = 0
+        for key in ["meta", "scrubber", "transport", "upNextList", "bottom"] {
+            let frame = try #require(frames.byPart[key], "\(key) never laid out")
+            #expect(frame.minX >= art.maxX + 47.5, "\(key) \(frame) keeps the 48 pt gutter from the art \(art)")
+            #expect(!frame.intersects(art), "\(key) \(frame) overlaps the art \(art)")
+            right = max(right, frame.maxX)
+        }
+        #expect(abs((size.width - right) - 48) <= 1, "a 48 pt margin right of the column (\(size.width - right))")
+        #expect(abs(top.maxX - right) <= 1, "the top bar ends over the column: \(top)")
+        let meta = try #require(frames.byPart["meta"]), bottom = try #require(frames.byPart["bottom"])
+        #expect(abs(meta.minY - art.minY) <= 1 && abs(bottom.maxY - art.maxY) <= 1, "the column matches the art")
+        let above = art.minY - top.maxY, below = size.height - art.maxY
+        #expect(abs(above - below) <= 24, "centred down the room: \(above) above, \(below) below")
+        Self.expectFits(frames, in: window.bounds, order: ["top", "meta", "scrubber", "transport", "upNextList", "bottom"])
+        try Self.render(window, "now-playing-ipad-1180x776.png")
     }
 
     /// iPad Pro 13-inch, portrait: the phone layout centred in at most 600 pt.
@@ -251,10 +286,10 @@ import UIKit
     }
 
     @Test func columnsPlanSaysWhenTheRightColumnCannotFit() {
-        let roomy = NowPlayingLayout.columnsPlan(available: CGSize(width: 1328, height: 1000), top: 44, rightParts: 230,
+        let roomy = NowPlayingLayout.columnsPlan(page: CGSize(width: 1376, height: 1032), top: 44, rightParts: 230,
                                                  rightGaps: 4, rowHeight: 52, headerHeight: 18, upcoming: 7)
         #expect(roomy.fits)
-        let tight = NowPlayingLayout.columnsPlan(available: CGSize(width: 952, height: 448), top: 56, rightParts: 420,
+        let tight = NowPlayingLayout.columnsPlan(page: CGSize(width: 1000, height: 480), top: 56, rightParts: 420,
                                                  rightGaps: 6, rowHeight: 52, headerHeight: 18, upcoming: 7)
         #expect(!tight.fits)
         #expect(tight.fillerHeight == 0 && tight.upNextRows == 0)

@@ -379,6 +379,7 @@ struct NowPlayingView: View {
             SleeveArt(image: image, side: nil)
                 .aspectRatio(1, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: Tokens.Radius.hero, style: .continuous))
+                .nowPlayingUITestFrame("np-art-drawn")   // Round 35 I2: UI tests only, where the cover is drawn
                 .artworkTestMarker("np-art-loaded", loaded: image != nil)   // Round 34 I1: UI tests only
         }
         .shadow(color: .black.opacity(0.22), radius: 24, y: 12)
