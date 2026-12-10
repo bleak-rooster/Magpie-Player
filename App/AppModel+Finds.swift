@@ -44,6 +44,8 @@ extension AppModel {
 
     private func findsRootProblem(_ root: String, main: String?) -> FindsProblem? {
         guard findsSetup != nil, let status = lidarrStatus, status.reachable else { return .notConnected }
+        // Round 35 L2 review N2: only from folders read whole (D556); the swap too. Try Again is at the page's top.
+        if status.rootsFailure != nil { return .foldersNotRead }
         let roots = status.roots.map(\.path)
         guard roots.contains(root) else { return .notARootFolder }
         if let main, Self.sameFolder(main, root) { return .isMainRoot }

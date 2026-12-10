@@ -48,6 +48,8 @@ enum FindsProblem: Error, Equatable {
     case mainRootFirst
     case mainRootNotMapped
     case notConnected
+    /// Round 35 L2 review N2: Lidarr's folders weren't all read (D556).
+    case foldersNotRead
 
     var message: String {
         switch self {
@@ -62,6 +64,8 @@ enum FindsProblem: Error, Equatable {
         case .mainRootFirst: "Choose where new music goes first (Settings \u{203A} Lidarr)."
         case .mainRootNotMapped: "With these paths, Navidrome can't see where new music goes. Give the start of the path both servers share, such as /data/music and /music."
         case .notConnected: "Connect Lidarr and your music server first."
+        case .foldersNotRead:
+            "Not all of Lidarr\u{2019}s folders could be read, so the Finds folder can\u{2019}t be chosen yet. Try again at the top of this page."
         }
     }
 }
