@@ -13,7 +13,9 @@ final class IPadNowPlayingLandscapeUITests: XCTestCase {
 
     override func setUp() async throws {
         continueAfterFailure = true   // every shot is taken, and every defect reported, in one run
-        library = try await IPadFakeLibrary.start(showcase: true)
+        // Round 35 I2: the covers test gets a wide and a tall cover too (set up here: an async test that waits hangs).
+        library = try await IPadFakeLibrary.start(showcase: true,
+                                                  oddCovers: name.contains("CoversOfAnyShape") || name.contains("Portrait"))
     }
 
     override func tearDown() async throws {
@@ -27,6 +29,139 @@ final class IPadNowPlayingLandscapeUITests: XCTestCase {
 
     @MainActor func testLandscapeAtTheLargestStandardTextSize() throws {
         try checkLandscape(textSize: "xxxl", arguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL"])
+    }
+
+    /// Round 35 I2 (owner, 2026-12-11, on an 11-inch iPad: "the landscape now playing screen is completely
+    /// inappropriately arranged. The album art is overlapping the content on the right"): with covers that aren't
+    /// square (wide, then tall, then square), opened in portrait and turned to landscape while it shows. The cover is
+    /// drawn only inside its square; nothing it draws touches the right column or any control; every control is inside
+    /// the safe area and unclipped; the outer margins match and are generous, the gutter is clear, the top bar lines up
+    /// with the pair and the pair is centred down the room. Shots: `<device>-portrait`, then `<device>-<cover>`.
+    @MainActor func testLandscapeIsWellArrangedWithCoversOfAnyShape() throws {
+        try checkCovers()
+    }
+
+    /// Round 35 I2 review M2: in portrait, on a phone (the sheet) or an iPad (the centred page), a wide and then a tall
+    /// cover is drawn only inside its square slot, inside the window, clear of the title. Runs on an iPhone too.
+    @MainActor func testPortraitCoverStaysInItsSlot() throws {
+        let app = try launchPlaying(on: library, allowCompact: true)
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Now playing:")).firstMatch.tap()
+        XCTAssertTrue(app.buttons["np-play-pause"].waitForExistence(timeout: 10), "Now Playing")
+        let loaded = app.descendants(matching: .any)["np-art-loaded"]
+        let slot = app.otherElements["np-art-frame"], drawn = app.otherElements["np-art-drawn"]
+        let device = Self.device(app.windows.firstMatch.frame.size)
+        for (cover, title) in [("wide", "Track One (North"), ("tall", "Track Two")] {
+            XCTAssertTrue(waitFor { app.staticTexts["np-title"].label.hasPrefix(title) }, "\(cover): \(title)")
+            XCTAssertTrue(waitFor { (loaded.value as? String) == "artwork-loaded" }, "the \(cover) cover loaded")
+            XCTAssertTrue(slot.waitForExistence(timeout: 10), "the art's slot")
+            try settle(app, [slot, drawn])
+            shoot(app, "\(device)-portrait-\(cover)")
+            expectInSlot(app, mode: "\(device) portrait \(cover) cover")
+            if cover == "wide" { app.otherElements["now-playing"].buttons["Next"].tap() }
+        }
+    }
+
+    /// Round 35 I2 review M2: the drawn cover sits inside its slot and the window, and clear of the title.
+    @MainActor private func expectInSlot(_ app: XCUIApplication, mode: String) {
+        let window = app.windows.firstMatch.frame
+        let slot = app.otherElements["np-art-frame"].frame, drawn = app.otherElements["np-art-drawn"].frame
+        let title = app.staticTexts["np-title"].frame
+        let detail = "\(mode): window \(window), slot \(slot), drawn \(drawn), title \(title)"
+        XCTAssertTrue(slot.insetBy(dx: -1, dy: -1).contains(drawn), "the cover is drawn inside its slot: \(detail)")
+        XCTAssertTrue(window.insetBy(dx: -0.5, dy: -0.5).contains(drawn), "the cover is inside the window: \(detail)")
+        XCTAssertFalse(drawn.insetBy(dx: 1, dy: 1).intersects(title), "the cover is clear of the title: \(detail)")
+        XCTAssertLessThanOrEqual(abs(drawn.width - drawn.height), 1, "the cover is square: \(detail)")
+    }
+
+    @MainActor private func checkCovers() throws {
+        let app = try launchPlaying(on: library)
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Now playing:")).firstMatch.tap()
+        XCTAssertTrue(app.buttons["np-play-pause"].waitForExistence(timeout: 10), "Now Playing")
+        let loaded = app.descendants(matching: .any)["np-art-loaded"]
+        XCTAssertTrue(waitFor { (loaded.value as? String) == "artwork-loaded" }, "the cover loaded")
+        let drawn = app.otherElements["np-art-drawn"]
+        try settle(app, [drawn, app.staticTexts["np-title"]])
+        shoot(app, "\(Self.device(app.windows.firstMatch.frame.size))-portrait")
+        expectInSlot(app, mode: "\(Self.device(app.windows.firstMatch.frame.size)) portrait wide cover")   // review M2
+
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let wide = NSPredicate { _, _ in app.windows.firstMatch.frame.width > app.windows.firstMatch.frame.height }
+        wait(for: [expectation(for: wide, evaluatedWith: nil)], timeout: 10)
+        let art = app.otherElements["np-art-frame"], column = app.otherElements["np-right-column"]
+        XCTAssertTrue(art.waitForExistence(timeout: 10) && column.waitForExistence(timeout: 10), "two columns")
+        let device = Self.device(app.windows.firstMatch.frame.size)
+        for (cover, title) in [("wide", "Track One (North"), ("tall", "Track Two"), ("square", "Track Three")] {
+            XCTAssertTrue(waitFor { app.staticTexts["np-title"].label.hasPrefix(title) }, "\(cover): \(title)")
+            XCTAssertTrue(waitFor { (loaded.value as? String) == "artwork-loaded" }, "the \(cover) cover loaded")
+            try settle(app, [art, column, drawn])
+            shoot(app, "\(device)-\(cover)")
+            expectArranged(app, mode: "\(device) \(cover) cover")
+            if cover == "wide" {
+                // Review M4: the lyrics beside a wide cover; the cover stays in its square, clear of every line.
+                let page = app.otherElements["now-playing"]
+                let lines = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Line "))
+                // One tap: the Lyrics button sits within a wide cover's overflow beside the art; before the sleeve kept
+                // its taps to its square, that invisible overflow took this tap and the lyrics never opened.
+                let toggle = page.buttons["Lyrics"]
+                toggle.tap()
+                XCTAssertTrue(lines.firstMatch.waitForExistence(timeout: 10), "the lyrics: \(toggle.debugDescription)")
+                try settle(app, [art, column, drawn])
+                shoot(app, "\(device)-wide-lyrics")
+                expectArranged(app, mode: "\(device) wide cover, lyrics")
+                let drawnFrame = app.otherElements["np-art-drawn"].frame
+                for line in lines.allElementsBoundByIndex.prefix(12) where line.exists && !line.frame.isEmpty {
+                    XCTAssertFalse(drawnFrame.insetBy(dx: 1, dy: 1).intersects(line.frame),
+                                   "the cover \(drawnFrame) overlaps the lyric \(line.frame)")
+                }
+                let upNext = page.buttons["np-up-next-list"]
+                toggle.tap()
+                XCTAssertTrue(upNext.waitForExistence(timeout: 10), "Up next is back")
+            }
+            if cover != "square" { app.otherElements["now-playing"].buttons["Next"].tap() }
+        }
+    }
+
+    /// Round 35 I2: nothing overlaps, nothing is clipped or outside the safe area, and the gaps are balanced.
+    @MainActor private func expectArranged(_ app: XCUIApplication, mode: String) {
+        let window = app.windows.firstMatch.frame
+        let safe = CGRect(x: window.minX, y: window.minY + 24, width: window.width, height: window.height - 44)
+        let art = app.otherElements["np-art-frame"].frame, drawn = app.otherElements["np-art-drawn"].frame
+        let column = app.otherElements["np-right-column"].frame
+        let close = app.buttons["Close Now Playing"].frame, more = app.buttons["np-more"].frame
+        let detail = "\(mode): window \(window), art \(art), drawn \(drawn), column \(column)"
+        XCTAssertTrue(art.insetBy(dx: -1, dy: -1).contains(drawn), "the cover is drawn inside its square: \(detail)")
+        XCTAssertFalse(drawn.insetBy(dx: 1, dy: 1).intersects(column), "the cover doesn't reach the column: \(detail)")
+        XCTAssertTrue(safe.insetBy(dx: -0.5, dy: -0.5).contains(drawn), "the cover is inside the safe area: \(detail)")
+        // Only Now Playing's own controls (the mini player under the cover has its own Previous and Next).
+        let page = app.otherElements["now-playing"]
+        let controls: [(String, XCUIElement)] = [
+            ("close", page.buttons["Close Now Playing"]), ("more", page.buttons["np-more"]),
+            ("album", page.buttons["np-album-link"]), ("title", page.staticTexts["np-title"]),
+            ("artist", page.buttons["np-artist-link"]), ("star", page.buttons["Star"]),
+            ("position", page.sliders["Playback position"]), ("previous", page.buttons["Previous"]),
+            ("play", page.buttons["np-play-pause"]), ("next", page.buttons["Next"]), ("lyrics", page.buttons["Lyrics"]),
+            ("up next", page.buttons["np-up-next-list"]), ("queue", page.buttons["Queue"]),
+        ]
+        for (name, element) in controls where element.exists {
+            let frame = element.frame
+            XCTAssertFalse(drawn.insetBy(dx: 1, dy: 1).intersects(frame), "the cover overlaps the \(name) \(frame): \(detail)")
+            XCTAssertTrue(safe.insetBy(dx: -0.5, dy: -0.5).contains(frame), "the \(name) \(frame) is inside the safe area: \(detail)")
+            if !["close", "more", "album"].contains(name) {
+                XCTAssertTrue(column.insetBy(dx: -1, dy: -1).contains(frame), "the \(name) \(frame) is whole in the column: \(detail)")
+            }
+        }
+        // Across: matching outer margins, generous ones, and a clear gutter; the top bar spans the pair.
+        let left = art.minX - window.minX, right = window.maxX - column.maxX, gutter = column.minX - art.maxX
+        XCTAssertLessThanOrEqual(abs(left - right), 2, "the outer margins match (\(left), \(right)): \(detail)")
+        XCTAssertGreaterThanOrEqual(min(left, right), 44, "the outer margins are generous (\(left), \(right)): \(detail)")
+        XCTAssertGreaterThanOrEqual(gutter, 32, "a clear gutter (\(gutter)): \(detail)")
+        XCTAssertLessThanOrEqual(abs(close.minX - art.minX), 2, "the close button lines up with the art: \(close), \(detail)")
+        XCTAssertLessThanOrEqual(abs(more.maxX - column.maxX), 2, "the menu lines up with the column: \(more), \(detail)")
+        // Down: as much room above the pair (below the top bar) as below it, within one spacing step.
+        let above = min(art.minY, column.minY) - close.maxY, below = safe.maxY - max(art.maxY, column.maxY)
+        XCTAssertGreaterThanOrEqual(above, 0, "the pair sits below the top bar: \(detail)")
+        XCTAssertLessThanOrEqual(abs(above - below), 24, "the pair is centred down the room (\(above), \(below)): \(detail)")
+        XCTAssertLessThanOrEqual(abs(art.width - art.height), 1, "the art is square: \(detail)")
     }
 
     /// Opens Now Playing in landscape, checks (and shoots) the art, then the lyrics.
@@ -133,6 +268,7 @@ final class IPadNowPlayingLandscapeUITests: XCTestCase {
         case (1376, 1032): "13in"
         case (1210, 834): "11in"
         case (1133, 744): "mini"
+        case (1180, 820): "11in-air"
         default: "\(Int(size.width))x\(Int(size.height))"
         }
     }
@@ -141,12 +277,14 @@ final class IPadNowPlayingLandscapeUITests: XCTestCase {
 extension XCTestCase {
     /// Round 32 I1 (moved here in round 34 I1, to be shared): signs in to the fake library, opens its album and plays the
     /// first song; returns once the mini player shows. Skips on a compact window (an iPhone).
-    @MainActor func launchPlaying(on library: IPadFakeLibrary, arguments extra: [String] = []) throws -> XCUIApplication {
+    /// Round 35 I2 review M2: `allowCompact` signs in on an iPhone too, for the portrait cover check.
+    @MainActor func launchPlaying(on library: IPadFakeLibrary, arguments extra: [String] = [],
+                                  allowCompact: Bool = false) throws -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-MagpieResetState", "YES", "-MagpieUITesting", "YES", "-MagpieResetLayouts", "YES",
                                "-MagpieNetwork", "wifi"] + extra
         app.launch()
-        guard app.windows.firstMatch.frame.width >= 700 else {
+        guard allowCompact || app.windows.firstMatch.frame.width >= 700 else {
             throw XCTSkip("an iPad layout test: this window is compact (\(app.windows.firstMatch.frame.width) pt)")
         }
         let address = app.textFields["connect-address-0"]
