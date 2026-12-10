@@ -126,3 +126,82 @@ D555–D558), `docs/FLOWS.md` §g.
   still offers the one root (D555's row rule), and the test's adoption expectation becomes a `chooseRoot` step.
 - The iPad cannot tell which root the phone uses for Finds (D558); the owner picks it again. Not built: any marker.
 - No diagnostic "Copy Lidarr check" row (req. 4 not triggered). UI tests not run (no UI changed beyond a row's content).
+
+---
+
+# Fix round 1 (controller rulings, verdict "Needs fixes")
+
+Supersedes the D555 behaviour above: **nothing is adopted from the Finds choice**. The "D555 adopts automatically"
+concern above no longer applies.
+
+## Per finding
+
+- **I2 + I1: no silent adoption.**
+  - Removed the `confirmFindsRoot` hook.
+  - `adoptOnlyRoot` is back to "exactly one root in all, not the Finds folder". It now also needs the list read whole
+    (`rootsFailure == nil`) and the root not `accessible: false`.
+  - `newMusicRootRow`, with nothing chosen: one root left is `.use(path)`, a single "Use <path>" button
+    (`folder.badge.plus`, `settings-root-use`), so the owner's dead end is now one deliberate tap. Two or more left is
+    the picker.
+  - With a root chosen and another candidate left, the row stays the picker, which is its Change action. The chosen root
+    is always among the picker's options.
+  - Swap: `findsRootCanReplaceMainRoot` and `confirmFindsRoot(_:replacingMainRoot:)`. On the Finds page, the root new
+    music goes to stays tappable, with "New music goes here now. You can use it for Finds instead, then choose another
+    folder for new music." Its confirmation adds "New music will stop going here. Choose another folder for it in
+    Settings › Lidarr." Confirming clears the main root, and the row then offers what's left. The two are never the
+    same folder.
+  - I1: `isFindsRoot` counts a Finds set-up only when `findsSetup.lidarrScope == lidarrScope`.
+- **M1:** `checkedRootFolders()` returns `(roots, listed)`. When some items are left out, the audit keeps the folders it
+  read and sets `.partial(read:listed:)`, worded "only N of M could be read". Nothing is adopted from such a list. What
+  was read can still be chosen explicitly.
+- **M2:** an `accessible: false` root is never adopted. It is listed as "<path> (Lidarr can't reach it)".
+- **M3:** the `.keyRejected` wording in `LidarrReachCopy.what` is kept, with a comment: it is unreachable because
+  `lidarrReach` maps a refused key to `.keyRejected`, and keeping it lets the switch stay exhaustive without a `default`.
+- **M4:** D555 and FLOWS §g now say where each choice is kept. The main root is kept on this device, per Lidarr instance
+  (`LidarrSetup`). The Finds folder is kept on this device, per Lidarr instance and Navidrome account (`FindsSetup`).
+- **M5:** two new tests.
+  - `afterARelaunchTheOfferShowsAndNothingIsAdopted`: after a relaunch, the offer shows and nothing is adopted.
+  - `aRootAddedSinceTheLastReadJoinsTheChoices`: nothing is adopted, the new root joins the picker, and the choice can
+    be changed.
+
+## Tests
+
+- **RED:** compile failure only. The new API didn't exist yet (`.use`, `NewMusicRootCopy`, `replacingMainRoot`,
+  `findsRootCanReplaceMainRoot`, `newMusicRootLabel`, `.partial`). There was no behavioural RED in this round.
+  - Package: "type 'LidarrReadFailure?' has no member 'partial'".
+  - The hosted file didn't compile.
+- **New and changed hosted tests in `NewMusicRootTests`.**
+  - Changed: the owner's test now expects `.use` and one `chooseRoot` tap.
+  - New:
+    - `aWrongFindsFolderCanBeSwappedWithTheMainRoot`
+    - `anotherLidarrsFindsFolderShapesNothing`
+    - `afterARelaunchTheOfferShowsAndNothingIsAdopted`
+    - `aRootAddedSinceTheLastReadJoinsTheChoices`
+    - `aPartlyReadListAdoptsNothing`
+    - `anUnreachableRootIsMarkedNotAdopted`
+    - `oneReadableRootInAllIsStillAdopted`
+  - `FindsSetupTests.libraryMustBeTheSameFolder` is back to expecting no adoption, and now asserts the `.use` offer.
+- **New package test:** `RootFolderReadTests.aPartlyReadListIsPartial`.
+- **GREEN:**
+  - `NewMusicRootTests` + `FindsSetupTests`: 29/29.
+  - The **whole `MagpieTests` hosted target** on my own simulator, which I have since deleted: 2297 tests, 2289 passed,
+    0 failed, 7 skipped, 1 expected failure (a known-issue test that was already there).
+  - `swift test`: 2495 tests. One failed during the run: `GenreGroupsTests.twoThousandGenresAreFast`, a wall-clock
+    limit of 250 ms, which measured 718 ms while the hosted target was running alongside. It has nothing to do with this
+    change. Re-run on its own, `GenreGroupsTests` passed 16/16.
+  - `scripts/check-writes.sh`: exit 0. Not touched.
+
+## Commits (fix round 1)
+
+- 2899d2cc tests (RED)
+- 6b051846 code
+- 47b09c5f docs (D555 rewritten, D556 partial, FLOWS §g)
+
+## Concerns
+
+- No behavioural RED for I1. The test may have passed before the fix if `findsSetup` was reloaded during
+  `connectLidarr`; it guards the rule either way.
+- The swap clears the main root but leaves the Navidrome main library alone. `reconcileMainLibrary` already drops a main
+  library that has become the Finds library.
+- UI tests were not run. The existing UI tests tap `settings-root` only when two roots are offered and nothing is chosen,
+  and that is still the picker.
