@@ -127,3 +127,82 @@ proposed D numbers; FLOWS.md §3n added. Ownership respected: no App/ changes; A
 - Merge message not reworded to the project's format (the hook refused `--amend`).
 - No decision rows written to docs/decisions.md (the controller writes them). No push, merge to the integration branch, upload or
   TestFlight.
+
+---
+
+# Fix round 1 (controller: task review "Needs fixes", security review no Critical)
+
+**Status:** DONE_WITH_CONCERNS. Commits: 3e7b00c4 (TVCore: F1, F2, F5, F6, F7, F11), aa8cd44b (TV side, F2's plain-name limit,
+F3, F4, F5, F8, F9, F10, F12), plus this report. Integration branch still 4f25acb6, already merged (4274a163): no new merge.
+
+## Per finding
+- **F1 (I2 = sec I1).** New rank `mineUnclaimed` (between `mine` and `othersClaimed`): an unclaimed named playlist with songs whose
+  `index.itemIds(named:)` meets the user's own ids is grouped with the own item, `yours: true`, no caption. RED
+  (`swift test --filter "TVDiscoverOneVersionTests|TVDiscoverFixRound1Tests"`): `aFailedEvidenceReadIsNoEvidence` failed with 52 issues
+  (sam's/alex's prefixed copies won "weekly flow", "daily mix", "chill", "top 40"; jordan's missing under Yours);
+  `aurral213TieIsOneTileUnderAll` 1 issue. GREEN. The flipped tests assert per name which playlist wins (p1, p3, p5, p7, p9 jordan's,
+  p11 sam's) under All and Yours, in four cases: 2.13, failed bootstrap, failed native read, a first read with nothing saved. Hosted
+  `aurral213NameRulesOnly` and `aFailedEvidenceReadNeverFailsDiscover` assert the same through the model (GREEN on the first hosted run,
+  because the TVCore change was already in: no separate hosted RED).
+- **F2 (I1).** The phone's D182 test (`DiscoverRules.isOwnersOwn`) needs songs and Aurral's jobs, which the TV never reads, so it can't
+  decide here. The TV uses the phone's own "may be their own playlist" rule (`readDiscoverFiles`' `ownFileless`, M7): the music server
+  names the signed-in user the owner, with no file where a path is known (`""`) or no path known, named as no item of the user's own
+  (F1 wins then), **and only under an item's plain name**. Aurral's own forms ("sam - …", "[A] …", " (2)") stay Aurral's because Aurral
+  publishes through one Navidrome account that may be the user's. The first full TV run showed exactly that: the existing fakes have
+  "jordan" owning every Aurral copy, and "sam - Late Night" fell back into Playlists. RED `aurralsOwnFormsAreNeverTheUsersPlainPlaylist`,
+  then GREEN. Such a playlist is removed before step 0: never claimed, never an old copy, never a tile, stays in Playlists (All and
+  Yours). TVCore RED: `theUsersOwnPlainPlaylistStaysInPlaylists` 8 issues; hosted RED: `theUsersOwnPlainPlaylistStaysInPlaylists`
+  3 issues (p10 left Playlists and was saved as an old copy). `TVDiscoverModel.navidromeUsername` is set by `TVModel` from the session.
+- **F3 (I3).** The weakening at ~l.459 now targets the current send,
+  `path: AurralSpelling.playlists(contract: contract) + "/" + playlistId)` (round 29 A, D354, replaced the 2.13 literal), with a comment.
+  Run alone (scratch copy of the tree, one plant at a time, the selftest's own method; the script can't run a subset): caught,
+  `G1: …AurralClient+Manage.swift: an Aurral manage write changed`.
+- **F4 (sec M1).** `client.bootstrap(notingContract: false)`. check-writes refuses any `bootstrap(` in TV/Aurral/TVAurral.swift without
+  `notingContract: false` (the `func bootstrap()` declaration excepted); selftest plant added. Run alone: caught, `G1: the TV reads
+  Aurral's bootstrap without notingContract: false (PD10, D519, R34 D1)`. No test: the session's contract is readable only through
+  `AurralClient.contract`, a member the TV pin refuses; the pin and plant are the evidence.
+- **F5 (sec M2).** `TVDiscoverEvidence.bootstrapIsFresh`; exact names only when fresh and admin; a kept bootstrap gives only the contract.
+  RED: TVCore `aKeptBootstrapNeverGivesExactNames` (claimed the bare p1) and hosted `aKeptBootstrapNeverGivesExactNames` (admin read,
+  then a 500 and a status with only jordan's item: saved claim p1). GREEN: p2 ("jordan - Weekly Flow").
+- **F6 (sec M3).** Another user's owner blank or missing: "someone else" (`TVDiscoverCopy.someoneElse`); VoiceOver "…, made by someone
+  else". RED `anOwnerWithNoNameIsSomeoneElse` (2 issues), GREEN.
+- **F7 (sec M4).** A D75 kept tile is under Yours only when `playlist.owner` equals the signed-in music-server username
+  (case-insensitive). RED `aKeptTileIsYoursOnlyWhenYouOwnIt`, GREEN. D528 reworded below.
+- **F8 (M1).** The Show picker renders only when `discover.phase == .loaded`. No test (view only); the UI picker test still passes.
+- **F9 (M2).** FLOWS.md §3n: 2.13 now says another user's prefixed copy is claimed by its prefix and the shared bare name is yours;
+  kept tiles under Yours only when owned; F1, F2 (and its limit), F5, F6 and the picker described.
+- **F10 (M3).** Renamed `homeAndPlaylistsLeaveOutAurralsButNothingOfYoursIsUnreachable`; asserts the left-out set, the All tiles and
+  that jordan's own (p1, p2) are under Yours.
+- **F11 (M4).** `listedOrder(_ status:othersFirst:)` from the raw status lists, line for line with the phone's `aurralListedOrder`. No
+  dedicated test (no observable difference without duplicate ids); covered by the Aurral 3 tests.
+- **F12 (M5).** Hosted `signOutAndAnotherAccountForgetEverySavedKey`: ids, claims and an old copy saved; all three gone after
+  `model.signOut()` and after a typed sign-in as another account. GREEN on first run (the behaviour was already right).
+- **M6:** no action, noted.
+
+## Plants run alone (scratch harness: a copy of the tree, one plant at a time)
+Clean copy passes. Caught: the retargeted manage weakening (G1); bare `client.bootstrap()` (PD10, D519); `client.noteContract`
+(PD10, D519); `nativePlaylists` in TVDiscoverModel (PD10, D519); `nativePlaylists` in TVCore (PD10, D519); an `api/auth/me` pair beside
+the bootstrap pair (PD10, D519). The full selftest was not run (controller's instruction).
+
+## Tests (final, fix round 1)
+- `swift test`: **2,481 passed**, exit 0 (TVCoreTests 87/87).
+- MagpieTV scheme on my own simulator (created again, deleted after): **MagpieTVTests 86/86, MagpieTVUITests 15/15**, exit 0.
+- `scripts/check-writes.sh`: exit 0.
+
+## Revised decision rows (replace D525–D530 above; D532–D534 unused)
+| D525 | **The TV identifies Aurral's playlists as the phone does** (amends D517). `TVDiscoverSplit` mirrors `performDiscoverRead` with package functions: D181 names; D182 without proof (every named playlist Aurral's, except D531's); D361 step 0 (`DiscoverIdentity.fileEvidence`, both listed orders built from the raw status as the phone's `aurralListedOrder`; exact names only for an admin named by a bootstrap read in the same pass); D362 old copies; D203 `resolve` with step 0's and D204's saved claims (else `migrate` of the saved ids). No songs or jobs. Claims and old copies saved in the TV's UserDefaults (`magpie.tv.aurral.claims`, `magpie.tv.aurral.leftovers`, ids only), forgotten with `magpie.tv.aurral.playlistIds` at any Aurral or music-server sign-in or sign-out. Root cause of "only the last flow I created": a shared name claimed nothing, D272 withheld the flow, R-M4 kept its playlist in Playlists. | Owner, round 34 (2026-12-08); fix round 1 F5, F11, F12 | Built R34D1 |
+| D526 | **Discover lists every Aurral item, one version per name.** All: the user's and other users' items and unclaimed named playlists with songs, grouped by `DiscoverRules.versionKey` (folded, no copy number, no D181 older prefix, file-name form; a playlist by the items it is named as), one tile each: own claimed > own without a playlist > unclaimed with the user's own item's name (D531) > another's claimed > other unclaimed with songs > another's without; then oldest `createdAt`, then id. D272 still withholds an item whose name an unclaimed playlist with songs carries. Old copies and empty unclaimed playlists are never tiles. Another user's tile shows their name beside a person (VoiceOver "made by sam"; "someone else" when Aurral gave none); never on the user's own or an unclaimed one. Another user's version of a name the user has is not reachable on the TV (accepted). | Owner, round 34; fix round 1 F1, F6 | Built R34D1 |
+| D527 | **Two more reads on the TV, pinned.** `GET /api/health/bootstrap` joins `TVAurralReadOnlyTransport.allowed` and `a1_reads`, read with `notingContract: false` (pinned: no other `bootstrap(` in TVAurral.swift); the music server's native list (`nativePlaylists`, D360) only on Aurral 3 with items listed, named only in `TV/TVModel.swift`. Selftest plants for each. A failure of either is no evidence, never a failed Discover; a bootstrap kept from an earlier read gives only the contract. `AurralBootstrap.isAurral3` added so the TV never names `.contract`. | Brief req. 1; D519; fix round 1 F4, F5 | Built R34D1 |
+| D528 | **One All / Yours choice for Playlists and Discover.** Discover has Playlists' "Show" segmented picker (shown once Discover has read its list) on the same `TVPlaylistShow` and `magpie.tv.playlistShow`; changing either changes both. Yours on Discover: items whose Aurral owner is the signed-in Aurral user (`AurralStatus.scoped`), unclaimed playlists named as them (D531), and D75 kept playlists whose music-server owner is the signed-in user; still one per name. Empty: "Nothing of yours in Discover yet" / "Flows and playlists you made show here. Choose All to see everyone’s." Yours on Playlists unchanged. | Owner, round 34; fix round 1 F7, F8 | Built R34D1 |
+| D529 | **Playlists leaves out everything named as Aurral's** (supersedes R-M4 and D516's "only what Discover shows" for the TV). While Aurral has an account: every playlist named as any item, claimed or not, the user's or another's, old copies included, plus D75 kept ids, except the user's own plain playlists (D531); before the first read the saved ids only while that read is still to come. Home's Playlists shelf uses the same rule. Nothing of the user's own is unreachable. Unchanged without Aurral. | Owner, round 34; fix round 1 F10 | Built R34D1 |
+| D530 | **Every combination of sign-ins pinned** (`DiscoverOneVersionTests`): Navidrome only; + Aurral admin; + Aurral non-admin; Aurral asking to sign in again; Aurral as the library; Aurral 2.13 (the user's flows still win their names); differing usernames. | Brief req. 5 | Built R34D1 |
+| D531 | **The user's own never loses on the TV** (fix round 1, controller ruling). (1) An unclaimed named playlist carrying the name of one of the user's own items (the one D272 withholds the item for) is the user's tile for that name, above another user's copy, under All and Yours, with no caption: the user's flows keep their names and Yours with no file evidence (2.13, a failed bootstrap or native read, a first read). (2) A playlist the music server says the signed-in user owns, under an Aurral item's plain name only (never "<owner> - …", "[A] …" or " (2)", which Aurral's own account may publish), with no file where a path is known, named as no item of the user's own, is the user's own (the phone's D182, by its M7 "may be their own" rule, since the TV reads no songs or jobs): never claimed, never an old copy, never a tile, stays in Playlists. Known limit: without paths, a bare-named copy Aurral published under the user's own account for another user's item stays in Playlists. | Fix round 1 F1, F2 (task I1, I2; security I1) | Built R34D1 |
+
+## Concerns (fix round 1)
+1. F2's limit (D531 (2)): without paths, if Aurral publishes under the signed-in user's own Navidrome account, another user's
+   *bare-named* copy stays in Playlists (it errs towards hiding nothing of the user's). With Aurral 3 paths it is exact.
+2. F4 has no runtime test (the contract isn't observable from the TV without naming a pinned member); the pin and plant cover it.
+3. F8 and F11 have no dedicated test (view only; no observable difference without duplicate ids).
+4. F12 and the hosted F1 assertions were GREEN on first run; true RED exists for the TVCore F1 tests and for F2, F5, F6, F7.
+5. The full selftest wasn't run (controller's call); the six relevant plants were run alone and all caught.
+6. Accepted as is: other users' versions of a name can't be reached on the TV; another user's flow without a recipe says "Playlist".
