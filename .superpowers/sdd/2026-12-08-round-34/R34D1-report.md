@@ -206,3 +206,41 @@ the bootstrap pair (PD10, D519). The full selftest was not run (controller's ins
 4. F12 and the hosted F1 assertions were GREEN on first run; true RED exists for the TVCore F1 tests and for F2, F5, F6, F7.
 5. The full selftest wasn't run (controller's call); the six relevant plants were run alone and all caught.
 6. Accepted as is: other users' versions of a name can't be reached on the TV; another user's flow without a recipe says "Playlist".
+
+---
+
+# Fix round 2 (controller: N1 blocker, N2 folded in)
+
+**Status:** DONE. Commits: bde1e33b (TVCore: N1, N2), 83e5fa6f (TV model saves/reuses the set, hosted fixtures, FLOWS.md), plus
+this report. Integration branch unchanged (4f25acb6, already merged). scripts/check-writes*.sh not touched.
+
+## N1 / N2 (ruling applied)
+`usersOwnPlain` now needs positive evidence, as the phone's M7 rule: the native list read **in this pass** gave the playlist an empty
+path (`paths?[id] == ""`), the music server names the signed-in user its owner, it carries an item's plain name, and it is named as no
+item of the user's own. A playlist the list left out (N2), or a pass with no paths (2.13, failed native read, no bootstrap), is
+unknown: D182 without proof keeps it Aurral's, except the ids an earlier pass proved. That set is saved
+(`magpie.tv.aurral.ownPlain`, ids only, `usersOwnPlainToSave` when paths were read) and reused while paths can't be read, as the phone
+reuses `discoverLeftoversUncounted`; forgotten with the other keys at any sign-in or sign-out. No Yours tile is added for an unknown one.
+
+RED (before the fix):
+- TVCore `withoutAPathAnotherUsersBareCopyStaysAurrals` 8 issues: sam's bare "Late Night" (p11, owned by jordan's account) went back
+  into Playlists and sam's tile lost it, in all four cases (2.13, failed native read, first read without bootstrap, native list
+  omitting it). `theUsersOwnPlainPlaylistStaysInPlaylists` and `aSavedOwnPlainSetIsReusedWithoutPaths` failed on the saved set.
+- Hosted `theSavedOwnPlainSetIsReusedAfterAFailedNativeRead` (jordan's own plain "Late Night" back out of Playlists after a failed
+  native read) and `signOutAndAnotherAccountForgetEverySavedKey` (the new key never saved).
+GREEN after. Hosted fixtures now give p1, p2 and p11 the signed-in user as owner (the owner's real set-up); `aurral213NameRulesOnly`
+and `aFailedEvidenceReadNeverFailsDiscover` then pin, through the model, that p11 stays out of Playlists and is sam's tile.
+
+## Tests (final, fix round 2)
+- `swift test`: **2,483 passed**, exit 0 (TVCoreTests 89/89).
+- MagpieTV scheme on my own simulator (created, deleted after): **MagpieTVTests 87/87, MagpieTVUITests 15/15**, exit 0.
+- `scripts/check-writes.sh`: exit 0.
+
+## D531 reworded (replaces the fix round 1 row)
+| D531 | **The user's own never loses on the TV** (fix rounds 1–2, controller rulings). (1) An unclaimed named playlist carrying the name of one of the user's own items (the one D272 withholds the item for) is the user's tile for that name, above another user's copy, under All and Yours, with no caption: the user's flows keep their names and Yours with no file evidence. (2) A playlist is the user's own plain playlist (never claimed, never an old copy, never a tile, stays in Playlists) only on positive evidence, the phone's M7 rule: Navidrome's native list read in the same pass gave it an empty path, the music server names the signed-in user its owner, it carries an Aurral item's plain name (never "<owner> - …", "[A] …" or " (2)"), and it is named as no item of the user's own. The proven set is saved (`magpie.tv.aurral.ownPlain`, ids only) and reused while paths can't be read; forgotten with the other Discover keys. Otherwise, with no path known (2.13, a failed native read, a first read, a playlist the list left out) it is Aurral's (D182 without proof): on 2.13 the user's own hand-made playlist named like another user's flow is an unclaimed tile under All and not in Playlists, as on the phone (accepted). | Fix round 1 F1, F2; fix round 2 N1, N2 | Built R34D1 |
+
+D525 also gains the new key in its list of saved keys forgotten together (`magpie.tv.aurral.ownPlain`).
+
+## Concerns (fix round 2)
+- The 2.13 case above (accepted by the ruling).
+- Earlier concerns stand except fix round 1's #1, which this round replaces.
