@@ -9,6 +9,9 @@ public struct LidarrAudit: Sendable, Equatable {
     public var version: String
     public var authEnabled: Bool
     public var roots: [RootFolder]
+    /// Round 35 L2 (D556): why `/rootfolder` wasn't read, or nil when it was. An empty `roots` with no failure is a
+    /// Lidarr that has no root folder; with one, the folders are unknown and must never read as "none".
+    public var rootsFailure: LidarrReadFailure?
     /// All four profiles `Provisioner` creates exist, by exact name.
     public var hasMagpieProfiles: Bool
     /// Tubifarry (or any Lidarr plugin) is installed (A15).
@@ -39,7 +42,14 @@ public struct LidarrAudit: Sendable, Equatable {
         } catch LidarrError.unauthorized {
             audit.keyRejected = true
         } catch {}
-        audit.roots = (try? await c.rootFolders()) ?? []
+        do {
+            let read = try await c.checkedRootFolders()
+            audit.roots = read.roots
+            // Fix round 1 (M1): what was read is kept, but a list with items left out isn't "read".
+            if read.roots.count < read.listed { audit.rootsFailure = .partial(read: read.roots.count, listed: read.listed) }
+        } catch {
+            audit.rootsFailure = LidarrReadFailure(error)
+        }
         let qualityProfiles = (try? await c.qualityProfiles()) ?? []
         let quality = Set(qualityProfiles.map(\.name))
         audit.losslessProfileId = qualityProfiles.first { $0.name == Provisioner.losslessName }?.id
@@ -53,5 +63,28 @@ public struct LidarrAudit: Sendable, Equatable {
         // Lidarr stores tag labels lower-cased; the same label is the same tag (as in `Provisioner`).
         audit.findTagId = ((try? await c.tags()) ?? []).first { $0.label.lowercased() == Provisioner.findTag }?.id
         return audit
+    }
+}
+
+/// Round 35 L2 (D556): what failed when a read answered nothing usable. Settings words come from the app.
+public enum LidarrReadFailure: Sendable, Equatable {
+    /// 401 or 403: the key was refused.
+    case keyRejected
+    /// Another error status.
+    case http(status: Int)
+    /// An answer that isn't what Lidarr sends (not a list, or no item with an id and a path).
+    case unreadable
+    /// No answer: timed out, refused, the network was down.
+    case notAnswering
+    /// Fix round 1 (M1): some items read (kept in `roots`), the rest weren't folders. Nothing is adopted from it.
+    case partial(read: Int, listed: Int)
+
+    public init(_ error: Error) {
+        switch error {
+        case LidarrError.unauthorized: self = .keyRejected
+        case LidarrError.http(let status): self = .http(status: status)
+        case LidarrError.decoding: self = .unreadable
+        default: self = .notAnswering
+        }
     }
 }

@@ -19,7 +19,7 @@ struct LidarrReachNotice: View {
                     .accessibilityIdentifier("lidarr-reach-action")
             default:
                 // Fix round 1 (M5): Try Again says it's reading, and can't be tapped again, while its read runs.
-                let retrying = reach == .notAnswering && model.isRetryingLidarr
+                let retrying = reach.retries && model.isRetryingLidarr
                 Button(retrying ? LidarrReachCopy.retrying : action) { act() }
                     .disabled(retrying)
                     .accessibilityIdentifier("lidarr-reach-action")
@@ -40,7 +40,7 @@ struct LidarrReachNotice: View {
         switch reach {
         case .needsAllow: asksConsent = true
         case .keyRejected: showsConnect = true
-        case .notAnswering: model.retryLidarrRead()
+        case .notAnswering, .foldersUnread: model.retryLidarrRead()
         case .read, .reading, .offline, .localNetworkOff: break
         }
     }

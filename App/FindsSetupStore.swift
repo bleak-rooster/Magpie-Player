@@ -48,6 +48,8 @@ enum FindsProblem: Error, Equatable {
     case mainRootFirst
     case mainRootNotMapped
     case notConnected
+    /// Round 35 L2 review N2: Lidarr's folders weren't all read (D556).
+    case foldersNotRead
 
     var message: String {
         switch self {
@@ -62,6 +64,8 @@ enum FindsProblem: Error, Equatable {
         case .mainRootFirst: "Choose where new music goes first (Settings \u{203A} Lidarr)."
         case .mainRootNotMapped: "With these paths, Navidrome can't see where new music goes. Give the start of the path both servers share, such as /data/music and /music."
         case .notConnected: "Connect Lidarr and your music server first."
+        case .foldersNotRead:
+            "Not all of Lidarr\u{2019}s folders could be read, so the Finds folder can\u{2019}t be chosen yet. Try again at the top of this page."
         }
     }
 }
@@ -90,6 +94,9 @@ enum FindsStatus: Equatable {
 enum FindsCopy {
     static func confirmTitle(_ root: String) -> String { "Use \(root) for Finds?" }
     static let confirmMessage = "Magpie will only delete files it brought in here."
+    /// Round 35 L2 fix round 1 (I2): beside the root new music goes to now, and in its confirmation.
+    static let mainRootSwap = "New music goes here now. You can use it for Finds instead, then choose another folder for new music."
+    static let confirmReplacesMain = "New music will stop going here. Choose another folder for it in Settings \u{203A} Lidarr."
     static let recycleBinOff = "Lidarr's recycle bin is off, so finds you mark Not for me are deleted for good. "
         + "To be able to get them back, set a recycle bin in Lidarr \u{203A} Settings \u{203A} Media Management."
     static let off = "Off: new music goes straight into your library."

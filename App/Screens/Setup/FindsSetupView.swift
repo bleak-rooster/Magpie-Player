@@ -9,6 +9,8 @@ struct FindsSetupView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var pendingRoot: String?
+    /// Round 35 L2 fix round 1 (I2): the pending root is where new music goes now (a swap).
+    @State private var pendingReplacesMain = false
     @State private var rootError: String?
     @State private var libraries: [NavidromeLibrary]?
     @State private var librariesError: String?
@@ -78,7 +80,7 @@ struct FindsSetupView: View {
             .accessibilityIdentifier("finds-confirm")
             Button("Cancel", role: .cancel) { pendingRoot = nil }
         } message: {
-            Text(FindsCopy.confirmMessage)
+            Text(pendingReplacesMain ? FindsCopy.confirmReplacesMain + "\n\n" + FindsCopy.confirmMessage : FindsCopy.confirmMessage)
         }
         .task(id: setup?.findsRoot) { if setup?.findsRoot != nil, libraries == nil { await loadLibraries() } }
     }
@@ -100,15 +102,18 @@ struct FindsSetupView: View {
             ForEach(roots, id: \.self) { root in
                 let problem = model.findsRootProblem(root)
                 let chosen = setup?.findsRoot == root
+                // Round 35 L2 fix round 1 (I2): where new music goes now can still be chosen, as a swap the owner confirms.
+                let swaps = model.findsRootCanReplaceMainRoot(root)
                 Button {
                     rootError = nil
+                    pendingReplacesMain = swaps
                     pendingRoot = root
                 } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(root)
                             if let problem, !chosen {
-                                Text(problem.message).font(.footnote).foregroundStyle(.secondary)
+                                Text(swaps ? FindsCopy.mainRootSwap : problem.message).font(.footnote).foregroundStyle(.secondary)
                             }
                         }
                         Spacer()
@@ -116,7 +121,7 @@ struct FindsSetupView: View {
                     }
                 }
                 .foregroundStyle(.primary)
-                .disabled(problem != nil || chosen)
+                .disabled((problem != nil && !swaps) || chosen)
                 .accessibilityIdentifier("finds-root-\(root)")
             }
             if let rootError { Text(rootError).font(.footnote) }
@@ -129,7 +134,7 @@ struct FindsSetupView: View {
 
     private func confirm(_ root: String) {
         do {
-            try model.confirmFindsRoot(root)
+            try model.confirmFindsRoot(root, replacingMainRoot: pendingReplacesMain)
             mappingFor = nil
             libraryError = nil
         } catch {
