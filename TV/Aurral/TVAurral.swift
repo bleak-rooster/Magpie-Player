@@ -12,9 +12,9 @@ import TVCore
 /// ends it (2.10 has no refresh route).
 ///
 /// **The one file the TV makes and calls an `AurralClient` in** (`scripts/check-writes.sh`, D519): only the reads on
-/// the allow-list (sign-in and sign-out of the session, `health`, `status`: exactly what `TVAurralReadOnlyTransport`
-/// lets through, fix round 2). Nothing here downloads, retries, refreshes, creates, edits or deletes. Every request goes
-/// through the TV's own transport (`TVModel.transport`: ephemeral, no URL cache, no cookies), as the music server's do,
+/// the allow-list (sign-in and sign-out of the session, `health`, `status`, and Round 34 D1's `bootstrap`: exactly what
+/// `TVAurralReadOnlyTransport` lets through, fix round 2). Nothing here downloads, retries, refreshes, creates, edits or
+/// deletes. Every request goes through the TV's own transport (`TVModel.transport`: ephemeral, no URL cache, no cookies), as the music server's do,
 /// wrapped in that run-time guard.
 @MainActor @Observable
 final class TVAurral {
@@ -165,6 +165,21 @@ final class TVAurral {
         let generation = generation
         do {
             return try await client.status()
+        } catch AurralError.signInNeeded {
+            if generation == self.generation { state = .needsSignIn }
+            throw AurralError.signInNeeded
+        }
+    }
+
+    /// Round 34 D1 (owner, 2026-12-08; proposed D527): Aurral's `GET /api/health/bootstrap`, a read: the contract (Aurral 3
+    /// or 2.13) and the signed-in user (an admin is shown every user's items), so Discover reads Aurral 3's file paths as
+    /// the phone does (D361). A failure is no evidence (the caller's rule); a refused session asks to sign in again.
+    func bootstrap() async throws -> AurralBootstrap {
+        guard let client, state == .signedIn else { throw AurralError.signInNeeded }
+        let generation = generation
+        do {
+            // Fix round 1 (F4, security M1): read only; the session's spelling of renamed routes is never changed by it.
+            return try await client.bootstrap(notingContract: false)
         } catch AurralError.signInNeeded {
             if generation == self.generation { state = .needsSignIn }
             throw AurralError.signInNeeded

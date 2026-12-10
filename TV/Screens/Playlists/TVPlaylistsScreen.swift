@@ -6,6 +6,9 @@ import TVCore
 /// the server names them (Q5), six across; All / Yours, starting on the phone's choice once transferred.
 /// Round 33 A1 (owner, 2026-12-08, R4; D516): while Aurral is signed in, without Aurral's flows and playlists (they're
 /// in Discover: the phone's rule, D185, D189); unchanged otherwise.
+/// Round 34 D1 (owner, 2026-12-08; proposed D529): every playlist named as any Aurral item leaves, the user's or
+/// another's, claimed or not, old copies too (Discover under All reaches each name); the picker's choice is Discover's
+/// too (one stored value).
 struct TVPlaylistsScreen: View {
     @Environment(TVModel.self) private var model
 

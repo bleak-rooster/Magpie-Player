@@ -36,26 +36,34 @@ private let navidrome = [
 
 @Suite struct TVDiscoverSplitTests {
     /// The user's flows and Aurral playlists together, each with the Navidrome playlist Aurral made (D181's names, D202's
-    /// claims); a flow with no playlist yet is a row of its own (D271); another user's never shows (D189).
+    /// claims); a flow with no playlist yet is a row of its own (D271). Round 34 D1: another user's shows under All with
+    /// its owner, never under Yours.
     @Test func flowsAndPlaylistsTogetherWithTheirNavidromePlaylists() {
         let split = TVDiscoverSplit(status: status(), playlists: navidrome)
-        let shown = split.items.map { "\($0.id)=\($0.playlist?.id ?? "none")" }
+        let shown = split.yours.map { "\($0.id)=\($0.playlist?.id ?? "none")" }
         #expect(Set(shown) == ["f1=p1", "s1=p2", "f2=none"])
         #expect(split.items.first { $0.id == "s1" }?.kind == .playlist)
         #expect(split.items.first { $0.id == "f1" }?.kind == .flow)
-        #expect(!split.items.contains { $0.id == "f9" }, "sam's flow isn't jordan's Discover")
+        #expect(!split.yours.contains { $0.id == "f9" }, "sam's flow isn't under Yours")
+        #expect(split.items.first { $0.id == "f9" }?.owner == "sam", "under All, with whose it is")
         // A–Z, flows and playlists mixed (one grid).
-        #expect(split.items.map(\.name) == ["Chill Mix", "Fresh Finds", "Weekly Flow"])
+        #expect(split.yours.map(\.name) == ["Chill Mix", "Fresh Finds", "Weekly Flow"])
+        #expect(split.items.map(\.name) == ["Chill Mix", "Fresh Finds", "Late Night", "Weekly Flow"])
     }
 
-    /// Fix round 1 (R-M4, nothing unreachable): only the playlists Discover shows leave Playlists. sam's
-    /// ("sam - Late Night") and an older form no item claims ("[A] Weekly Flow") stay, as does the owner's own.
-    @Test func onlyWhatDiscoverShowsLeavesPlaylists() {
+    /// Round 34 D1 (supersedes fix round 1's R-M4 for the TV): every playlist named as any Aurral item leaves Playlists,
+    /// sam's ("sam - Late Night") and an older form no item claims ("[A] Weekly Flow") too; only the owner's own stays.
+    /// Under All, Discover reaches each name: the older form is one more version of "Weekly Flow", whose tile is jordan's.
+    @Test func everythingAurralsLeavesPlaylists() {
         let split = TVDiscoverSplit(status: status(), playlists: navidrome)
-        #expect(split.aurralPlaylistIds == ["p1", "p2"])
-        #expect(split.playlistsShown(navidrome).map(\.id) == ["p3", "p4", "p5"])
-        let shownIds = Set(split.items.compactMap { $0.playlist?.id })
-        #expect(split.aurralPlaylistIds.isSubset(of: shownIds), "everything left out of Playlists is in Discover")
+        #expect(split.aurralPlaylistIds == ["p1", "p2", "p3", "p5"])
+        #expect(split.playlistsShown(navidrome).map(\.id) == ["p4"])
+        let names = Set(split.items.map { DiscoverRules.versionKey($0.name) })
+        for id in split.aurralPlaylistIds {
+            let list = navidrome.first { $0.id == id }
+            #expect(list.map { names.contains(DiscoverRules.versionKey($0.name.replacingOccurrences(of: "sam - ", with: "")
+                .replacingOccurrences(of: "jordan - ", with: ""))) } == true, "\(id)'s name is in Discover")
+        }
     }
 
     /// Fix round 1 (M3, D75): a playlist an earlier read left out stays out, as a Discover tile under its own name,
@@ -65,7 +73,8 @@ private let navidrome = [
                                            AurralFlow(id: "f9", name: "Road Trip", ownerUserId: 2, ownerUsername: "sam")])
             .scoped(to: jordan)
         let split = TVDiscoverSplit(status: renamed, playlists: navidrome, keeping: ["p1", "p2", "p4", "gone"])
-        #expect(split.aurralPlaylistIds == ["p1", "p2"], "p4 is now named as sam's item; 'gone' isn't on the server")
+        #expect(split.aurralPlaylistIds == ["p1", "p2", "p4"], "p4 is now named as sam's item; 'gone' isn't on the server")
+        #expect(split.items.first { $0.playlist?.id == "p4" }?.owner == "sam", "Round 34 D1: sam's, under All")
         let kept = split.items.filter { $0.id.hasPrefix(TVDiscoverSplit.keptPrefix) }
         #expect(Set(kept.map { $0.playlist?.id }) == ["p1", "p2"])
         #expect(kept.first { $0.playlist?.id == "p2" }?.name == "jordan - Chill Mix")
@@ -103,8 +112,9 @@ private let navidrome = [
                 == "Not ready yet. Check back later.")
     }
 
-    /// D202/D272: a name two users' items share, without the owner prefix, is claimed by neither: nobody's playlist is
-    /// listed under the user's Discover and the item gets no row of its own; the playlist stays in Playlists (R-M4).
+    /// D202/D272: a name two users' items share, without the owner prefix, is claimed by neither: the item gets no row of
+    /// its own. Round 34 D1: the playlist is Discover's tile for the name under All (no
+    /// owner guessed) and leaves Playlists; fix round 1 (F1): it carries jordan's own item's name, so it is under Yours too.
     @Test func aSharedNameClaimsNothing() {
         var status = AurralStatus(flows: [
             AurralFlow(id: "f1", name: "Chill", ownerUserId: 1, ownerUsername: "jordan"),
@@ -113,8 +123,10 @@ private let navidrome = [
         status = status.scoped(to: jordan)
         let lists = [playlist("p1", "Chill"), playlist("p4", "Road Trip")]
         let split = TVDiscoverSplit(status: status, playlists: lists)
-        #expect(split.items.isEmpty)
-        #expect(split.aurralPlaylistIds.isEmpty, "R-M4: nobody's for sure, so it stays in Playlists")
+        #expect(split.yours.map(\.id) == [TVDiscoverSplit.playlistPrefix + "p1"])
+        #expect(split.items.map(\.id) == [TVDiscoverSplit.playlistPrefix + "p1"])
+        #expect(split.items.first?.owner == nil)
+        #expect(split.aurralPlaylistIds == ["p1"])
     }
 
     /// Aurral's copy number (" (2)") and the file-name form still name the item (D181).

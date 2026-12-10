@@ -456,7 +456,9 @@ manage_weakened=(
   's/guard AurralRoute.isPlainId(Substring(flowId)) else { throw AurralError.forbidden("delete flow /guard true else { throw AurralError.forbidden("delete flow /'
   's|path: "api/playlists/jobs/" + jobId + "/approve")|path: "api/playlists/jobs/" + jobId + "/retry")|'
   's|path: "api/playlists/jobs/" + jobId + "/deny")|path: "api/playlists/jobs/" + jobId + "/cancel")|'
-  's|path: "api/playlists/shared-playlists/" + playlistId)|path: "api/playlists/shared-playlists/" + playlistId, body: Data())|'
+  # R34D1 fix round 1 (F3): round 29 A (D354) spells the shared-playlist delete through AurralSpelling, so the 2.13
+  # literal this weakening named no longer exists; it now gives the current send a body.
+  's|path: AurralSpelling.playlists(contract: contract) + "/" + playlistId)|path: AurralSpelling.playlists(contract: contract) + "/" + playlistId, body: Data())|'
 )
 for w in "${manage_weakened[@]}"; do
   cp "$manage_src.orig" "$manage_src"
@@ -989,9 +991,17 @@ a1_inplace=(
   "Packages/MagpieKit/Sources/AurralKit/AurralClient+Gone.swift|pair|public extension AurralClient { static let plantedClosure: @Sendable () -> Void = {} }|||TV/Aurral/TVAurral.swift|||        AurralClient.plantedClosure()"
   "Packages/MagpieKit/Sources/AurralKit/AurralClient+Gone.swift|pair|public extension AurralClient { func\\n    plantedNextLine() async {} }|||TV/TVModel.swift|||        await client.plantedNextLine()"
   "Packages/MagpieKit/Sources/AurralKit/AurralClient+Gone.swift|append|public typealias PlantedClient = AurralClient"
-  # A1 fix round 2 (m2): `me` and `bootstrap` are off the allow-list now (the guard refuses their routes).
-  "TV/Aurral/TVAurral.swift|append|        _ = try await client.bootstrap()"
+  # A1 fix round 2 (m2): `me` is off the allow-list (the guard refuses its route). Round 34 D1: `bootstrap` is on it now
+  # (a read the guard lets through); `noteContract` stays off.
   "TV/Aurral/TVAurral.swift|append|        _ = try await client.me()"
+  "TV/Aurral/TVAurral.swift|append|        await client.noteContract(.v2_3x)"
+  # Round 34 D1: the music server's native playlist list named outside TV/TVModel.swift; an extra pair planted
+  # beside the guard's new bootstrap pair.
+  "TV/Aurral/TVDiscoverModel.swift|append|        _ = try await client.nativePlaylists()"
+  "Packages/MagpieKit/Sources/TVCore/TVCore.swift|append|    let planted = client.nativePlaylists"
+  "TV/Aurral/TVAurralReadOnlyTransport.swift|sed|s#Pair(\"GET\", \"api/health/bootstrap\"),#Pair(\"GET\", \"api/health/bootstrap\"), Pair(\"GET\", \"api/auth/me\"),#"
+  # R34D1 fix round 1 (F4): the TV's bootstrap read noting a contract in the session.
+  "TV/Aurral/TVAurral.swift|sed|s#client.bootstrap(notingContract: false)#client.bootstrap()#"
 )
 for entry in "${a1_inplace[@]}"; do
   rel="${entry%%|*}" rest="${entry#*|}"
