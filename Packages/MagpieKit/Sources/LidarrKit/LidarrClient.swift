@@ -63,11 +63,12 @@ public struct LidarrClient: Sendable {
 
     /// Round 35 L2 (D556): the root folders for the audit, where "none" must mean none. Items without an id or a path
     /// are left out as before, but an answer with items none of which are folders is unreadable, never an empty list.
-    public func checkedRootFolders() async throws -> [RootFolder] {
+    /// Fix round 1 (M1): `listed` is how many items the answer held, so a partly read list is told apart.
+    public func checkedRootFolders() async throws -> (roots: [RootFolder], listed: Int) {
         let list = try await decode(LossyArray<RootFolder>.self, "rootfolder")
         let roots = list.values.filter { !$0.path.isEmpty }
         if roots.isEmpty, list.count > 0 { throw LidarrError.decoding }
-        return roots
+        return (roots, list.count)
     }
 
     public func qualityProfiles() async throws -> [QualityProfile] { try await list(QualityProfile.self, "qualityprofile") }

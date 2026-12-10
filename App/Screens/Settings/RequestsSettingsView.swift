@@ -215,9 +215,16 @@ struct RequestsSettingsView: View {
                 get: { model.lidarrSetup?.rootFolderPath ?? "" },
                 set: { if !$0.isEmpty { model.chooseRoot($0) } })) {
                 if chosen == nil { Text("Choose…").tag("") }
-                ForEach(roots, id: \.self) { Text($0).tag($0) }
+                ForEach(roots, id: \.self) { Text(model.newMusicRootLabel($0)).tag($0) }   // fix round 1 (M2): marked
             }
             .accessibilityIdentifier("settings-root")
+        case .use(let root):   // fix round 1 (D555): the one root left, one deliberate tap
+            Button { model.chooseRoot(root) } label: {
+                LabeledContent("New music goes to") {
+                    Label(NewMusicRootCopy.use(model.newMusicRootLabel(root)), systemImage: "folder.badge.plus")
+                }
+            }
+            .accessibilityIdentifier("settings-root-use")
         case .chosen(let root):
             LabeledContent("New music goes to", value: root)
         case .unread(let reach):   // Round 34 L1 (D540): not read here, and why

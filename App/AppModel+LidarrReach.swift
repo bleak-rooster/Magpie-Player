@@ -118,10 +118,13 @@ enum LidarrReachCopy {
     /// Round 35 L2 (D556): what failed, in plain words.
     static func what(_ failure: LidarrReadFailure) -> String {
         switch failure {
+        // Fix round 1 (M3): `lidarrReach` turns a refused key into `.keyRejected` (its own line and Connect Lidarr
+        // Again), so this is never shown; it is kept so the switch stays exhaustive without a `default`.
         case .keyRejected: "the API key was refused"
         case .http(let status): "it answered with error \(status)"
         case .unreadable: "its answer wasn\u{2019}t a list of folders"
         case .notAnswering: "it stopped answering"
+        case .partial(let read, let listed): "only \(read) of \(listed) could be read"
         }
     }
 

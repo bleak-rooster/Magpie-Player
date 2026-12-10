@@ -40,11 +40,13 @@ extension AppModel {
 
     /// G2: why `root` can't be the Finds folder, or nil when it can. It must be one of the Lidarr root folders
     /// last read, and is compared with every other one and with the main root new music goes to.
-    func findsRootProblem(_ root: String) -> FindsProblem? {
+    func findsRootProblem(_ root: String) -> FindsProblem? { findsRootProblem(root, main: lidarrSetup?.rootFolderPath) }
+
+    private func findsRootProblem(_ root: String, main: String?) -> FindsProblem? {
         guard findsSetup != nil, let status = lidarrStatus, status.reachable else { return .notConnected }
         let roots = status.roots.map(\.path)
         guard roots.contains(root) else { return .notARootFolder }
-        if let main = lidarrSetup?.rootFolderPath, Self.sameFolder(main, root) { return .isMainRoot }
+        if let main, Self.sameFolder(main, root) { return .isMainRoot }
         let others = roots.filter { $0 != root }   // every other root, by Lidarr's exact path
         switch PathGuard.validateRoot(root, others: others) {
         case .ok: return nil
@@ -54,15 +56,28 @@ extension AppModel {
         }
     }
 
+    /// Round 35 L2 fix round 1 (I2, D555): `root` is where new music goes now, and would otherwise do for Finds. The
+    /// Finds page offers it as a swap, so a Finds folder confirmed on the wrong root can always be put right.
+    func findsRootCanReplaceMainRoot(_ root: String) -> Bool {
+        findsRootProblem(root) == .isMainRoot && findsRootProblem(root, main: nil) == nil
+    }
+
     /// The owner confirmed `root` ("Use … for Finds?"). The library and mapping are chosen again afterwards.
-    func confirmFindsRoot(_ root: String) throws(FindsProblem) {
-        if let problem = findsRootProblem(root) { throw problem }
+    /// `replacingMainRoot` (fix round 1, I2): the owner confirmed the swap; new music stops going to `root` and the
+    /// row offers the roots left (nothing adopted, D555). The two are never the same folder.
+    func confirmFindsRoot(_ root: String, replacingMainRoot: Bool = false) throws(FindsProblem) {
+        let replaces = replacingMainRoot && findsRootCanReplaceMainRoot(root)
+        if !replaces, let problem = findsRootProblem(root) { throw problem }
         guard var setup = findsSetup else { throw .notConnected }
+        if replaces, var lidarr = lidarrSetup {
+            lidarr.rootFolderPath = nil
+            lidarrSetup = lidarr
+            setupStore.save(lidarr)
+        }
         setup.findsRoot = root
         setup.library = nil
         setup.mapping = nil
         saveFinds(setup)
-        if let lidarrStatus { adoptOnlyRoot(lidarrStatus) }   // Round 35 L2 (D555): the one root left is new music's
     }
 
     /// B6 / G2: `library` must be the Finds folder as Navidrome sees it (through `mapping` when the paths
@@ -97,8 +112,10 @@ extension AppModel {
     var findsNeedsRecycleBinWarning: Bool { lidarrStatus?.reachable == true && lidarrStatus?.recycleBinSet == false }
 
     /// The confirmed Finds folder is never also where new music goes.
+    /// Round 35 L2 fix round 1 (I1): only this Lidarr's Finds set-up counts; one left in memory from the Lidarr connected
+    /// before never shapes what's offered or adopted for this one.
     func isFindsRoot(_ path: String) -> Bool {
-        guard let root = findsSetup?.findsRoot else { return false }
+        guard let finds = findsSetup, finds.lidarrScope == lidarrScope, let root = finds.findsRoot else { return false }
         return Self.sameFolder(root, path)
     }
 

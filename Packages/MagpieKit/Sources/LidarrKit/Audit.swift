@@ -43,7 +43,10 @@ public struct LidarrAudit: Sendable, Equatable {
             audit.keyRejected = true
         } catch {}
         do {
-            audit.roots = try await c.checkedRootFolders()
+            let read = try await c.checkedRootFolders()
+            audit.roots = read.roots
+            // Fix round 1 (M1): what was read is kept, but a list with items left out isn't "read".
+            if read.roots.count < read.listed { audit.rootsFailure = .partial(read: read.roots.count, listed: read.listed) }
         } catch {
             audit.rootsFailure = LidarrReadFailure(error)
         }
@@ -73,6 +76,8 @@ public enum LidarrReadFailure: Sendable, Equatable {
     case unreadable
     /// No answer: timed out, refused, the network was down.
     case notAnswering
+    /// Fix round 1 (M1): some items read (kept in `roots`), the rest weren't folders. Nothing is adopted from it.
+    case partial(read: Int, listed: Int)
 
     public init(_ error: Error) {
         switch error {

@@ -274,14 +274,13 @@ extension AppModel {
     }
 
     /// Exactly one root folder: that is where new music goes. Several: the owner picks; never guessed.
-    /// Round 35 L2 (D555): "one" counts the roots besides the Finds folder the owner confirmed here, so a device that
-    /// chose its Finds folder first (an iPad set up after the iPhone) still gets the other root; and only from folders
-    /// that were read (D556).
+    /// Round 35 L2 fix round 1 (D555, controller ruling): only from a list read whole (D556, M1), and never a root
+    /// Lidarr says it can't reach (M2). The one root left beside a Finds folder is offered on the row, never adopted.
     func adoptOnlyRoot(_ audit: LidarrAudit) {
         guard var setup = lidarrSetup, audit.reachable, audit.rootsFailure == nil else { return }
-        let paths = Self.newMusicRoots(audit, isFindsRoot: isFindsRoot)
-        if setup.rootFolderPath == nil, paths.count == 1 {
-            setup.rootFolderPath = paths[0]
+        let roots = audit.roots
+        if setup.rootFolderPath == nil, roots.count == 1, roots[0].accessible != false, !isFindsRoot(roots[0].path) {
+            setup.rootFolderPath = roots[0].path
             saveSetup(setup)
         }
     }
