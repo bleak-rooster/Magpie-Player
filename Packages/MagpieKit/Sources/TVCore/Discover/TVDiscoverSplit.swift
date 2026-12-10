@@ -95,6 +95,9 @@ public struct TVDiscoverSplit: Sendable, Equatable {
     /// Round 34 D1 (D362): the old copies to save for the next read; nil when the contract isn't known (the saved ones
     /// stay as they are); empty on 2.13.
     public private(set) var leftovers: [String: String]?
+    /// Fix round 2 (N1): the user's own plain playlists to save for the next read (nil: the paths weren't read this pass,
+    /// so the saved set stays as it is).
+    public private(set) var usersOwnPlainToSave: Set<String>?
 
     /// Nothing told apart (Aurral signed out, or not read yet and nothing saved): Playlists is unchanged.
     public static let none = TVDiscoverSplit()
@@ -132,6 +135,7 @@ public struct TVDiscoverSplit: Sendable, Equatable {
         // own same-named playlist"), never Aurral's: never claimed, never an old copy, never out of Playlists.
         let anyNamed = DiscoverRules.flowPlaylists(flows: every, playlists: playlists).map(\.playlist)
         let ownPlain = Self.usersOwnPlain(anyNamed, mine: Set(mine.map(\.flow.id)), every: every, evidence: evidence)
+        if evidence.paths != nil { usersOwnPlainToSave = ownPlain }   // fix round 2 (N1): proven this pass
         let named = anyNamed.filter { !ownPlain.contains($0.id) }
         let namedIds = Set(named.map(\.id))
         // D360–D362: step 0's claims and the old copies, on Aurral 3 only.
@@ -201,15 +205,25 @@ public struct TVDiscoverSplit: Sendable, Equatable {
     }
 
     /// Fix round 1 (F2; the phone's D182, and its M7 rule for what "may be their own playlist", `ownFileless`): of the
-    /// named playlists, the ones the music server says the signed-in user owns, with no file where Navidrome's native list
-    /// gave a path (none known: the owner alone), and named as no item of the user's own (F1 wins then: still Aurral's).
+    /// named playlists, the ones the music server says the signed-in user owns, under an item's plain name, named as no
+    /// item of the user's own (F1 wins then: still Aurral's).
+    /// Fix round 2 (N1, N2; controller ruling): only on positive evidence, as the phone's M7 rule: Navidrome's native list
+    /// read in this pass gave it an empty path (no file). A playlist the list left out, or a pass with no paths (2.13, a
+    /// failed native read, no bootstrap), is unknown: D182 without proof keeps it Aurral's, except the ones an earlier
+    /// pass proved (`savedUsersOwnPlain`, reused as the phone reuses `discoverLeftoversUncounted`). Aurral publishes
+    /// through one Navidrome account, maybe the user's, with the bare name whenever names don't collide, so the owner and
+    /// the name alone never prove it.
     static func usersOwnPlain(_ named: [Playlist], mine: Set<String>, every: [AurralFlow],
                               evidence: TVDiscoverEvidence) -> Set<String> {
         guard let username = evidence.navidromeUsername, !username.isEmpty else { return [] }
         let index = DiscoverRules.SameNameIndex(items: every)
         return Set(named.filter { playlist in
             guard owns(playlist, username) else { return false }
-            if let path = evidence.paths?[playlist.id], !path.isEmpty { return false }   // a file: Aurral's copy
+            if let paths = evidence.paths {
+                guard paths[playlist.id] == "" else { return false }   // a file, or left out of the list: not proven
+            } else if !evidence.savedUsersOwnPlain.contains(playlist.id) {
+                return false   // no path known this pass and never proven: Aurral's
+            }
             let items = index.itemIds(named: playlist.name)
             guard items.isDisjoint(with: mine) else { return false }
             // Only the plain name: Aurral's own forms ("sam - Road Trip", "[A] …", " (2)") are Aurral's even when

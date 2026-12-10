@@ -273,32 +273,71 @@ extension TVDiscoverOwnersBugTests {
     }
 
     /// F2: the user's own plain playlist sharing a name with another user's Aurral item stays in Playlists: not an old
-    /// copy, not claimed by that item, not a tile; with Aurral 3's paths and without, under All and Yours.
+    /// copy, not claimed by that item, not a tile, under All and Yours. Fix round 2 (N1): only on positive evidence, an
+    /// empty path from Navidrome's native list read in this pass (the phone's M7 rule); the set is kept for the next read.
     @Test func theUsersOwnPlainPlaylistStaysInPlaylists() {
         let (status, lists, paths) = samsRoadTrip()
-        for evidence in [TVDiscoverEvidence(bootstrap: aurral3, paths: paths, navidromeUsername: "jordan"),
-                         TVDiscoverEvidence(bootstrap: aurral213, paths: nil, navidromeUsername: "jordan"),
-                         TVDiscoverEvidence(navidromeUsername: "jordan")] {
-            let split = TVDiscoverSplit(status: status, playlists: lists, evidence: evidence)
-            #expect(split.playlistsShown(lists).map(\.id) == ["p10"], "jordan's own Road Trip stays in Playlists")
-            #expect(split.leftovers?["p10"] == nil, "never an old copy")
-            #expect(split.provenClaims?["o6"] != "p10", "never claimed by sam's item")
-            for show in [TVPlaylistShow.all, .yours] {
-                #expect(!split.items(for: show).contains { $0.playlist?.id == "p10" }, "not a Discover tile")
-            }
-            #expect(split.items.first { $0.id == "o6" }?.playlist?.id == "p12", "sam's own copy is sam's tile")
+        let split = TVDiscoverSplit(status: status, playlists: lists,
+                                    evidence: TVDiscoverEvidence(bootstrap: aurral3, paths: paths, navidromeUsername: "jordan"))
+        #expect(split.playlistsShown(lists).map(\.id) == ["p10"], "jordan's own Road Trip stays in Playlists")
+        #expect(split.leftovers?["p10"] == nil, "never an old copy")
+        #expect(split.provenClaims?["o6"] != "p10", "never claimed by sam's item")
+        for show in [TVPlaylistShow.all, .yours] {
+            #expect(!split.items(for: show).contains { $0.playlist?.id == "p10" }, "not a Discover tile")
         }
+        #expect(split.items.first { $0.id == "o6" }?.playlist?.id == "p12", "sam's own copy is sam's tile")
+        #expect(split.usersOwnPlainToSave == ["p10"], "saved for a read that can't see the paths")
+    }
+
+    /// Fix round 2 (N1, N2): with no path known for it (2.13, a failed native read, a first read without the bootstrap,
+    /// or a native list that left it out), another user's bare-named copy the signed-in user's Navidrome account owns
+    /// (Aurral publishes through one account) stays Aurral's: out of Playlists, still sam's tile with its playlist.
+    @Test func withoutAPathAnotherUsersBareCopyStaysAurrals() throws {
+        let lists = OwnersServer.playlists.map { list in
+            list.id == "p11" ? playlist("p11", "Late Night", owner: "jordan") : list
+        }
+        var omitted = OwnersServer.paths
+        omitted["p11"] = nil
+        let cases: [(String, TVDiscoverEvidence)] = [
+            ("2.13", TVDiscoverEvidence(bootstrap: aurral213, paths: nil, navidromeUsername: "jordan")),
+            ("failed native read", TVDiscoverEvidence(bootstrap: aurral3, paths: nil, navidromeUsername: "jordan")),
+            ("first read, no bootstrap", TVDiscoverEvidence(navidromeUsername: "jordan")),
+            ("omitted by the native list", TVDiscoverEvidence(bootstrap: aurral3, paths: omitted, navidromeUsername: "jordan")),
+        ]
+        for (label, evidence) in cases {
+            let split = TVDiscoverSplit(status: OwnersServer.status(), playlists: lists, evidence: evidence)
+            #expect(split.playlistsShown(lists).map(\.id) == ["p10"], "\(label)")
+            let sams = split.items.first { $0.id == "o5" }
+            #expect(sams?.playlist?.id == "p11" && sams?.owner == "sam", "\(label): sam's tile keeps its playlist")
+            #expect(!split.yours.contains { $0.playlist?.id == "p11" }, "\(label)")
+        }
+    }
+
+    /// Fix round 2 (N1): the set an earlier read proved (empty path, owned) is reused while the paths can't be read,
+    /// as the phone reuses `discoverLeftoversUncounted`.
+    @Test func aSavedOwnPlainSetIsReusedWithoutPaths() {
+        let (status, lists, _) = samsRoadTrip()
+        let split = TVDiscoverSplit(status: status, playlists: lists,
+                                    evidence: TVDiscoverEvidence(bootstrap: aurral3, paths: nil, navidromeUsername: "jordan",
+                                                                 savedUsersOwnPlain: ["p10", "gone"]))
+        #expect(split.playlistsShown(lists).map(\.id) == ["p10"])
+        #expect(split.items.first { $0.id == "o6" }?.playlist?.id == "p12")
+        #expect(split.usersOwnPlainToSave == nil, "nothing new learnt: the saved set stays")
+        let fresh = TVDiscoverSplit(status: status, playlists: lists,
+                                    evidence: TVDiscoverEvidence(bootstrap: aurral213, paths: nil, navidromeUsername: "jordan"))
+        #expect(fresh.playlistsShown(lists).isEmpty, "nothing saved, no path: D182 without proof keeps it Aurral's")
     }
 
     /// F2's limit: only the plain name is the user's. Aurral publishes through one Navidrome account, which may be the
     /// signed-in user's, so a copy in one of Aurral's own forms ("sam - Road Trip", "[A] Road Trip", "Road Trip (2)")
-    /// stays Aurral's even when the music server says the user owns it and no path is known.
+    /// stays Aurral's even with an empty path and the user as its owner.
     @Test func aurralsOwnFormsAreNeverTheUsersPlainPlaylist() {
         let status = AurralStatus(flows: [item("o6", "Road Trip", owner: 2, "sam", day: 2)]).scoped(to: jordan)
         let lists = [playlist("p1", "sam - Road Trip", owner: "jordan"), playlist("p2", "[A] Road Trip", owner: "jordan"),
                      playlist("p3", "Road Trip (2)", owner: "jordan"), playlist("p10", "Road Trip", owner: "jordan")]
+        let paths = ["p1": "", "p2": "", "p3": "", "p10": ""]
         let split = TVDiscoverSplit(status: status, playlists: lists,
-                                    evidence: TVDiscoverEvidence(bootstrap: aurral213, navidromeUsername: "jordan"))
+                                    evidence: TVDiscoverEvidence(bootstrap: aurral3, paths: paths, navidromeUsername: "jordan"))
         #expect(split.playlistsShown(lists).map(\.id) == ["p10"])
     }
 

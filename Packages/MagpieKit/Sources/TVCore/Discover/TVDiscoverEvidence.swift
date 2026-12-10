@@ -23,12 +23,16 @@ public struct TVDiscoverEvidence: Sendable, Equatable {
     public var savedClaims: [String: String]?
     public var savedLeftovers: [String: String]
     public var navidromeUsername: String?
+    /// Fix round 2 (N1): the user's own plain playlists an earlier read proved (an empty path, owned by the user), reused
+    /// while the paths can't be read (the phone's `discoverLeftoversUncounted`).
+    public var savedUsersOwnPlain: Set<String>
 
     public init(bootstrap: AurralBootstrap? = nil, bootstrapIsFresh: Bool = true, paths: [String: String]? = nil,
                 savedClaims: [String: String]? = nil, savedLeftovers: [String: String] = [:],
-                navidromeUsername: String? = nil) {
+                navidromeUsername: String? = nil, savedUsersOwnPlain: Set<String> = []) {
         self.bootstrap = bootstrap; self.bootstrapIsFresh = bootstrapIsFresh; self.paths = paths
         self.savedClaims = savedClaims; self.savedLeftovers = savedLeftovers; self.navidromeUsername = navidromeUsername
+        self.savedUsersOwnPlain = savedUsersOwnPlain
     }
 
     /// Nothing beyond the status and the playlist list.
