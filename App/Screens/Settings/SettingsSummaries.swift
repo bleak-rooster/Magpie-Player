@@ -38,7 +38,8 @@ enum SettingsSummaries {
         guard connected else { return SettingsSummary("Not connected") }
         if awaitingConsent { return SettingsSummary("\(LidarrConnectCopy.allowAddress) needed", symbol: "lock.open") }
         // Round 34 L1 (D540): never "Connected" for a Lidarr this device couldn't read.
-        if let reach, [.notAnswering, .keyRejected, .localNetworkOff].contains(reach) {
+        // Round 35 L2 (D556): nor for one whose folders couldn't be read.
+        if let reach, [.notAnswering, .keyRejected, .localNetworkOff].contains(reach) || reach.retries {
             return SettingsSummary(LidarrReachCopy.short(reach), symbol: LidarrReachCopy.symbol(reach))
         }
         return SettingsSummary("Connected · Finds \(finds.summary.lowercased())")

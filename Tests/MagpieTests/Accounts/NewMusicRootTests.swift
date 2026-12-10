@@ -88,7 +88,59 @@ import Testing
         let libraries = try await model.navidromeLibraries()
         try model.chooseFindsLibrary(try #require(libraries.first { $0.id == 2 }), among: libraries, mapping: nil)
         #expect(model.findsSetup?.isComplete == true)
+        #expect(model.newMusicRootRow == .chosen("/music/library"))
         #expect(lidarrWrites(pad).isEmpty, "nothing was created or changed in Lidarr")
+    }
+
+    /// Before the Finds folder is chosen, two roots: the picker, nothing guessed.
+    @Test func twoRootsBeforeFindsOffersBoth() async throws {
+        let cloud = InMemoryKeychain.Cloud()
+        let (phone, snapshot) = try await phone(cloud)
+        let (pad, model) = try await pad(cloud, snapshot)
+        defer { phone.clean(); pad.clean() }
+        #expect(model.newMusicRootRow == .choose(["/music/library", "/music/samples"], chosen: nil))
+        model.chooseRoot("/music/library")
+        #expect(model.newMusicRootRow == .choose(["/music/library", "/music/samples"], chosen: "/music/library"))
+    }
+
+    /// Three roots, Finds chosen first: two left, so the owner picks (never guessed), and the row offers both.
+    @Test func threeRootsFindsFirstOffersTheOtherTwo() async throws {
+        let cloud = InMemoryKeychain.Cloud()
+        let (phone, snapshot) = try await phone(cloud)
+        let three = #"[{"id":1,"path":"/music/library"},{"id":2,"path":"/music/samples"},{"id":3,"path":"/music/vinyl"}]"#
+        let (pad, model) = try await pad(cloud, snapshot) { _ in .init(status: 200, body: Data(three.utf8)) }
+        defer { phone.clean(); pad.clean() }
+        model.setUseFindsFolder(true)
+        try model.confirmFindsRoot("/music/samples")
+        #expect(model.lidarrSetup?.rootFolderPath == nil)
+        #expect(model.newMusicRootRow == .choose(["/music/library", "/music/vinyl"], chosen: nil))
+        model.chooseRoot("/music/vinyl")
+        #expect(model.newMusicRootRow == .choose(["/music/library", "/music/vinyl"], chosen: "/music/vinyl"))
+    }
+
+    /// One root in all, chosen here as the Finds folder: the row says so, and what to do (not "none").
+    @Test func onlyTheFindsFolderSaysSo() async throws {
+        let cloud = InMemoryKeychain.Cloud()
+        let (phone, snapshot) = try await phone(cloud)
+        let (pad, model) = try await pad(cloud, snapshot) { _ in .init(status: 200, body: Data(#"[{"id":2,"path":"/music/samples"}]"#.utf8)) }
+        defer { phone.clean(); pad.clean() }
+        #expect(model.lidarrSetup?.rootFolderPath == "/music/samples", "one root in all, no Finds folder yet: adopted (as before)")
+        model.lidarrSetup?.rootFolderPath = nil   // as on a device that confirmed the Finds folder first
+        model.setUseFindsFolder(true)
+        try model.confirmFindsRoot("/music/samples")
+        #expect(model.lidarrSetup?.rootFolderPath == nil, "the Finds folder is never also where new music goes")
+        #expect(model.newMusicRootRow == .onlyFinds)
+        #expect(LidarrPageCopy.onlyFinds == "Only your Finds folder: add another in Lidarr")
+    }
+
+    /// Lidarr answered an empty list: it really has none, and says what to do (D540).
+    @Test func anEmptyListIsNone() async throws {
+        let cloud = InMemoryKeychain.Cloud()
+        let (phone, snapshot) = try await phone(cloud)
+        let (pad, model) = try await pad(cloud, snapshot) { _ in .init(status: 200, body: Data("[]".utf8)) }
+        defer { phone.clean(); pad.clean() }
+        #expect(model.lidarrReach == .read)
+        #expect(model.newMusicRootRow == .noRoot)
     }
 
     // MARK: - A failed read is never "no root folder" (D556)
@@ -101,6 +153,14 @@ import Testing
         defer { phone.clean(); pad.clean() }
         #expect(model.lidarrStatus?.reachable == true)
         #expect(model.lidarrReach != .read, "Lidarr's folders weren't read: not \"read, and none\"")
+        #expect(model.lidarrReach == .foldersUnread(.http(status: status)))
+        #expect(model.newMusicRootRow == .unread(.foldersUnread(.http(status: status))))
+        #expect(model.lidarrSetup?.rootFolderPath == nil, "nothing adopted from folders that weren't read")
+        #expect(LidarrReachCopy.line(.foldersUnread(.http(status: status)))
+            == "Lidarr answered \(DeviceCopy.thisIPhone), but its folders couldn\u{2019}t be read (it answered with error \(status)). Try again in a moment.")
+        #expect(SettingsSummaries.requests(model)
+            == SettingsSummary("Folders couldn\u{2019}t be read", symbol: "exclamationmark.triangle"), "never \"Connected\"")
+        #expect(LidarrReachCopy.action(.foldersUnread(.http(status: status))) == "Try Again")
     }
 
     @Test func aFolderAnswerThatCantBeReadIsNotNoRootFolder() async throws {
@@ -109,6 +169,8 @@ import Testing
         let (pad, model) = try await pad(cloud, snapshot) { _ in .init(status: 200, body: Data("<html>Sign in</html>".utf8)) }
         defer { phone.clean(); pad.clean() }
         #expect(model.lidarrReach != .read)
+        #expect(model.lidarrReach == .foldersUnread(.unreadable))
+        #expect(LidarrReachCopy.line(.foldersUnread(.unreadable)).contains("its answer wasn\u{2019}t a list of folders"))
     }
 
     @Test func aFolderReadThatTimesOutIsNotNoRootFolder() async throws {
@@ -117,6 +179,25 @@ import Testing
         let (pad, model) = try await pad(cloud, snapshot) { _ in throw URLError(.timedOut) }
         defer { phone.clean(); pad.clean() }
         #expect(model.lidarrReach != .read)
+        #expect(model.lidarrReach == .foldersUnread(.notAnswering))
+        #expect(LidarrReachCopy.line(.foldersUnread(.notAnswering)).contains("it stopped answering"))
+    }
+
+    /// Try Again reads the folders again; once they're read, the row offers them.
+    @Test func tryAgainReadsTheFoldersAgain() async throws {
+        let cloud = InMemoryKeychain.Cloud()
+        let (phone, snapshot) = try await phone(cloud)
+        let up = ServerSwitch()
+        up.isUp = false
+        let (pad, model) = try await pad(cloud, snapshot) { _ in
+            up.isUp ? .init(status: 200, body: Data(NewMusicRootTests.twoRoots.utf8)) : .init(status: 503)
+        }
+        defer { phone.clean(); pad.clean() }
+        #expect(model.lidarrReach == .foldersUnread(.http(status: 503)))
+        up.isUp = true
+        model.retryLidarrRead()
+        #expect(await eventually { model.lidarrReach == .read })
+        #expect(model.newMusicRootRow == .choose(["/music/library", "/music/samples"], chosen: nil))
     }
 
     /// A key refused on the folders (a proxy that lets the status through) is the key, and says so.

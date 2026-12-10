@@ -62,6 +62,7 @@ extension AppModel {
         setup.library = nil
         setup.mapping = nil
         saveFinds(setup)
+        if let lidarrStatus { adoptOnlyRoot(lidarrStatus) }   // Round 35 L2 (D555): the one root left is new music's
     }
 
     /// B6 / G2: `library` must be the Finds folder as Navidrome sees it (through `mapping` when the paths
