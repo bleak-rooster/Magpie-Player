@@ -138,8 +138,10 @@ import Testing
         #expect(model.newMusicRootRow == .choose(["/music/library", "/music/samples"], chosen: nil))
     }
 
-    /// Review N1: the I1 guard itself. Lidarr B (another key) has one root, at the path that is A's Finds folder. While
-    /// the in-memory Finds set-up is still A's, B's one root is B's main root, adopted as any single root is.
+    /// Review N1: the I1 guard itself. Lidarr B (another key) has one root, at the path that is A's Finds folder.
+    /// `connectLidarr` reloads the Finds set-up, so A's is put back in memory by hand (the state a reload that hasn't
+    /// happened yet leaves): it must not count for B, and B's one root is still adopted as any single root is.
+    /// Fails with the `lidarrScope` guard in `isFindsRoot` removed (shown in the report).
     @Test func anotherLidarrsFindsFolderNeverBlocksItsOnlyRoot() async throws {
         let cloud = InMemoryKeychain.Cloud()
         let (phone, snapshot) = try await phone(cloud)
@@ -151,12 +153,18 @@ import Testing
         model.setUseFindsFolder(true)
         try model.confirmFindsRoot("/music/samples")
         let scopeA = try #require(model.lidarrScope)
+        let setUpForA = try #require(model.findsSetup)
         _ = try await model.connectLidarr(base: Self.lidarrBase, apiKey: "test-key-lidarr-b")
         #expect(model.lidarrScope != scopeA)
         #expect(model.lidarrSetup?.rootFolderPath == "/music/samples", "B's only root is where new music goes")
-        if model.findsSetup?.lidarrScope == scopeA {   // A's set-up still in memory: it must not count for B
-            #expect(!model.isFindsRoot("/music/samples"))
-        }
+        // A's set-up back in memory, B's main root not chosen yet.
+        model.findsSetup = setUpForA
+        model.lidarrSetup?.rootFolderPath = nil
+        #expect(model.findsSetup?.lidarrScope == scopeA)
+        #expect(!model.isFindsRoot("/music/samples"), "A's Finds folder doesn't count for B")
+        #expect(model.newMusicRootRow == .use("/music/samples"), "offered as B's, not hidden as A's Finds folder")
+        model.adoptOnlyRoot(try #require(model.lidarrStatus))
+        #expect(model.lidarrSetup?.rootFolderPath == "/music/samples", "and adopted as B's only root")
     }
 
     // MARK: - Review N2: a Finds folder is chosen only from folders read whole

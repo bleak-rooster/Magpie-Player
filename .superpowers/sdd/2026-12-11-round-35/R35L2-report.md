@@ -205,3 +205,36 @@ concern above no longer applies.
   library that has become the Finds library.
 - UI tests were not run. The existing UI tests tap `settings-root` only when two roots are offered and nothing is chosen,
   and that is still the picker.
+
+---
+
+# Review minors (after the re-review approved fix round 1)
+
+- **N2:** `findsRootProblem` now returns `.foldersNotRead` whenever `lidarrStatus.rootsFailure != nil`, whether the list
+  failed outright or was only partly read. That also covers the swap: `findsRootCanReplaceMainRoot` turns false, and
+  `confirmFindsRoot(_:replacingMainRoot: true)` throws, keeping the main root.
+  - The wording, shown under each root on the Finds page: "Not all of Lidarr's folders could be read, so the Finds folder
+    can't be chosen yet. Try again at the top of this page."
+  - Try Again stays reachable: the Finds page's notice shows `.foldersUnread`, and its action is Try Again.
+  - Tests: `aFindsFolderIsNotConfirmedFromAPartlyReadList` (the normal path) and `theSwapIsNotTakenFromAPartlyReadList`
+    (the swap path).
+- **N1:** `anotherLidarrsFindsFolderNeverBlocksItsOnlyRoot`. Lidarr B, connected with another key, answers a single
+  root at A's Finds path. With B connected, the test puts A's `findsSetup` back in memory (scope A) and clears B's main
+  root. It then expects:
+  - `isFindsRoot` is false;
+  - the row is `.use("/music/samples")`;
+  - `adoptOnlyRoot` adopts that root.
+  - Its first version passed even with the guard removed, because `connectLidarr` already reloads the Finds set-up. So
+    the test now injects A's set-up by hand.
+  - **With the `lidarrScope` guard removed**, the run failed on all three expectations:
+    "`!model.isFindsRoot("/music/samples")` → false", "`newMusicRootRow` → `.onlyFinds`", and
+    "`rootFolderPath` → nil".
+  - With the guard restored, it passes. I left `anotherLidarrsFindsFolderShapesNothing` as it was: it pins the path
+    through `connectLidarr`.
+- **Tests:**
+  - `NewMusicRootTests` + `FindsSetupTests` on my own simulator (deleted afterwards): 32/32 passed.
+  - `swift test`: 2494 tests in 15 runs, 0 failures. I had counted 2495 last time and didn't change the package in
+    this step, so the one-test difference is probably my counting; it isn't from this change.
+  - `scripts/check-writes.sh`: exit 0.
+- **RED:** the N2 tests failed to compile because `.foldersNotRead` didn't exist yet. N1's RED is the guard-removed run
+  above.
