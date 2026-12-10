@@ -50,6 +50,8 @@ final class TVDiscoverModel {
     static let savedIdsKey = "magpie.tv.aurral.playlistIds"
     static let savedClaimsKey = "magpie.tv.aurral.claims"
     static let savedLeftoversKey = "magpie.tv.aurral.leftovers"
+    /// R34D1 fix round 2 (N1): the user's own plain playlists proven by an empty path (ids only).
+    static let savedUsersOwnPlainKey = "magpie.tv.aurral.ownPlain"
     static let pace: TimeInterval = 30
 
     /// Round 34 D1: Discover under the All / Yours choice Playlists shares (`TVLibraryModel.layout.playlistShow`).
@@ -91,7 +93,9 @@ final class TVDiscoverModel {
         phase = .loading
         bootstrap = nil
         if !keepSaved {
-            for key in [Self.savedIdsKey, Self.savedClaimsKey, Self.savedLeftoversKey] { defaults.removeObject(forKey: key) }
+            for key in [Self.savedIdsKey, Self.savedClaimsKey, Self.savedLeftoversKey, Self.savedUsersOwnPlainKey] {
+                defaults.removeObject(forKey: key)
+            }
         }
         split = TVDiscoverSplit(savedAurralPlaylistIds: Set(defaults.stringArray(forKey: Self.savedIdsKey) ?? []))
     }
@@ -140,7 +144,8 @@ final class TVDiscoverModel {
             bootstrap: bootstrap, bootstrapIsFresh: fresh, paths: paths,
             savedClaims: defaults.dictionary(forKey: Self.savedClaimsKey) as? [String: String],
             savedLeftovers: defaults.dictionary(forKey: Self.savedLeftoversKey) as? [String: String] ?? [:],
-            navidromeUsername: navidromeUsername())
+            navidromeUsername: navidromeUsername(),
+            savedUsersOwnPlain: Set(defaults.stringArray(forKey: Self.savedUsersOwnPlainKey) ?? []))   // fix round 2 (N1)
         readAt = now()
         phase = .loaded
         // Fix round 1 (task review I1; D202, Z1's fail-closed status): a status listing no items at all (the user isn't
@@ -161,6 +166,11 @@ final class TVDiscoverModel {
         if let leftovers = split.leftovers {
             if leftovers.isEmpty { defaults.removeObject(forKey: Self.savedLeftoversKey) }
             else { defaults.set(leftovers, forKey: Self.savedLeftoversKey) }
+        }
+        // Fix round 2 (N1): the user's own plain playlists this pass proved (an empty path); kept while paths can't be read.
+        if let own = split.usersOwnPlainToSave {
+            if own.isEmpty { defaults.removeObject(forKey: Self.savedUsersOwnPlainKey) }
+            else { defaults.set(own.sorted(), forKey: Self.savedUsersOwnPlainKey) }
         }
     }
 }

@@ -756,11 +756,15 @@ account it tells Aurral's Navidrome playlists apart by the phone's rules (`TVDis
   copy (D361, both orders; exact names only for an admin, and only from a bootstrap read in the same pass; only
   "<username> - <name>" forms for anyone else) and finds the old copies (D362); then D203 with D204's saved claims.
   The bootstrap is read without noting a contract in the session. **Your own plain playlists stay yours:** a playlist
-  the music server says you own, with no file (or no path known), named only as other users' items (your "Road Trip"
-  beside sam's "Road Trip" flow) is not Aurral's: never claimed, never an old copy, it stays in Playlists. Only the
-  plain name counts: Aurral's own forms ("sam - Road Trip", "[A] …", "(2)") stay Aurral's, since Aurral publishes
-  through one Navidrome account that may be yours. Without paths, a bare-named copy Aurral published under your account
-  for another user's item stays in Playlists (nothing of yours is ever hidden). Claims and old copies are saved in the TV's UserDefaults
+  the music server says you own, that Navidrome's native list read in the same pass shows with no file (an empty
+  path), under an item's plain name, named only as other users' items (your "Road Trip" beside sam's "Road Trip" flow)
+  is not Aurral's: never claimed, never an old copy, it stays in Playlists. That needs positive evidence (the phone's
+  rule): Aurral publishes through one Navidrome account that may be yours, under the bare name whenever names don't
+  collide, so the owner and the name alone never prove it; Aurral's own forms ("sam - …", "[A] …", "(2)") are always
+  Aurral's. The proven set is saved (`magpie.tv.aurral.ownPlain`) and reused while the paths can't be read. With no path
+  known and nothing proven (2.13 always, a failed native read, a first read, a playlist the list left out), a playlist
+  is Aurral's: on 2.13 your own hand-made playlist named like another user's flow is an unclaimed tile under All, not in
+  Playlists (as on the phone). Claims and old copies are saved in the TV's UserDefaults
   (`magpie.tv.aurral.claims`, `magpie.tv.aurral.leftovers`: item and playlist ids only) beside
   `magpie.tv.aurral.playlistIds`, and forgotten with the Aurral sign-in or the music server's.
 - **Discover: one version per name.** Every item, the user's and other users', is a tile with its claimed playlist

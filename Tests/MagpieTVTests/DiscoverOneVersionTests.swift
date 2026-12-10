@@ -97,8 +97,12 @@ private enum OwnersServerJSON {
         ("p9", "Fresh Finds Today"), ("p11", "Late Night"),
     ]
 
+    /// Fix round 2 (N1): Aurral publishes through one Navidrome account, here the signed-in user's for some copies (the
+    /// owner's real set-up): jordan's "Weekly Flow", sam's "sam - Weekly Flow" and sam's bare-named "Late Night".
+    static func owner(_ id: String) -> String { ["p1", "p2", "p11"].contains(id) ? "jordan" : "admin" }
+
     static let playlists = "[" + (names.map { id, name in
-        #"{"id":"\#(id)","name":"\#(name)","songCount":3,"duration":600,"owner":"admin"}"#
+        #"{"id":"\#(id)","name":"\#(name)","songCount":3,"duration":600,"owner":"\#(owner(id))"}"#
     } + [#"{"id":"p10","name":"Road Trip","songCount":5,"duration":1000,"owner":"jordan"}"#]).joined(separator: ",") + "]"
 
     static let native = "[" + (names.map { id, name in
@@ -140,7 +144,7 @@ private final class OneVersionSessionStore: TVSessionStoring, @unchecked Sendabl
 
     private func pairs(_ items: [TVDiscoverItem]) -> Set<String> { Set(items.map { "\($0.id)=\($0.playlist?.id ?? "none")" }) }
 
-    private let allLists = OwnersServerJSON.names.map { Playlist(id: $0.0, name: $0.1, songCount: 3, duration: 600, owner: "admin") }
+    private let allLists = OwnersServerJSON.names.map { Playlist(id: $0.0, name: $0.1, songCount: 3, duration: 600, owner: OwnersServerJSON.owner($0.0)) }
         + [Playlist(id: "p10", name: "Road Trip", songCount: 5, duration: 1000, owner: "jordan")]
 
     /// The read-only guard lets the bootstrap read through (the contract and the user decide step 0), and still refuses
@@ -306,16 +310,36 @@ private final class OneVersionSessionStore: TVSessionStoring, @unchecked Sendabl
         #expect(claims?["f1"] == "p2", "jordan's own \u{201C}jordan - Weekly Flow\u{201D}, never the bare file")
     }
 
-    /// Fix round 1 (F12): the music server's sign-out, and a typed sign-in as another account, forget all three keys.
-    @Test func signOutAndAnotherAccountForgetEverySavedKey() async throws {
-        let keys = [TVDiscoverModel.savedIdsKey, TVDiscoverModel.savedClaimsKey, TVDiscoverModel.savedLeftoversKey]
+    /// Fix round 2 (N1): jordan's own plain "Late Night" (empty path, owned by jordan) stays in Playlists; after a failed
+    /// native read the saved set keeps it there, and sam's bare-named copy (owned by jordan's account too) stays sam's.
+    @Test func theSavedOwnPlainSetIsReusedAfterAFailedNativeRead() async throws {
         let servers = OneVersionServers()
         servers.nativeBody = OwnersServerJSON.native.replacingOccurrences(
-            of: "]", with: #",{"id":"q1","name":"Weekly Flow","path":""}]"#)
+            of: "]", with: #",{"id":"q2","name":"Late Night","path":""}]"#)
         servers.playlistsBody = OwnersServerJSON.playlists.replacingOccurrences(
-            of: "]", with: #",{"id":"q1","name":"Weekly Flow","songCount":3,"duration":600,"owner":"admin"}]"#)
+            of: "]", with: #",{"id":"q2","name":"Late Night","songCount":3,"duration":600,"owner":"jordan"}]"#)
         let model = try await model(servers)
-        #expect(keys.allSatisfy { model.defaults.object(forKey: $0) != nil }, "ids, claims and an old copy saved")
+        let lists = allLists + [Playlist(id: "q2", name: "Late Night", songCount: 3, duration: 600, owner: "jordan")]
+        #expect(model.discover.playlistsShown(lists).map(\.id) == ["p10", "q2"])
+        servers.nativeCode = 500
+        await model.discover.refresh(force: true)
+        #expect(model.discover.playlistsShown(lists).map(\.id) == ["p10", "q2"], "the saved set, no path this time")
+        #expect(model.discover.items(for: .all).first { $0.id == "o5" }?.playlist?.id == "p11", "sam's tile keeps p11")
+    }
+
+    /// Fix round 1 (F12): the music server's sign-out, and a typed sign-in as another account, forget every saved key.
+    @Test func signOutAndAnotherAccountForgetEverySavedKey() async throws {
+        let keys = [TVDiscoverModel.savedIdsKey, TVDiscoverModel.savedClaimsKey, TVDiscoverModel.savedLeftoversKey,
+                    TVDiscoverModel.savedUsersOwnPlainKey]   // fix round 2 (N1)
+        let servers = OneVersionServers()
+        servers.nativeBody = OwnersServerJSON.native.replacingOccurrences(
+            of: "]", with: #",{"id":"q1","name":"Weekly Flow","path":""},{"id":"q2","name":"Late Night","path":""}]"#)
+        servers.playlistsBody = OwnersServerJSON.playlists.replacingOccurrences(
+            of: "]", with: #",{"id":"q1","name":"Weekly Flow","songCount":3,"duration":600,"owner":"admin"},{"id":"q2","name":"Late Night","songCount":3,"duration":600,"owner":"jordan"}]"#)
+        let model = try await model(servers)
+        #expect(keys.allSatisfy { model.defaults.object(forKey: $0) != nil },
+                "ids, claims, an old copy and jordan's own plain \u{201C}Late Night\u{201D} saved")
+        #expect(model.defaults.stringArray(forKey: TVDiscoverModel.savedUsersOwnPlainKey) == ["q2"])
         model.signOut()
         #expect(keys.allSatisfy { model.defaults.object(forKey: $0) == nil }, "the music server's sign-out")
 
