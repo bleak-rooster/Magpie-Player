@@ -63,6 +63,13 @@ import MagpieTestSupport
         #expect(await audit(200, #"[{"id":1,"path":""}]"#).rootsFailure == .unreadable)
     }
 
+    /// Fix round 1 (M1): some items unreadable: what was read is kept, and the list is marked partial (never "read").
+    @Test func aPartlyReadListIsPartial() async {
+        let audit = await audit(200, #"[{"id":"x","path":"/music/odd"},{"id":1,"path":"/music/library"},{"id":2,"path":""}]"#)
+        #expect(audit.roots.map(\.path) == ["/music/library"])
+        #expect(audit.rootsFailure == .partial(read: 1, listed: 3))
+    }
+
     @Test func aTimeoutIsNotAnswering() async {
         let (client, _) = makeClient(transport { _ in throw URLError(.timedOut) })
         let audit = await LidarrAudit.run(client)

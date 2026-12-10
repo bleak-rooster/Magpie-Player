@@ -72,7 +72,8 @@ import Testing
 
     // MARK: - The owner's failure (D555)
 
-    /// RED before the fix: `rootFolderPath` stayed nil and the library step threw `.mainRootFirst`.
+    /// RED before the fix: the row fell through to "None yet" (no way to choose the one root left) and the library step
+    /// threw `.mainRootFirst`. Fix round 1 (controller ruling): the root is offered, never adopted; one tap chooses it.
     @Test func findsFolderChosenFirstOnTheIPadCompletesSetUp() async throws {
         let cloud = InMemoryKeychain.Cloud()
         let (phone, snapshot) = try await phone(cloud)
@@ -84,12 +85,134 @@ import Testing
         model.setUseFindsFolder(true)
         #expect(model.findsRootProblem("/music/samples") == nil)
         try model.confirmFindsRoot("/music/samples")
-        #expect(model.lidarrSetup?.rootFolderPath == "/music/library", "the one other root is where new music goes")
+        #expect(model.lidarrSetup?.rootFolderPath == nil, "nothing adopted from the Finds choice")
+        #expect(model.newMusicRootRow == .use("/music/library"), "the one root left is offered")
+        #expect(NewMusicRootCopy.use("/music/library") == "Use /music/library")
+        model.chooseRoot("/music/library")   // the one tap
+        #expect(model.newMusicRootRow == .chosen("/music/library"))
         let libraries = try await model.navidromeLibraries()
         try model.chooseFindsLibrary(try #require(libraries.first { $0.id == 2 }), among: libraries, mapping: nil)
         #expect(model.findsSetup?.isComplete == true)
-        #expect(model.newMusicRootRow == .chosen("/music/library"))
         #expect(lidarrWrites(pad).isEmpty, "nothing was created or changed in Lidarr")
+    }
+
+    // MARK: - Fix round 1: always correctable, never guessed
+
+    /// I2: the Finds folder confirmed on the wrong root. Choosing the main root for Finds is refused as it was, but the
+    /// owner can swap on purpose: new music stops going there and the other root is offered. Never the same folder.
+    @Test func aWrongFindsFolderCanBeSwappedWithTheMainRoot() async throws {
+        let cloud = InMemoryKeychain.Cloud()
+        let (phone, snapshot) = try await phone(cloud)
+        let (pad, model) = try await pad(cloud, snapshot)
+        defer { phone.clean(); pad.clean() }
+        model.setUseFindsFolder(true)
+        try model.confirmFindsRoot("/music/library")   // the wrong one
+        model.chooseRoot("/music/samples")
+        #expect(model.newMusicRootRow == .chosen("/music/samples"))
+        model.chooseRoot("/music/library")
+        #expect(model.lidarrSetup?.rootFolderPath == "/music/samples", "the Finds folder is never also new music's")
+        #expect(throws: FindsProblem.isMainRoot) { try model.confirmFindsRoot("/music/samples") }
+        #expect(model.findsRootCanReplaceMainRoot("/music/samples"), "the Finds page offers the swap")
+        try model.confirmFindsRoot("/music/samples", replacingMainRoot: true)
+        #expect(model.findsSetup?.findsRoot == "/music/samples")
+        #expect(model.lidarrSetup?.rootFolderPath == nil)
+        #expect(model.newMusicRootRow == .use("/music/library"))
+        model.chooseRoot("/music/library")
+        #expect(model.lidarrSetup?.rootFolderPath == "/music/library")
+        #expect(!FindsCopy.confirmReplacesMain.isEmpty)
+        #expect(lidarrWrites(pad).isEmpty)
+    }
+
+    /// I1: a Finds folder confirmed for Lidarr A never shapes what's offered for Lidarr B (same paths, another key).
+    @Test func anotherLidarrsFindsFolderShapesNothing() async throws {
+        let cloud = InMemoryKeychain.Cloud()
+        let (phone, snapshot) = try await phone(cloud)
+        let (pad, model) = try await pad(cloud, snapshot)
+        defer { phone.clean(); pad.clean() }
+        model.setUseFindsFolder(true)
+        try model.confirmFindsRoot("/music/samples")
+        #expect(model.isFindsRoot("/music/samples"))
+        _ = try await model.connectLidarr(base: Self.lidarrBase, apiKey: "test-key-other-lidarr")
+        #expect(model.lidarrSetup?.rootFolderPath == nil, "nothing adopted for B")
+        #expect(!model.isFindsRoot("/music/samples"), "A's Finds folder isn't B's")
+        #expect(model.newMusicRootRow == .choose(["/music/library", "/music/samples"], chosen: nil))
+    }
+
+    /// M5: relaunched with the Finds folder confirmed and no main root: the offer shows, nothing is adopted.
+    @Test func afterARelaunchTheOfferShowsAndNothingIsAdopted() async throws {
+        let cloud = InMemoryKeychain.Cloud()
+        let (phone, snapshot) = try await phone(cloud)
+        let (pad, model) = try await pad(cloud, snapshot)
+        defer { phone.clean(); pad.clean() }
+        model.setUseFindsFolder(true)
+        try model.confirmFindsRoot("/music/samples")
+        let relaunched = pad.makeModel()
+        relaunched.resumeSavedSession()
+        #expect(await eventually { relaunched.lidarrReach == .read })
+        #expect(relaunched.findsSetup?.findsRoot == "/music/samples")
+        #expect(relaunched.lidarrSetup?.rootFolderPath == nil)
+        #expect(relaunched.newMusicRootRow == .use("/music/library"))
+    }
+
+    /// M5: a root added in Lidarr since the last read changes nothing chosen; it joins the choices.
+    @Test func aRootAddedSinceTheLastReadJoinsTheChoices() async throws {
+        let cloud = InMemoryKeychain.Cloud()
+        let (phone, snapshot) = try await phone(cloud)
+        let third = ServerSwitch()
+        third.isUp = false
+        let three = #"[{"id":1,"path":"/music/library"},{"id":2,"path":"/music/samples"},{"id":3,"path":"/music/vinyl"}]"#
+        let (pad, model) = try await pad(cloud, snapshot) { _ in
+            .init(status: 200, body: Data((third.isUp ? three : NewMusicRootTests.twoRoots).utf8))
+        }
+        defer { phone.clean(); pad.clean() }
+        model.setUseFindsFolder(true)
+        try model.confirmFindsRoot("/music/samples")
+        #expect(model.newMusicRootRow == .use("/music/library"))
+        third.isUp = true
+        _ = await model.lidarrAudit()
+        #expect(model.lidarrSetup?.rootFolderPath == nil, "still nothing adopted")
+        #expect(model.newMusicRootRow == .choose(["/music/library", "/music/vinyl"], chosen: nil))
+        model.chooseRoot("/music/library")
+        #expect(model.newMusicRootRow == .choose(["/music/library", "/music/vinyl"], chosen: "/music/library"), "changeable")
+    }
+
+    /// M1: a list some of whose items couldn't be read is not "read": nothing adopted, and it says so.
+    @Test func aPartlyReadListAdoptsNothing() async throws {
+        let cloud = InMemoryKeychain.Cloud()
+        let (phone, snapshot) = try await phone(cloud)
+        let partial = #"[{"id":"x","path":"/music/odd"},{"id":1,"path":"/music/library"}]"#
+        let (pad, model) = try await pad(cloud, snapshot) { _ in .init(status: 200, body: Data(partial.utf8)) }
+        defer { phone.clean(); pad.clean() }
+        #expect(model.lidarrStatus?.rootsFailure == .partial(read: 1, listed: 2))
+        #expect(model.lidarrSetup?.rootFolderPath == nil, "one root read of two: not adopted")
+        #expect(model.lidarrReach == .foldersUnread(.partial(read: 1, listed: 2)))
+        #expect(LidarrReachCopy.line(.foldersUnread(.partial(read: 1, listed: 2))).contains("only 1 of 2 could be read"))
+        #expect(model.newMusicRootRow == .use("/music/library"), "what was read can still be chosen")
+    }
+
+    /// M2: a root Lidarr can't reach is never adopted; it is offered, marked.
+    @Test func anUnreachableRootIsMarkedNotAdopted() async throws {
+        let cloud = InMemoryKeychain.Cloud()
+        let (phone, snapshot) = try await phone(cloud)
+        let one = #"[{"id":1,"path":"/music/library","accessible":false}]"#
+        let (pad, model) = try await pad(cloud, snapshot) { _ in .init(status: 200, body: Data(one.utf8)) }
+        defer { phone.clean(); pad.clean() }
+        #expect(model.lidarrReach == .read)
+        #expect(model.lidarrSetup?.rootFolderPath == nil)
+        #expect(model.newMusicRootRow == .use("/music/library"))
+        #expect(model.newMusicRootLabel("/music/library") == "/music/library (Lidarr can\u{2019}t reach it)")
+        #expect(NewMusicRootCopy.use(model.newMusicRootLabel("/music/library")).hasPrefix("Use /music/library"))
+    }
+
+    /// The one-root-in-all rule stays: a single readable, reachable root is where new music goes.
+    @Test func oneReadableRootInAllIsStillAdopted() async throws {
+        let cloud = InMemoryKeychain.Cloud()
+        let (phone, snapshot) = try await phone(cloud)
+        let one = #"[{"id":1,"path":"/music/library","accessible":true}]"#
+        let (pad, model) = try await pad(cloud, snapshot) { _ in .init(status: 200, body: Data(one.utf8)) }
+        defer { phone.clean(); pad.clean() }
+        #expect(model.lidarrSetup?.rootFolderPath == "/music/library")
+        #expect(model.newMusicRootRow == .chosen("/music/library"))
     }
 
     /// Before the Finds folder is chosen, two roots: the picker, nothing guessed.

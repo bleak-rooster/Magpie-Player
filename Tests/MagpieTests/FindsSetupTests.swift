@@ -104,10 +104,10 @@ private let lidarrBase = URL(string: "http://192.168.1.2:8686")!
         let libraries = try await model.navidromeLibraries()
         #expect(libraries.map(\.id) == [1, 2])
         try model.confirmFindsRoot("/music/samples")
-        // Round 35 L2 (D555): the one root left beside the Finds folder is where new music goes. Without one, the
-        // library step still asks for it first.
-        #expect(model.lidarrSetup?.rootFolderPath == "/music/library")
-        model.lidarrSetup?.rootFolderPath = nil
+        // Round 35 L2 fix round 1 (D555): the one root left is offered, never adopted; until it's chosen, the library
+        // step asks for it first.
+        #expect(model.lidarrSetup?.rootFolderPath == nil)
+        #expect(model.newMusicRootRow == .use("/music/library"))
         #expect(throws: FindsProblem.mainRootFirst) { try model.chooseFindsLibrary(libraries[1], among: libraries, mapping: nil) }
         model.chooseRoot("/music/library")
         #expect(throws: FindsProblem.pathsDiffer) { try model.chooseFindsLibrary(libraries[0], among: libraries, mapping: nil) }
