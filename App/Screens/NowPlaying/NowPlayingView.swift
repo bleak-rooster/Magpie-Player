@@ -379,14 +379,12 @@ struct NowPlayingView: View {
 
     /// The cover, a little smaller while paused.
     /// Round 35 I2 (owner, 2026-12-11: "The album art is overlapping the content on the right", D551): a cover that
-    /// isn't square fills its square and is cropped to it. `SleeveArt` without a side reports the filled picture's own
-    /// size (a wide cover came out wider than its square, spilling over the right column in landscape), so it is laid
-    /// over a square that takes the slot's proposal and clipped there. A square cover draws exactly as before.
+    /// isn't square fills its square and is cropped to it, because `SleeveArt` now reports the square it is offered
+    /// (review M1: fixed there, for every caller, so no wrapper here).
     private func art(_ song: Song, _ player: Player) -> some View {
         Artwork(song.coverArtId, side: 340) { image in
-            Color.clear
+            SleeveArt(image: image, side: nil)
                 .aspectRatio(1, contentMode: .fit)
-                .overlay { SleeveArt(image: image, side: nil) }
                 .clipShape(RoundedRectangle(cornerRadius: Tokens.Radius.hero, style: .continuous))
                 .nowPlayingUITestFrame("np-art-drawn")   // Round 35 I2: UI tests only, where the cover is drawn
                 .artworkTestMarker("np-art-loaded", loaded: image != nil)   // Round 34 I1: UI tests only

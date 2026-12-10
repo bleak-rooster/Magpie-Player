@@ -99,9 +99,12 @@ final class IPadNowPlayingLandscapeUITests: XCTestCase {
             if cover == "wide" {
                 // Review M4: the lyrics beside a wide cover; the cover stays in its square, clear of every line.
                 let page = app.otherElements["now-playing"]
-                page.buttons["Lyrics"].tap()
                 let lines = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Line "))
-                XCTAssertTrue(lines.firstMatch.waitForExistence(timeout: 10), "the lyrics")
+                // One tap: the Lyrics button sits within a wide cover's overflow beside the art; before the sleeve kept
+                // its taps to its square, that invisible overflow took this tap and the lyrics never opened.
+                let toggle = page.buttons["Lyrics"]
+                toggle.tap()
+                XCTAssertTrue(lines.firstMatch.waitForExistence(timeout: 10), "the lyrics: \(toggle.debugDescription)")
                 try settle(app, [art, column, drawn])
                 shoot(app, "\(device)-wide-lyrics")
                 expectArranged(app, mode: "\(device) wide cover, lyrics")
@@ -110,8 +113,9 @@ final class IPadNowPlayingLandscapeUITests: XCTestCase {
                     XCTAssertFalse(drawnFrame.insetBy(dx: 1, dy: 1).intersects(line.frame),
                                    "the cover \(drawnFrame) overlaps the lyric \(line.frame)")
                 }
-                page.buttons["Lyrics"].tap()
-                XCTAssertTrue(page.buttons["np-up-next-list"].waitForExistence(timeout: 10), "Up next is back")
+                let upNext = page.buttons["np-up-next-list"]
+                toggle.tap()
+                XCTAssertTrue(upNext.waitForExistence(timeout: 10), "Up next is back")
             }
             if cover != "square" { app.otherElements["now-playing"].buttons["Next"].tap() }
         }
