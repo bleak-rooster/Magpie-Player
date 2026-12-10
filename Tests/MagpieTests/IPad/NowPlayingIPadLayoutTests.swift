@@ -134,8 +134,11 @@ import UIKit
         #expect(!Self.containsScrollView(host.view), "the page scrolls at the default text size")
         let art = try #require(frames.byPart["art"], "art never laid out: \(frames.byPart.keys.sorted())")
         let top = try #require(frames.byPart["top"])
-        #expect(abs(art.width - art.height) < 1 && abs(art.width - 596) < 1, "art \(art.size)")
-        #expect(abs(art.minX - 48) <= 1, "a 48 pt margin left of the art: \(art)")
+        // The host's safe area (none on an iPad simulator; an iPhone's status bar and home indicator on an iPhone).
+        let insets = host.view.safeAreaInsets
+        let room = (size.height - insets.top - insets.bottom - 32 - top.height - Tokens.Spacing.xl).rounded(.down)
+        #expect(abs(art.width - art.height) < 1 && abs(art.width - min(596, room)) < 1, "art \(art.size), room \(room)")
+        #expect(art.minX >= 47, "at least a 48 pt margin left of the art: \(art)")
         #expect(abs(top.minX - art.minX) <= 1, "the top bar starts over the art: \(top), art \(art)")
         var right: CGFloat = 0
         for key in ["meta", "scrubber", "transport", "upNextList", "bottom"] {
@@ -144,11 +147,12 @@ import UIKit
             #expect(!frame.intersects(art), "\(key) \(frame) overlaps the art \(art)")
             right = max(right, frame.maxX)
         }
-        #expect(abs((size.width - right) - 48) <= 1, "a 48 pt margin right of the column (\(size.width - right))")
+        #expect(abs((size.width - right) - art.minX) <= 1, "the margins match: \(art.minX) and \(size.width - right)")
+        #expect(abs(art.minX - 48) <= 1 || room < 596, "48 pt margins when the width sets the art: \(art)")
         #expect(abs(top.maxX - right) <= 1, "the top bar ends over the column: \(top)")
         let meta = try #require(frames.byPart["meta"]), bottom = try #require(frames.byPart["bottom"])
         #expect(abs(meta.minY - art.minY) <= 1 && abs(bottom.maxY - art.maxY) <= 1, "the column matches the art")
-        let above = art.minY - top.maxY, below = size.height - art.maxY
+        let above = art.minY - top.maxY, below = size.height - insets.bottom - art.maxY
         #expect(abs(above - below) <= 24, "centred down the room: \(above) above, \(below) below")
         Self.expectFits(frames, in: window.bounds, order: ["top", "meta", "scrubber", "transport", "upNextList", "bottom"])
         try Self.render(window, "now-playing-ipad-1180x776.png")

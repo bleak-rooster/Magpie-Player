@@ -128,14 +128,19 @@ import Testing
         #expect(p.upNextRows == 1)
     }
 
-    /// Lyrics fill the room's full height in the right column; the art keeps its size, centred beside them.
-    @Test func lyricsTakeTheRoomsFullHeight() {
+    /// Round 35 I2 (D550): in lyrics mode the column matches the art too (the lyrics fill what the parts leave), and
+    /// grows past it only to give the lyrics 200 pt, up to the room.
+    @Test func lyricsMatchTheArt() {
         let page = CGSize(width: 1133, height: 700)
         let p = Self.plan(page, lyrics: true)
         #expect(p.side == 549)
-        #expect(p.columnHeight == Self.room(page))
-        #expect(p.fillerHeight == Self.room(page) - Self.parts - 4 * Self.xl)
+        #expect(p.columnHeight == 549)
+        #expect(p.fillerHeight == 549 - Self.parts - 4 * Self.xl)
         #expect(p.upNextRows == 0, "no Up next beside the lyrics")
+        // Tall parts (the largest standard text) and a short art: the column grows to give the lyrics their 200 pt.
+        let q = Self.plan(page, lyrics: true, parts: 300)
+        #expect(q.columnHeight == 300 + 4 * Self.xl + 200)
+        #expect(q.fillerHeight == 200)
     }
 
     /// The largest standard text: parts taller than the art make the column taller (up to the room), never cut.

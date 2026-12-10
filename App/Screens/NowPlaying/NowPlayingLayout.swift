@@ -74,6 +74,8 @@ enum NowPlayingLayout {
     /// wide; it eases down to 24 pt (the phone's page padding) at the narrowest two-column window (700 pt).
     static let columnsMargin: CGFloat = 2 * Tokens.Spacing.xxl
     static let columnsMarginFullWidth: CGFloat = 1000
+    /// Round 35 I2 (D550): the least height the lyrics get beside the art before the column grows past it.
+    static let columnsLyricsMinHeight: CGFloat = 200
     /// The space between the Up next heading and each of its rows in the right column.
     static let upNextGap: CGFloat = Tokens.Spacing.s
 
@@ -127,6 +129,8 @@ enum NowPlayingLayout {
     /// the art is as tall as the room allows, up to `columnsMaxSide`, beside a column of at least `columnsRightMinWidth`
     /// (or 45% of the width in a narrow window), in whole points: 720 / 626 / 596 / 549 pt on a 13-inch / 11-inch Pro /
     /// 11-inch Air and iPad / mini. The pair always fits between the margins, and the art never shrinks as a window widens.
+    /// In lyrics mode the column also matches the art (its title at the art's top, its bottom row at the art's bottom),
+    /// growing past it only to give the lyrics at least `columnsLyricsMinHeight`.
     static func columnsPlan(page: CGSize, top: CGFloat, rightParts: CGFloat, rightGaps: Int, rowHeight: CGFloat,
                             headerHeight: CGFloat, upcoming: Int, lyrics: Bool = false) -> ColumnsPlan {
         let margin = columnsMargin(width: page.width)
@@ -141,7 +145,7 @@ enum NowPlayingLayout {
         let side = max(120, min(columnsMaxSide, width - minRight, room).rounded(.down))
         let right = max(0, min(columnsRightMaxWidth, width - side))
         let parts = rightParts + gaps * spacing
-        let column = lyrics ? room : min(room, max(side, parts))
+        let column = min(room, max(side, parts + (lyrics ? columnsLyricsMinHeight : 0)))
         let filler = max(0, column - parts)
         // The heading, then rows with `upNextGap` between them and above the first: header + n × (row + gap) ≤ filler.
         let fit = ((filler - headerHeight) / max(1, rowHeight + upNextGap)).rounded(.down)

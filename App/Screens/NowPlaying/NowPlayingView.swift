@@ -212,8 +212,9 @@ struct NowPlayingView: View {
     /// room in lyrics mode), the pair is centred both ways in the room below the top bar, and the top bar is as wide as
     /// the pair, so the close button sits over the art's left edge and the menu over the column's right edge.
     /// Round 35 I2 (owner, 2026-12-11, D550, D551): the views obey the plan exactly: the cover is drawn only inside its
-    /// square (`art`), the outer margins are the plan's (matching the gutter), and Up next sits on the bottom row, so any
-    /// height left over after whole rows opens between the transport and Up next rather than above the bottom row.
+    /// square (`art`), the outer margins are the plan's (matching the gutter), the column matches the art in lyrics mode
+    /// too, and Up next is centred in its room, so the height left after whole rows is shared above and below it rather
+    /// than left as one band above the bottom row.
     private func columns(_ song: Song, _ player: Player, available size: CGSize) -> some View {
         let plan = columnsPlan(player, available: size)
         let measured = ["top", "meta", "scrubber", "transport", "bottom"].allSatisfy { columnHeights[$0] != nil }
@@ -297,7 +298,7 @@ struct NowPlayingView: View {
             } else if plan.upNextRows > 0 {
                 upNextList(player.queue.upcoming(limit: plan.upNextRows), total: player.queue.upcomingCount)
                     .transition(.opacity)
-                    .frame(maxHeight: .infinity, alignment: .bottom)   // Round 35 I2 (D551)
+                    .frame(maxHeight: .infinity, alignment: .center)   // Round 35 I2 (D551)
                     .nowPlayingProbe("upNextList")
             }
         }
