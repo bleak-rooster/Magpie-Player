@@ -13,6 +13,10 @@ struct TVDiscoverCandidate: Equatable {
         case mineClaimed
         /// The user's own item, no playlist known yet (D271's "Not ready yet").
         case mine
+        /// Fix round 1 (F1, controller ruling): a playlist no item could claim that carries the name of one of the
+        /// user's own items (the one D272 withholds that item for), with songs: the user's own flow never loses its name
+        /// to another user's copy, nor vanishes under Yours, when step 0 has no evidence. Listed under Yours, no caption.
+        case mineUnclaimed
         /// Another user's item, with the playlist it claimed.
         case othersClaimed
         /// A playlist named as Aurral's that no item could claim, with songs (D202's Q1: no owner guessed); and a

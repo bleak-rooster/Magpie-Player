@@ -128,10 +128,14 @@ public struct TVDiscoverSplit: Sendable, Equatable {
         let every = mine.map(\.flow) + others
         // D181, D184: named as anyone's item (in the playlists' order; a blank name matches nothing). D182 without proof:
         // every one is Aurral's.
-        let named = DiscoverRules.flowPlaylists(flows: every, playlists: playlists).map(\.playlist)
+        // Fix round 1 (F2): the user's own plain playlist named only as other users' items is theirs (D182's "the owner's
+        // own same-named playlist"), never Aurral's: never claimed, never an old copy, never out of Playlists.
+        let anyNamed = DiscoverRules.flowPlaylists(flows: every, playlists: playlists).map(\.playlist)
+        let ownPlain = Self.usersOwnPlain(anyNamed, mine: Set(mine.map(\.flow.id)), every: every, evidence: evidence)
+        let named = anyNamed.filter { !ownPlain.contains($0.id) }
         let namedIds = Set(named.map(\.id))
         // D360–D362: step 0's claims and the old copies, on Aurral 3 only.
-        let files = Self.fileEvidence(mine: mine, others: others, named: named, evidence: evidence)
+        let files = Self.fileEvidence(status: status, every: every, named: named, evidence: evidence)
         let old: [String: String]
         switch evidence.bootstrap.map(\.isAurral3) {
         case false?: old = [:]; leftovers = [:]   // 2.13 (or a contract the phone doesn't vouch for): no old copies
@@ -148,15 +152,17 @@ public struct TVDiscoverSplit: Sendable, Equatable {
         if !every.isEmpty { provenClaims = assignment.proven }   // Z1: with no items listed nothing is reassigned
         let candidates = Self.candidates(status: status, mine: mine, others: others, current: current,
                                          claims: assignment.claims, playlists: playlists)
-        // M3 (D75): what was left out and no item is named as now stays out, as a tile of its own.
+        // M3 (D75): what was left out and no item is named as now stays out, as a tile of its own. Fix round 1 (F7): under
+        // Yours only when the music server says the signed-in user owns it.
         var kept: [TVDiscoverCandidate] = []
         var keptIds = Set<String>()
         for playlist in playlists where keeping.contains(playlist.id) && !namedIds.contains(playlist.id)
-            && keptIds.insert(playlist.id).inserted {
+            && !ownPlain.contains(playlist.id) && keptIds.insert(playlist.id).inserted {
             let key = DiscoverRules.versionKey(playlist.name)
             kept.append(TVDiscoverCandidate(
                 item: TVDiscoverItem(id: Self.keptPrefix + playlist.id, name: playlist.name, kind: .playlist, playlist: playlist),
-                rank: .unclaimedWithSongs, createdAt: nil, group: key.isEmpty ? Self.keptPrefix + playlist.id : key, yours: true))
+                rank: .unclaimedWithSongs, createdAt: nil, group: key.isEmpty ? Self.keptPrefix + playlist.id : key,
+                yours: Self.owns(playlist, evidence.navidromeUsername)))
         }
         aurralPlaylistIds = namedIds.union(keptIds)
         items = TVDiscoverOneVersion.choose(candidates + kept, yoursOnly: false)
@@ -174,26 +180,44 @@ public struct TVDiscoverSplit: Sendable, Equatable {
     // MARK: - Round 34 D1 pieces
 
     /// The phone's `readDiscoverFiles`: nil unless the bootstrap says Aurral 3 and Navidrome's paths were read, with
-    /// items listed and playlists named (no evidence otherwise). Exact names for an admin (every user's items listed), in
-    /// both orders Aurral may have used (`listedOrder`).
-    static func fileEvidence(mine: [(flow: AurralFlow, kind: TVDiscoverItem.Kind)], others: [AurralFlow], named: [Playlist],
+    /// items listed and playlists named (no evidence otherwise). Exact names only from a bootstrap read in this pass that
+    /// names an admin (fix round 1, F5), in both orders Aurral may have used (`listedOrder`).
+    static func fileEvidence(status: AurralStatus, every: [AurralFlow], named: [Playlist],
                              evidence: TVDiscoverEvidence) -> DiscoverIdentity.FileEvidence? {
-        guard evidence.bootstrap?.isAurral3 == true, let paths = evidence.paths,
-              !(mine.isEmpty && others.isEmpty), !named.isEmpty else { return nil }
-        return DiscoverIdentity.fileEvidence(bootstrap: evidence.bootstrap,
-                                             items: listedOrder(mine: mine, others: others, othersFirst: false),
-                                             playlists: named, paths: paths, exactNames: evidence.bootstrap?.user?.isAdmin == true,
-                                             alternativeOrder: listedOrder(mine: mine, others: others, othersFirst: true))
+        guard evidence.bootstrap?.isAurral3 == true, let paths = evidence.paths, !every.isEmpty, !named.isEmpty else { return nil }
+        return DiscoverIdentity.fileEvidence(bootstrap: evidence.bootstrap, items: listedOrder(status, othersFirst: false),
+                                             playlists: named, paths: paths, exactNames: evidence.exactNames,
+                                             alternativeOrder: listedOrder(status, othersFirst: true))
     }
 
-    /// The phone's `AppModel.aurralListedOrder` (fix round 1 I1 (a), fix round 3 m1), over the TV's lists: flows, then
-    /// static playlists, each kind the user's before other users' (or other users' first, the second order step 0 checks).
-    /// Another user's item is a flow when Aurral sent its recipe (a recipe is decoded for flows only).
-    static func listedOrder(mine: [(flow: AurralFlow, kind: TVDiscoverItem.Kind)], others: [AurralFlow],
-                            othersFirst: Bool) -> [AurralFlow] {
-        let myFlows = mine.filter { $0.kind == .flow }.map(\.flow), myStatic = mine.filter { $0.kind == .playlist }.map(\.flow)
-        let othersFlows = others.filter { $0.recipe != nil }, othersStatic = others.filter { $0.recipe == nil }
-        return othersFirst ? othersFlows + myFlows + othersStatic + myStatic : myFlows + othersFlows + myStatic + othersStatic
+    /// The phone's `AppModel.aurralListedOrder` (fix round 1 I1 (a), fix round 3 m1), line for line from the raw status
+    /// lists (fix round 1, F11): flows, then static playlists, each kind the user's before other users' (or other users'
+    /// first, the second order step 0 checks). Another user's item is a flow when Aurral sent its recipe.
+    static func listedOrder(_ status: AurralStatus, othersFirst: Bool) -> [AurralFlow] {
+        let othersFlows = status.othersPlaylists.filter { $0.recipe != nil }   // a recipe is decoded for flows only
+        let othersStatic = status.othersPlaylists.filter { $0.recipe == nil }
+        return othersFirst ? othersFlows + status.flows + othersStatic + status.sharedPlaylists
+            : status.flows + othersFlows + status.sharedPlaylists + othersStatic
+    }
+
+    /// Fix round 1 (F2; the phone's D182, and its M7 rule for what "may be their own playlist", `ownFileless`): of the
+    /// named playlists, the ones the music server says the signed-in user owns, with no file where Navidrome's native list
+    /// gave a path (none known: the owner alone), and named as no item of the user's own (F1 wins then: still Aurral's).
+    static func usersOwnPlain(_ named: [Playlist], mine: Set<String>, every: [AurralFlow],
+                              evidence: TVDiscoverEvidence) -> Set<String> {
+        guard let username = evidence.navidromeUsername, !username.isEmpty else { return [] }
+        let index = DiscoverRules.SameNameIndex(items: every)
+        return Set(named.filter { playlist in
+            guard owns(playlist, username) else { return false }
+            if let path = evidence.paths?[playlist.id], !path.isEmpty { return false }   // a file: Aurral's copy
+            return index.itemIds(named: playlist.name).isDisjoint(with: mine)
+        }.map(\.id))
+    }
+
+    /// The music server names `username` the playlist's owner (case-insensitively, as Navidrome signs in).
+    static func owns(_ playlist: Playlist, _ username: String?) -> Bool {
+        guard let username, !username.isEmpty, let owner = playlist.owner else { return false }
+        return owner.caseInsensitiveCompare(username) == .orderedSame
     }
 
     /// Every possible tile with its rank and name group (`TVDiscoverOneVersion`).
@@ -216,7 +240,9 @@ public struct TVDiscoverSplit: Sendable, Equatable {
         let myIds = Set(mine.map(\.flow.id))
         for item in every {
             let isMine = myIds.contains(item.id)
-            let owner = isMine ? nil : item.ownerUsername?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
+            // Fix round 1 (F6): another user's with no name Aurral gave is "someone else", never left without a caption.
+            let owner = isMine ? nil
+                : item.ownerUsername?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty ?? TVDiscoverCopy.someoneElse
             let kind = kinds[item.id] ?? .flow
             let group = groups[item.id] ?? "item:" + item.id
             if let id = claims[item.id], let playlist = byId[id] {
@@ -231,14 +257,16 @@ public struct TVDiscoverSplit: Sendable, Equatable {
             }
         }
         // D202 (Q1): a playlist named as Aurral's that no item claimed, with songs: a tile with no owner, grouped with the
-        // items it is named as (the first of their groups).
+        // items it is named as (the first of their groups). Fix round 1 (F1): one carrying the name of one of the user's
+        // own items is that name's tile for the user (above another user's copy, under Yours too), in the own item's group.
         for playlist in unclaimed {
             let items = index.itemIds(named: playlist.name)
-            let group = items.compactMap { groups[$0] }.min() ?? Self.playlistPrefix + playlist.id
+            let own = items.intersection(myIds)
+            let group = (own.isEmpty ? items : own).compactMap { groups[$0] }.min() ?? Self.playlistPrefix + playlist.id
             let kind: TVDiscoverItem.Kind = items.contains { kinds[$0] == .flow } ? .flow : .playlist
             list.append(TVDiscoverCandidate(
                 item: TVDiscoverItem(id: Self.playlistPrefix + playlist.id, name: playlist.name, kind: kind, playlist: playlist),
-                rank: .unclaimedWithSongs, createdAt: nil, group: group, yours: false))
+                rank: own.isEmpty ? .unclaimedWithSongs : .mineUnclaimed, createdAt: nil, group: group, yours: !own.isEmpty))
         }
         return list
     }

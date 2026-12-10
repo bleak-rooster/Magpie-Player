@@ -32,6 +32,8 @@ public enum TVDiscoverCopy {
     public static let noneOfYoursLine = "Flows and playlists you made show here. Choose All to see everyone\u{2019}s."
     /// D205's words under another user's tile, and what VoiceOver says for them.
     public static func madeBy(_ owner: String) -> String { "made by \(owner)" }
+    /// Fix round 1 (F6): the caption for another user's item Aurral gave no name for ("made by someone else").
+    public static let someoneElse = "someone else"
 
     public static func emptyTitle(_ kind: TVDiscoverItem.Kind) -> String {
         kind == .flow ? "No songs in this flow yet" : "No songs in this playlist yet"

@@ -113,8 +113,8 @@ private let navidrome = [
     }
 
     /// D202/D272: a name two users' items share, without the owner prefix, is claimed by neither: the item gets no row of
-    /// its own and nothing is listed under Yours. Round 34 D1: the playlist is Discover's tile for the name under All (no
-    /// owner guessed) and leaves Playlists.
+    /// its own. Round 34 D1: the playlist is Discover's tile for the name under All (no
+    /// owner guessed) and leaves Playlists; fix round 1 (F1): it carries jordan's own item's name, so it is under Yours too.
     @Test func aSharedNameClaimsNothing() {
         var status = AurralStatus(flows: [
             AurralFlow(id: "f1", name: "Chill", ownerUserId: 1, ownerUsername: "jordan"),
@@ -123,7 +123,7 @@ private let navidrome = [
         status = status.scoped(to: jordan)
         let lists = [playlist("p1", "Chill"), playlist("p4", "Road Trip")]
         let split = TVDiscoverSplit(status: status, playlists: lists)
-        #expect(split.yours.isEmpty)
+        #expect(split.yours.map(\.id) == [TVDiscoverSplit.playlistPrefix + "p1"])
         #expect(split.items.map(\.id) == [TVDiscoverSplit.playlistPrefix + "p1"])
         #expect(split.items.first?.owner == nil)
         #expect(split.aurralPlaylistIds == ["p1"])

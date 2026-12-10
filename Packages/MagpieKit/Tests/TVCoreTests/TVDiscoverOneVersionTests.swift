@@ -182,8 +182,8 @@ extension TVDiscoverOwnersBugTests {
     }
 
     /// Aurral 2.13 (contract 1): no step 0, the name rules only. jordan's and sam's "Chill" tie, so neither claims;
-    /// still nothing is hidden: one tile for the name under All, both copies out of Playlists, none under Yours (no
-    /// owner is guessed), and no old copies.
+    /// still nothing is hidden: one tile for the name, both copies out of Playlists, and no old copies. Fix round 1
+    /// (F1): the copy carries jordan's own item's name, so it is jordan's tile under All and Yours, with no caption.
     @Test func aurral213TieIsOneTileUnderAll() {
         let status = AurralStatus(flows: [item("f1", "Chill", owner: 1, "jordan", day: 1),
                                           item("o1", "Chill", owner: 2, "sam", day: 2)]).scoped(to: jordan)
@@ -194,7 +194,7 @@ extension TVDiscoverOwnersBugTests {
         #expect(split.items.count == 1)
         #expect(split.items.first?.playlist?.id == "p1")
         #expect(split.items.first?.owner == nil)
-        #expect(split.yours.isEmpty)
+        #expect(split.yours.map { $0.playlist?.id } == ["p1"])
         #expect(split.playlistsShown(lists).map(\.id) == ["p3"])
         #expect(split.leftovers == [:], "2.13 has no old copies")
     }
@@ -224,14 +224,116 @@ extension TVDiscoverOwnersBugTests {
         #expect(split.provenClaims?["f5"] == nil, "a name-only claim is never saved")
     }
 
-    /// A failed bootstrap or native read is no evidence: no step 0, the name rules decide, nothing fails.
+    /// A failed bootstrap or native read is no evidence: no step 0, the name rules decide, nothing fails. Fix round 1
+    /// (F1): jordan's own flows still win their names: the bare-named copy no item could claim carries jordan's item's
+    /// name, so it is jordan's tile (no caption) under All and Yours, never sam's or alex's "<owner> - <name>" copy.
+    /// Covered: Aurral 2.13, a failed bootstrap, a failed native read, a first read with nothing saved.
     @Test func aFailedEvidenceReadIsNoEvidence() {
-        for evidence in [TVDiscoverEvidence(bootstrap: aurral3, paths: nil), TVDiscoverEvidence(bootstrap: nil, paths: OwnersServer.paths)] {
+        let cases: [(String, TVDiscoverEvidence)] = [
+            ("2.13", TVDiscoverEvidence(bootstrap: aurral213, paths: nil)),
+            ("failed bootstrap", TVDiscoverEvidence(bootstrap: nil, paths: OwnersServer.paths)),
+            ("failed native read", TVDiscoverEvidence(bootstrap: aurral3, paths: nil)),
+            ("first read, nothing saved", .none),
+        ]
+        let wins = ["weekly flow": "p1", "daily mix": "p3", "chill": "p5", "top 40": "p7", "fresh finds today": "p9"]
+        for (label, evidence) in cases {
             let split = TVDiscoverSplit(status: OwnersServer.status(), playlists: OwnersServer.playlists, evidence: evidence)
-            #expect(split.items.count == 6, "one per name under All, as without evidence")
-            #expect(split.yours.map(\.id) == ["f5"], "only the name no one else uses is surely jordan's")
-            #expect(split.playlistsShown(OwnersServer.playlists).map(\.id) == ["p10"])
-            #expect(split.leftovers?.isEmpty ?? true)
+            for show in [TVPlaylistShow.all, .yours] {
+                let tiles = split.items(for: show)
+                for (name, id) in wins {
+                    let tile = tiles.first { DiscoverRules.versionKey($0.name.replacingOccurrences(of: "jordan - ", with: ""))
+                        == DiscoverRules.versionKey(name) }
+                    #expect(tile?.playlist?.id == id, "\(label), \(show): \(name)")
+                    #expect(tile?.owner == nil, "\(label), \(show): \(name) is jordan's")
+                }
+            }
+            let reachable = Set(split.yours.compactMap { $0.playlist?.id })
+            #expect(reachable.isSuperset(of: ["p1", "p3", "p5", "p7", "p9"]), "\(label): jordan's own copies are reachable")
+            #expect(split.items.count == 6, "\(label): one per name under All")
+            #expect(split.items.first { $0.playlist?.id == "p11" }?.owner == "sam", "\(label)")
+            #expect(split.playlistsShown(OwnersServer.playlists).map(\.id) == ["p10"], "\(label)")
+            #expect(split.leftovers?.isEmpty ?? true, "\(label)")
         }
+    }
+}
+
+/// Round 34 D1 fix round 1 (task and security reviews): F1, F2, F5, F6, F7.
+@Suite struct TVDiscoverFixRound1Tests {
+    /// sam's "Road Trip" flow (Aurral 3 file "sam - Road Trip") and jordan's own Navidrome playlist "Road Trip" (made
+    /// in Navidrome: no file, owned by jordan).
+    private func samsRoadTrip() -> (AurralStatus, [Playlist], [String: String]) {
+        let status = AurralStatus(flows: [
+            item("f1", "Weekly Flow", owner: 1, "jordan", day: 1),
+            item("o6", "Road Trip", owner: 2, "sam", day: 2),
+        ]).scoped(to: jordan)
+        let lists = [playlist("p1", "Weekly Flow"), playlist("p12", "Road Trip"),
+                     playlist("p10", "Road Trip", owner: "jordan")]
+        let paths = ["p1": "/music/_playlists/Weekly Flow.m3u", "p12": "/music/_playlists/Road Trip.m3u", "p10": ""]
+        return (status, lists, paths)
+    }
+
+    /// F2: the user's own plain playlist sharing a name with another user's Aurral item stays in Playlists: not an old
+    /// copy, not claimed by that item, not a tile; with Aurral 3's paths and without, under All and Yours.
+    @Test func theUsersOwnPlainPlaylistStaysInPlaylists() {
+        let (status, lists, paths) = samsRoadTrip()
+        for evidence in [TVDiscoverEvidence(bootstrap: aurral3, paths: paths, navidromeUsername: "jordan"),
+                         TVDiscoverEvidence(bootstrap: aurral213, paths: nil, navidromeUsername: "jordan"),
+                         TVDiscoverEvidence(navidromeUsername: "jordan")] {
+            let split = TVDiscoverSplit(status: status, playlists: lists, evidence: evidence)
+            #expect(split.playlistsShown(lists).map(\.id) == ["p10"], "jordan's own Road Trip stays in Playlists")
+            #expect(split.leftovers?["p10"] == nil, "never an old copy")
+            #expect(split.provenClaims?["o6"] != "p10", "never claimed by sam's item")
+            for show in [TVPlaylistShow.all, .yours] {
+                #expect(!split.items(for: show).contains { $0.playlist?.id == "p10" }, "not a Discover tile")
+            }
+            #expect(split.items.first { $0.id == "o6" }?.playlist?.id == "p12", "sam's own copy is sam's tile")
+        }
+    }
+
+    /// F2 with F1: a plain playlist named as one of the user's own items is still Aurral's (out of Playlists).
+    @Test func aPlainPlaylistNamedAsTheUsersOwnItemIsStillAurrals() {
+        let status = AurralStatus(flows: [item("f1", "Mix", owner: 1, "jordan", day: 1)]).scoped(to: jordan)
+        let lists = [playlist("p1", "Mix", owner: "jordan")]
+        let split = TVDiscoverSplit(status: status, playlists: lists,
+                                    evidence: TVDiscoverEvidence(bootstrap: aurral213, navidromeUsername: "jordan"))
+        #expect(split.playlistsShown(lists).isEmpty)
+        #expect(split.yours.map { $0.playlist?.id } == ["p1"])
+    }
+
+    /// F5: a bootstrap kept from an earlier read gives only the contract: a user listed as not an admin now is matched
+    /// by their own "<username> - <name>" forms, never by the bare file an admin's names would give them.
+    @Test func aKeptBootstrapNeverGivesExactNames() {
+        let member = AurralUser(id: 1, username: "jordan", role: "user")
+        let status = AurralStatus(flows: [item("f1", "Weekly Flow", owner: 1, "jordan", day: 5)]).scoped(to: member)
+        let lists = [playlist("p1", "Weekly Flow"), playlist("p2", "jordan - Weekly Flow")]
+        let paths = ["p1": "/music/_playlists/Weekly Flow.m3u", "p2": "/music/_playlists/jordan - Weekly Flow.m3u"]
+        let kept = TVDiscoverSplit(status: status, playlists: lists,
+                                   evidence: TVDiscoverEvidence(bootstrap: aurral3, bootstrapIsFresh: false, paths: paths))
+        #expect(kept.provenClaims?["f1"] == "p2")
+        let fresh = TVDiscoverSplit(status: status, playlists: lists,
+                                    evidence: TVDiscoverEvidence(bootstrap: aurral3, bootstrapIsFresh: true, paths: paths))
+        #expect(fresh.provenClaims?["f1"] == "p1", "an admin's fresh bootstrap: the exact names (the old behaviour)")
+    }
+
+    /// F6: another user's tile with no owner name says "someone else", on screen and to VoiceOver.
+    @Test func anOwnerWithNoNameIsSomeoneElse() throws {
+        var nameless = AurralFlow(id: "o7", name: "Late Night", ownerUserId: 2, ownerUsername: "  ")
+        nameless.createdAt = Date(timeIntervalSince1970: 0)
+        let status = AurralStatus(flows: [nameless]).scoped(to: jordan)
+        let split = TVDiscoverSplit(status: status, playlists: [playlist("p1", "Late Night", songs: 4)])
+        let tile = try #require(split.items.first { $0.id == "o7" })
+        #expect(tile.owner == "someone else")
+        #expect(tile.accessibilityLabel == "Playlist, Late Night, 4 songs, made by someone else")
+    }
+
+    /// F7: a D75 kept tile is under Yours only when the music server says the signed-in user owns the playlist.
+    @Test func aKeptTileIsYoursOnlyWhenYouOwnIt() {
+        let status = AurralStatus(flows: [item("f1", "Monday Flow", owner: 1, "jordan", day: 1)]).scoped(to: jordan)
+        let lists = [playlist("p1", "Weekly Flow", owner: "jordan"), playlist("p2", "sam - Late Night", owner: "admin")]
+        let split = TVDiscoverSplit(status: status, playlists: lists, keeping: ["p1", "p2"],
+                                    evidence: TVDiscoverEvidence(navidromeUsername: "Jordan"))
+        let all: Set<String> = Set(split.items.compactMap { $0.playlist?.id })
+        #expect(all.isSuperset(of: ["p1", "p2"]), "both under All")
+        #expect(split.yours.compactMap { $0.playlist?.id } == ["p1"], "only jordan's under Yours")
     }
 }
