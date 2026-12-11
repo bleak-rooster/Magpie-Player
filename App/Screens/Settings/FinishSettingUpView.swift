@@ -124,7 +124,9 @@ struct FinishSettingUpView: View {
         case .newMusicRoot:
             StepLabel(step: step, state: done ? .done : .toDo,
                       detail: model.lidarrSetup?.rootFolderPath ?? FinishSettingUpCopy.toDo(step, changesAllowed: model.changesAllowed))
-            NewMusicRootControl(id: "setup-root")
+            if case .chosen = model.newMusicRootRow {} else {   // chosen with nothing else to change to: the row says it
+                NewMusicRootControl(id: "setup-root")
+            }
         case .findsFolder:
             NavigationLink { FindsSetupView(fromChecklist: true) } label: {
                 StepLabel(step: step, state: done ? .done : .toDo,
