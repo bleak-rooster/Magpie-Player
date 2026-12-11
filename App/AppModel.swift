@@ -1344,6 +1344,7 @@ final class AppModel {
         adoptOnlyRoot(audit)
         adoptFindTag(audit)
         adoptLosslessProfile(audit)
+        await adoptFoundSetUp(audit, from: client, scope: scope)   // Round 36 F1 (D561): another device's, by reads
         rebuildRunner()
         return audit
     }
@@ -1359,6 +1360,7 @@ final class AppModel {
             adoptOnlyRoot(audit)
             adoptFindTag(audit)
             adoptLosslessProfile(audit)
+            await adoptFoundSetUp(audit, from: client, scope: scope)   // Round 36 F1 (D561): another device's, by reads
         }
         return audit
     }

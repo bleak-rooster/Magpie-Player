@@ -15,6 +15,10 @@ import SwiftUI
 struct HomeView: View {
     @Environment(AppModel.self) private var model
     @State private var editsHome = false
+    /// Round 36 F1 (D562): the card's sheets live here, not on the card, so finishing the last step (which removes the
+    /// card) doesn't pull Settings away before its "All set".
+    @State private var finishConnect = false
+    @State private var finishSettings = false
     /// The chip picked (not saved: Home opens on All).
     @State private var filter: HomeFilter = .all
     /// Round 28 O3 (D340): offline, the quick grid's tiles that open on the phone; nil online.
@@ -78,6 +82,8 @@ struct HomeView: View {
         .sheet(isPresented: $editsHome) {
             LayoutEditorSheet(doneIdentifier: "home-edit-done") { HomeLayoutView() }
         }
+        .sheet(isPresented: $finishConnect) { ConnectLidarrView() }   // Round 36 F1 (D562)
+        .sheet(isPresented: $finishSettings) { SettingsView(opening: SettingsPage.finishSettingUp(model.tryAvailability)) }
     }
 
     private var content: some View {
@@ -85,7 +91,7 @@ struct HomeView: View {
             OfflineNoticeRow()   // round 28 O3 fix round 1 (design H5): at accessibility sizes, it scrolls away
             LibrarySignedOutBanner().padding(.horizontal, Tokens.Spacing.margin)   // Round 29 E2 (E1's D378 on Home)
             if !model.isOffline, model.homeShowsFinishSettingUp {   // final fix 2 B-M2; Round 29 E2 (D387)
-                FinishSettingUpCard()
+                FinishSettingUpCard(showsConnect: $finishConnect, showsSettings: $finishSettings)
                     .padding(.horizontal, Tokens.Spacing.margin)
             }
             SlskdOutageBanner().padding(.horizontal, Tokens.Spacing.margin)   // R24 (D219): slskd stayed disconnected
@@ -302,8 +308,9 @@ enum HomeCopy {
 private struct FinishSettingUpCard: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var showsConnect = false
-    @State private var showsSettings = false
+    /// Round 36 F1 (D562): HomeView's, which presents them (the card goes as soon as nothing is left).
+    @Binding var showsConnect: Bool
+    @Binding var showsSettings: Bool
     private let themed = Themed()
 
     var body: some View {
@@ -338,8 +345,6 @@ private struct FinishSettingUpCard: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("finish-setting-up")
-        .sheet(isPresented: $showsConnect) { ConnectLidarrView() }
-        .sheet(isPresented: $showsSettings) { SettingsView(opening: SettingsPage.finishSettingUp(model.tryAvailability)) }
     }
 }
 

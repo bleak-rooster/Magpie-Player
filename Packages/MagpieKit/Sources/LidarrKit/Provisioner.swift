@@ -205,35 +205,56 @@ public struct Provisioner: Sendable {
         return try await Self.create(gate, "qualityprofile", try Self.anyFormatBody(schema: schema), spec.name)
     }
 
-    public func ensure(gate: LidarrWriteGate, client: LidarrClient) async throws -> ProvisionResult {
-        // 1. Read everything and decide, so a conflict stops the run before any write.
+    /// Step 1 of `ensure`: what Lidarr already has (by exact name, reused only when its settings match) and what is missing.
+    private struct Plan {
+        var qualityIds: [String: Int] = [:], metadataIds: [String: Int] = [:], tagIds: [String: Int] = [:]
+        var qualityToCreate: [QualitySpec] = [], metadataToCreate: [MetadataSpec] = [], tagsToCreate: [String] = []
+        var isComplete: Bool { qualityToCreate.isEmpty && metadataToCreate.isEmpty && tagsToCreate.isEmpty }
+    }
+
+    /// Reads only. A same-named profile set up differently throws `.conflict` before anything is decided.
+    private func plan(_ client: LidarrClient) async throws -> Plan {
         let existingQuality = try await client.json("qualityprofile").arrayValue ?? []
         let existingMetadata = try await client.json("metadataprofile").arrayValue ?? []
         let tags = try await client.tags()
-
-        var qualityIds: [String: Int] = [:], metadataIds: [String: Int] = [:], tagIds: [String: Int] = [:]
-        var qualityToCreate: [QualitySpec] = [], metadataToCreate: [MetadataSpec] = [], tagsToCreate: [String] = []
-
+        var plan = Plan()
         for spec in Self.qualitySpecs {
             if let found = try Self.existing(named: spec.name, in: existingQuality) {
                 guard Self.matches(found, spec) else { throw ProvisionError.conflict(spec.name) }
-                qualityIds[spec.name] = found["id"]?.intValue
+                plan.qualityIds[spec.name] = found["id"]?.intValue
             } else {
-                qualityToCreate.append(spec)
+                plan.qualityToCreate.append(spec)
             }
         }
         for spec in Self.metadataSpecs {
             if let found = try Self.existing(named: spec.name, in: existingMetadata) {
                 guard Self.matches(found, spec) else { throw ProvisionError.conflict(spec.name) }
-                metadataIds[spec.name] = found["id"]?.intValue
+                plan.metadataIds[spec.name] = found["id"]?.intValue
             } else {
-                metadataToCreate.append(spec)
+                plan.metadataToCreate.append(spec)
             }
         }
         for label in [Self.magpieTag, Self.findTag] {
             // Lidarr stores tag labels lower-cased; the same label is the same tag.
-            if let tag = tags.first(where: { $0.label.lowercased() == label }) { tagIds[label] = tag.id } else { tagsToCreate.append(label) }
+            if let tag = tags.first(where: { $0.label.lowercased() == label }) { plan.tagIds[label] = tag.id } else { plan.tagsToCreate.append(label) }
         }
+        return plan
+    }
+
+    /// Round 36 F1 (owner, 2026-12-12; D561): Magpie's set-up another device (the iPhone) already made in this Lidarr,
+    /// found by reads only: every profile and both tags `ensure` would reuse, by exact name and the same settings. Nil
+    /// while anything is missing (never half adopted: "Set up Magpie in Lidarr" makes what's missing, through the gate).
+    /// A same-named profile set up differently throws `.conflict`, as `ensure` does. Takes no gate: it can't write.
+    public func found(client: LidarrClient) async throws -> ProvisionResult? {
+        let plan = try await plan(client)
+        guard plan.isComplete else { return nil }
+        return try Self.result(plan, created: [])
+    }
+
+    public func ensure(gate: LidarrWriteGate, client: LidarrClient) async throws -> ProvisionResult {
+        // 1. Read everything and decide, so a conflict stops the run before any write.
+        var plan = try await plan(client)
+        let qualityToCreate = plan.qualityToCreate, metadataToCreate = plan.metadataToCreate, tagsToCreate = plan.tagsToCreate
 
         // 2. Build every body from the schemas before the first write.
         var qualityBodies: [(String, JSONValue)] = []
@@ -250,29 +271,32 @@ public struct Provisioner: Sendable {
         // 3. Create what is missing, through the gate (throws `.disabled` before the first write when off).
         var created: [String] = []
         for (name, body) in qualityBodies {
-            qualityIds[name] = try await Self.create(gate, "qualityprofile", body, name)
+            plan.qualityIds[name] = try await Self.create(gate, "qualityprofile", body, name)
             created.append(name)
         }
         for (name, body) in metadataBodies {
-            metadataIds[name] = try await Self.create(gate, "metadataprofile", body, name)
+            plan.metadataIds[name] = try await Self.create(gate, "metadataprofile", body, name)
             created.append(name)
         }
         for label in tagsToCreate {
-            tagIds[label] = try await Self.create(gate, "tag", .object(["label": .string(label)]), label)
+            plan.tagIds[label] = try await Self.create(gate, "tag", .object(["label": .string(label)]), label)
             created.append(label)
         }
+        return try Self.result(plan, created: created)
+    }
 
+    private static func result(_ plan: Plan, created: [String]) throws -> ProvisionResult {
         func id(_ table: [String: Int], _ name: String) throws -> Int {
             guard let id = table[name] else { throw ProvisionError.unexpectedResponse(name) }
             return id
         }
         return ProvisionResult(
-            fastStartProfileId: try id(qualityIds, Self.fastStartName),
-            losslessProfileId: try id(qualityIds, Self.losslessName),
-            findsMetadataProfileId: try id(metadataIds, Self.findsMetadataName),
-            albumsEPsMetadataProfileId: try id(metadataIds, Self.albumsEPsMetadataName),
-            magpieTagId: try id(tagIds, Self.magpieTag),
-            findTagId: try id(tagIds, Self.findTag),
+            fastStartProfileId: try id(plan.qualityIds, fastStartName),
+            losslessProfileId: try id(plan.qualityIds, losslessName),
+            findsMetadataProfileId: try id(plan.metadataIds, findsMetadataName),
+            albumsEPsMetadataProfileId: try id(plan.metadataIds, albumsEPsMetadataName),
+            magpieTagId: try id(plan.tagIds, magpieTag),
+            findTagId: try id(plan.tagIds, findTag),
             created: created)
     }
 

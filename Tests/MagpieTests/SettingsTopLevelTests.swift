@@ -59,12 +59,14 @@ import UIKit
         #expect(AboutView.version.hasPrefix("\(AppModel.marketingVersion) ("))
     }
 
-    /// Finish setting up's Review and Try's Open Settings land on the Lidarr page; with only Finds left, on Finds
-    /// set-up.
+    /// Finish setting up's Review: round 36 F1 (D560) the checklist of the steps left, whatever is left (it was the
+    /// Lidarr page, or Finds set-up on top of it).
     @Test func entryPointsOpenTheirPage() {
-        #expect(SettingsPage.finishSettingUp(.changesOff) == [.lidarr])
-        #expect(SettingsPage.finishSettingUp(.addressNotAllowed) == [.lidarr])
-        #expect(SettingsPage.finishSettingUp(.available(.standard)) == [.lidarr, .findsSetup])
+        #expect(SettingsPage.finishSettingUp(.changesOff) == [.setUpChecklist])
+        #expect(SettingsPage.finishSettingUp(.addressNotAllowed) == [.setUpChecklist])
+        #expect(SettingsPage.finishSettingUp(.available(.standard)) == [.setUpChecklist])
+        #expect(!SettingsPage.topLevel(on: .phone).contains(.setUpChecklist), "not a top-level row")
+        #expect(SettingsView.identifier(.setUpChecklist) == "settings-finish-setting-up")
     }
 
     /// Round 13 item 14: "Accounts & Servers" near the top, one row per service in the owner's order, each opening

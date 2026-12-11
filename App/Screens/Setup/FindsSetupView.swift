@@ -20,6 +20,8 @@ struct FindsSetupView: View {
     @State private var navidromePrefix = ""
 
     private var setup: FindsSetup? { model.findsSetup }
+    /// Round 36 F1 (D560): opened from the checklist, whose steps are what's left: its button goes back there.
+    var fromChecklist = false
 
     var body: some View {
         Form {
@@ -40,10 +42,12 @@ struct FindsSetupView: View {
             if !model.findsSetUpSteps.isEmpty {   // Round 34 L1 (D542): and a way to them
                 Section {
                     Button {
-                        LidarrPageFocus.shared.target = model.findsSetUpSteps.contains(.allowChanges) ? .allowChanges : .setUp
-                        dismiss()   // back to the Lidarr page: Finds always opens on top of it
+                        if !fromChecklist {
+                            LidarrPageFocus.shared.target = model.findsSetUpSteps.contains(.allowChanges) ? .allowChanges : .setUp
+                        }
+                        dismiss()   // back to the Lidarr page (Finds opens on top of it), or to the checklist
                     } label: {
-                        Label(FindsCopy.goToSetUp, systemImage: "arrow.uturn.backward")
+                        Label(fromChecklist ? FindsCopy.backToChecklist : FindsCopy.goToSetUp, systemImage: "arrow.uturn.backward")
                     }
                     .accessibilityIdentifier("finds-go-set-up")
                 }
@@ -164,6 +168,14 @@ struct FindsSetupView: View {
                     .accessibilityIdentifier("finds-library-\(library.id)")
                 }
                 if libraries.isEmpty { Text("No libraries found").foregroundStyle(.secondary) }
+                // Round 36 F1 (D564): none at the Finds folder's path: missing in Navidrome, or another path. Say both.
+                if model.findsLibraryMissing(in: libraries), let root = setup?.findsRoot {
+                    Label(FindsCopy.libraryMissing(root), systemImage: "questionmark.folder")
+                        .font(.footnote)
+                        .accessibilityIdentifier("finds-library-missing")
+                    Button(FinishSettingUpCopy.tryAgain) { Task { await loadLibraries() } }
+                        .accessibilityIdentifier("finds-library-reload")
+                }
             } else if let librariesError {
                 Text(librariesError).font(.footnote)
                 Button("Try again") { Task { await loadLibraries() } }
