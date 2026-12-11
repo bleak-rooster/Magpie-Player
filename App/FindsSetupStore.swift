@@ -114,10 +114,18 @@ enum FindsCopy {
     }
     /// The Finds page's button to those steps (D542).
     static let goToSetUp = "Go to Settings \u{203A} Lidarr"
+    /// Round 36 F1 (D560): the same button on a Finds page opened from the checklist.
+    static let backToChecklist = "Back to Finish setting up"
     /// Round 34 L1 (D540): Lidarr was read and has no root folder: what to do, never the bare fact.
     static let noRootFolder = "Lidarr has no root folder yet. Add one in Lidarr \u{203A} Settings \u{203A} Media Management, then come back."
     static let librariesForbidden = "Sign in to your music server with an admin account to choose the library."
     static let librariesFailed = "Couldn't read your music server's libraries. Try again."
+    /// Round 36 F1 (D564): the libraries were read, and none is at the Finds folder's path: missing in Navidrome, or seen
+    /// there at another path (the mapping). Both, and what to do; the page offers Try Again beside it.
+    static func libraryMissing(_ root: String) -> String {
+        "None of these is the folder \(root). If your music server sees it at another path, choose its library and say how "
+            + "the paths match. If it has no library for it yet, add one in Navidrome, then try again."
+    }
 }
 
 /// One saved Finds setup per Lidarr instance and Navidrome account (`magpie.finds.<lidarr>.<navidrome>`).

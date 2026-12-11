@@ -10,6 +10,8 @@ enum SettingsPage: Hashable {
     case lidarrDownloads
     /// Lidarr âº Finds.
     case findsSetup
+    /// Round 36 F1 (D560): Home's "Finish setting up" › Review: every step left on this device, each done in place.
+    case setUpChecklist
     /// Round 23 (D192): the optional slskd connection, Soulseek (slskd). Round 24 (D216): its own row, the fifth under
     /// Accounts & Servers (it was a page of Lidarr's).
     case slskd
@@ -34,10 +36,9 @@ enum SettingsPage: Hashable {
 
     static func topLevel(on device: DeviceCopy.Device) -> [SettingsPage] { accountsAndServers + preferences(on: device) }
 
-    /// Home's "Finish setting up" âº Review: Lidarr while Try isn't available yet, else Finds set-up (the step left).
-    static func finishSettingUp(_ availability: TryAvailability) -> [SettingsPage] {
-        if case .available = availability { [.lidarr, .findsSetup] } else { [.lidarr] }
-    }
+    /// Home's "Finish setting up" › Review. Round 36 F1 (D560): always the checklist of the steps left on this device
+    /// (it was the Lidarr page, or Finds set-up on top of it, where the steps left were further down and unnamed).
+    static func finishSettingUp(_ availability: TryAvailability) -> [SettingsPage] { [.setUpChecklist] }
 }
 
 /// Settings (replaces the Library account menu): one short list of pages that fits one screen at the default text
@@ -134,7 +135,7 @@ struct SettingsView: View {
             SettingsRow(title: "Appearance", symbol: "paintpalette", summary: SettingsSummary(SettingsSummaries.appearance(model.theme)))
         case .about:
             SettingsRow(title: "About", symbol: "info.circle", summary: SettingsSummary(AboutView.summary))
-        case .lidarrDownloads, .findsSetup:
+        case .lidarrDownloads, .findsSetup, .setUpChecklist:
             EmptyView()   // not top-level rows
         }
     }
@@ -153,6 +154,7 @@ struct SettingsView: View {
         case .lidarrDownloads: LidarrDownloadsView()
         case .about: AboutView()
         case .findsSetup: FindsSetupView()
+        case .setUpChecklist: FinishSettingUpView(dismissSettings: { dismiss() })   // Round 36 F1 (D560)
         case .slskd: SlskdSettingsView()
         }
     }
@@ -172,6 +174,7 @@ struct SettingsView: View {
         case .lidarrDownloads: "settings-lidarr-downloads"
         case .about: "settings-about"
         case .findsSetup: "settings-finds"
+        case .setUpChecklist: "settings-finish-setting-up"
         case .slskd: "settings-slskd"
         }
     }

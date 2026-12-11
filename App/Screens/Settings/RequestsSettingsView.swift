@@ -28,6 +28,9 @@ struct RequestsSettingsView: View {
             if model.isOffline {
                 Section { OfflineNotice() }   // just above the Lidarr sections it disables
             }
+            if let left = model.setUpChecklist?.left, !left.isEmpty, !model.isOffline {   // Round 36 F1 (D560)
+                Section { FinishSettingUpLink(left: left.count) }
+            }
             if model.lidarrStepsAside {   // Round 29 E4 (D391): Lidarr's page steps aside in Aurral only
                 StepsAsideNotice(service: .lidarr)
             } else {
@@ -207,45 +210,8 @@ struct RequestsSettingsView: View {
     }
 
     /// Round 35 L2 (D555, D557): what the row shows is `AppModel.newMusicRootRow` (the confirmed Finds folder is never
-    /// also where new music goes, G2).
-    @ViewBuilder private var rootPicker: some View {
-        switch model.newMusicRootRow {
-        case .choose(let roots, let chosen):
-            Picker("New music goes to", selection: Binding(
-                get: { model.lidarrSetup?.rootFolderPath ?? "" },
-                set: { if !$0.isEmpty { model.chooseRoot($0) } })) {
-                if chosen == nil { Text("Choose…").tag("") }
-                ForEach(roots, id: \.self) { Text(model.newMusicRootLabel($0)).tag($0) }   // fix round 1 (M2): marked
-            }
-            .accessibilityIdentifier("settings-root")
-        case .use(let root):   // fix round 1 (D555): the one root left, one deliberate tap
-            Button { model.chooseRoot(root) } label: {
-                LabeledContent("New music goes to") {
-                    Label(NewMusicRootCopy.use(model.newMusicRootLabel(root)), systemImage: "folder.badge.plus")
-                }
-            }
-            .accessibilityIdentifier("settings-root-use")
-        case .chosen(let root):
-            LabeledContent("New music goes to", value: root)
-        case .unread(let reach):   // Round 34 L1 (D540): not read here, and why
-            LabeledContent("New music goes to") {
-                Label(LidarrReachCopy.short(reach), systemImage: LidarrReachCopy.symbol(reach))
-            }
-            .accessibilityIdentifier("settings-root-unread")
-        case .noRoot:   // read, and Lidarr has none: what to do (D540)
-            LabeledContent("New music goes to") {
-                Label(LidarrPageCopy.noRoot, systemImage: "folder.badge.questionmark")
-            }
-            .accessibilityIdentifier("settings-root-none")
-        case .onlyFinds:   // Round 35 L2 (D557): read, and its only folder is the Finds folder
-            LabeledContent("New music goes to") {
-                Label(LidarrPageCopy.onlyFinds, systemImage: "folder.badge.questionmark")
-            }
-            .accessibilityIdentifier("settings-root-none")
-        case nil:
-            EmptyView()
-        }
-    }
+    /// also where new music goes, G2). Round 36 F1: drawn by `NewMusicRootControl`, which the checklist shares.
+    private var rootPicker: some View { NewMusicRootControl() }
 
     private func provision() async {
         provisioning = true
@@ -267,7 +233,7 @@ struct RequestsSettingsView: View {
             "Lidarr already has a profile called \u{201C}\(name)\u{201D} set up differently. Magpie won't change it; rename it in Lidarr, then try again."
         case ProvisionError.schemaMissing(let what): "This Lidarr doesn't offer \(what), which Magpie needs."
         case LidarrError.unauthorized: LidarrConnectCopy.badKey
-        default: "Couldn't reach Lidarr. Try again in a moment."
+        default: FinishSettingUpCopy.notReached   // Round 36 F1: one line, here and on the checklist
         }
     }
 }
