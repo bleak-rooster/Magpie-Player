@@ -4,10 +4,12 @@ import XCTest
 /// Round 36 F1 (owner, 2026-12-12: "Ensure that everything can be completed easily from the review settings option and
 /// that it updates accordingly"). Home's "Finish setting up" › Review opens the checklist, and every step is done there,
 /// against the local dev stack (Navidrome + Lidarr on 127.0.0.1, roots /music/library and /music/samples, libraries the
-/// same paths): Allow changes, Set Up Magpie in Lidarr (only while the dev Lidarr lacks Magpie's tags; otherwise it is
-/// found, by reads, D561), New music goes to, and the optional Finds folder and library on the Finds page. Each row turns
-/// Done; "All set" and Done close Settings; Home's card has gone, without a relaunch. iPad and iPhone. Guard G0: localhost
-/// only. Writes only to the dev Lidarr (Magpie's two tags, through the gate, when missing).
+/// same paths): Allow changes, Set Up Magpie in Lidarr (only while the dev Lidarr lacks some of Magpie's profiles or
+/// tags; otherwise it is found, by reads, D561), New music goes to, and the optional Finds folder and library on the Finds
+/// page. Each row turns Done; "All set" and Done close Settings; Home's card has gone, without a relaunch. iPad and iPhone.
+/// Guard G0: localhost only. Review L3: it writes only to the dev Lidarr, through the gate, and only what's missing there:
+/// on a fresh dev Lidarr (after `dev/reset.sh`, then `dev/bootstrap.sh`; bootstrap alone keeps what is there) that is
+/// Magpie's four profiles and two tags; once they exist, nothing.
 final class FinishSettingUpUITests: XCTestCase {
     private struct DevStack {
         var url: String, user: String, password: String, lidarr: String, lidarrKey: String

@@ -315,8 +315,9 @@ import Testing
 
     // MARK: - Review minors
 
-    /// FLOWS §3g (round 36, D561): "Set-up is found by reads … Finds reads "Not finished" until this device knows Magpie's
-    /// profiles and both tags: found by reads when another device made them, or made here by "Set up Magpie in Lidarr"."
+    /// FLOWS §3g (round 36, D561): "Set-up is found by reads: Finds reads "Not finished" until this device knows Magpie's
+    /// profiles and both tags: found by reads when another device made them (… nothing is written), or made here by "Set
+    /// up Magpie in Lidarr" (…). Until then nothing goes into Finds."
     /// Before the read finds them (Lidarr not answering) Finds isn't in use; once read, it is, with Allow changes off and
     /// set-up never tapped, and nothing written.
     @Test func docClaim_setUpIsFoundByReadsNotRunAgain() async throws {
