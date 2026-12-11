@@ -163,6 +163,58 @@ private func allowed(_ profile: JSONValue, _ field: String, _ key: String) -> Se
         #expect(caseOnly.posts.isEmpty)
     }
 
+    // MARK: - Round 36 F1 (D561): another device's set-up, found by reads only
+
+    /// What another device's "Set up Magpie in Lidarr" made is found by exact name and settings, by reads only: the same
+    /// ids `ensure` would return, nothing posted, no gate needed (it takes none).
+    @Test func foundReadsAnotherDevicesSetUpWithoutWriting() async throws {
+        let fake = FakeLidarr()
+        let (client, _) = makeClient(fake.transport)
+        let gate = await GateEnv().gate(client, enabled: true)
+        let made = try await Provisioner().ensure(gate: gate, client: client)   // the other device
+        let posts = fake.posts.count
+
+        let found = try #require(try await Provisioner().found(client: client))
+        #expect(found.fastStartProfileId == made.fastStartProfileId)
+        #expect(found.losslessProfileId == made.losslessProfileId)
+        #expect(found.findsMetadataProfileId == made.findsMetadataProfileId)
+        #expect(found.albumsEPsMetadataProfileId == made.albumsEPsMetadataProfileId)
+        #expect(found.magpieTagId == made.magpieTagId)
+        #expect(found.findTagId == made.findTagId)
+        #expect(found.created.isEmpty)
+        #expect(fake.posts.count == posts, "found never writes")
+    }
+
+    /// Anything missing (a tag removed in Lidarr, a profile never made): nothing is found, so "Set up Magpie in Lidarr"
+    /// is still a step (it makes only what's missing, through the gate). Never half adopted.
+    @Test func foundIsNothingWhileAnythingIsMissing() async throws {
+        let fake = FakeLidarr()
+        let (client, _) = makeClient(fake.transport)
+        #expect(try await Provisioner().found(client: client) == nil, "a Lidarr nobody set up")
+        let gate = await GateEnv().gate(client, enabled: true)
+        _ = try await Provisioner().ensure(gate: gate, client: client)
+        let fewer = FakeLidarr(quality: fake.quality, metadata: fake.metadata.filter {
+            $0["name"]?.stringValue != Provisioner.albumsEPsMetadataName })
+        let (client2, _) = makeClient(fewer.transport)
+        #expect(try await Provisioner().found(client: client2) == nil, "one profile missing")
+        #expect(fewer.posts.isEmpty)
+    }
+
+    /// A same-named profile set up differently is never taken as Magpie's (G5): `found` throws the conflict, as `ensure`.
+    @Test func foundRefusesASameNamedProfileSetUpDifferently() async throws {
+        var owners = FakeLidarr.decode(Fixtures.data("qualityprofile")).arrayValue!
+        guard case .object(var lossy) = owners[0] else { Issue.record("fixture"); return }
+        lossy["id"] = .int(42)
+        lossy["name"] = .string("Magpie Lossless")
+        owners.append(.object(lossy))
+        let fake = FakeLidarr(quality: owners)
+        let (client, _) = makeClient(fake.transport)
+        await #expect(throws: ProvisionError.conflict("Magpie Lossless")) {
+            _ = try await Provisioner().found(client: client)
+        }
+        #expect(fake.posts.isEmpty)
+    }
+
     @Test func disabledGateWritesNothing() async throws {
         let fake = FakeLidarr()
         let (client, _) = makeClient(fake.transport)
