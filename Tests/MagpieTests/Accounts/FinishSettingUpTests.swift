@@ -313,6 +313,56 @@ import Testing
         #expect(model.setUpChecklist?.left == [.allowChanges])
     }
 
+    // MARK: - Review minors
+
+    /// FLOWS §3g (round 36, D561): "Set-up is found by reads … Finds reads "Not finished" until this device knows Magpie's
+    /// profiles and both tags: found by reads when another device made them, or made here by "Set up Magpie in Lidarr"."
+    /// Before the read finds them (Lidarr not answering) Finds isn't in use; once read, it is, with Allow changes off and
+    /// set-up never tapped, and nothing written.
+    @Test func docClaim_setUpIsFoundByReadsNotRunAgain() async throws {
+        let cloud = InMemoryKeychain.Cloud(), lidarr = SharedFakeLidarr()
+        let (phone, _, snapshot) = try await phone(cloud, lidarr)
+        lidarr.answering = false
+        let (pad, model) = try await pad(cloud, snapshot, lidarr)
+        defer { phone.clean(); pad.clean() }
+        model.setUseFindsFolder(true)
+        lidarr.answering = true
+        _ = await model.lidarrAudit()   // reads the roots, and finds the iPhone's set-up
+        try model.confirmFindsRoot("/music/samples")
+        model.chooseRoot("/music/library")
+        try await chooseSamplesLibrary(model)
+        #expect(!model.changesAllowed)
+        #expect(model.findsStatus == .on, "found by reads: Finds is set up here without Set up being run")
+        #expect(model.setUpChecklist?.left == [.allowChanges])
+        #expect(lidarrWrites(pad).isEmpty)
+        model.lidarrSetup?.fastStartProfileId = nil   // as before any read found it
+        #expect(model.findsStatus == .needsSetUpAgain, "not finished until this device knows them")
+    }
+
+    /// M3: Set Up (and its Try Again) can run only with changes allowed and Lidarr read here; a failure never enables it.
+    @Test func setUpRunsOnlyWithChangesAllowed() async throws {
+        let cloud = InMemoryKeychain.Cloud(), lidarr = SharedFakeLidarr()
+        let (phone, _, snapshot) = try await phone(cloud, lidarr)
+        lidarr.removeTag("magpie-find")
+        let (pad, model) = try await pad(cloud, snapshot, lidarr)
+        defer { phone.clean(); pad.clean() }
+        #expect(!model.setUpCanRun, "changes off")
+        guard case .failed = await model.setUpMagpieInLidarr() else { Issue.record("expected a failure"); return }
+        #expect(!model.setUpCanRun, "a failure with changes off doesn't enable Try Again")
+        await model.setChangesAllowed(true)
+        #expect(model.setUpCanRun)
+        lidarr.answering = false
+        _ = await model.lidarrAudit()
+        #expect(!model.setUpCanRun, "Lidarr not read here: it waits")
+    }
+
+    /// M1: the checklist's own row is titled "Folder" (its step already says "New music goes to"); VoiceOver hears it whole.
+    @Test func theChecklistsRootRowIsNotTitledTwice() {
+        #expect(NewMusicRootControl.checklistTitle == "Folder")
+        #expect(NewMusicRootControl.fullTitle == "New music goes to")
+        #expect(FinishSettingUpCopy.title(.newMusicRoot) == NewMusicRootControl.fullTitle)
+    }
+
     /// No Lidarr, or Aurral only: no checklist (Home's card opens Connect, or steps aside).
     @Test func noChecklistWithoutALidarr() async throws {
         let device = SharingDevice()
