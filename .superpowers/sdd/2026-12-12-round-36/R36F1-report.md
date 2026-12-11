@@ -121,3 +121,24 @@ All in `/private/tmp/claude-501/-Users-dr-ecs-Dev-magpie/2422653c-888b-4673-a9f1
 - No push, merge or TestFlight upload; the controller does those.
 - `check-writes-selftest.sh` not run, since no scripts changed.
 - No Release-config leg run.
+
+## Review minors (security and spec review approved; no Critical or High)
+
+The tests came first: eee7d63e. The compile RED was `no member 'checklistTitle'`, `'fullTitle'` and `'setUpCanRun'`. Once those compiled, M2's behaviour RED was: `FinishSettingUpAurralOnlyTests.swift:22: Expectation failed: !cold.showsFinishSettingUp` and `:23 !cold.homeShowsFinishSettingUp`.
+
+- **I1** (ccfac353):
+  - FLOWS §g's "Set-up is per device" bullet is now "Set-up is per device, and found by reads". It says Finds is "Not finished" until this device knows the profiles and both tags: found by reads when another device made them, or made here by Set up.
+  - D542's status reads "Done (R34L1); amended by D561".
+  - `docClaim_setUpIsFoundByReadsNotRunAgain` (hosted) quotes the FLOWS sentence. It proves Finds is `.on` with Allow changes off, set-up never tapped and no writes, and `.needsSetUpAgain` while the ids aren't known.
+- **M1** (d6aaa061): `NewMusicRootControl` takes a `title`. The checklist passes `checklistTitle` ("Folder"). Every case's label is `Text(title).accessibilityLabel("New music goes to")`, so VoiceOver hears the full title. The Lidarr page keeps "New music goes to". Test: `theChecklistsRootRowIsNotTitledTwice`.
+- **M2** (d6aaa061): `showsFinishSettingUp` now steps aside on `lidarrStepsAside`, the checklist's own rule, instead of `isAurralOnly`. It is a superset: it also holds before the session is back while Aurral only is saved. So "All set" and "no card" stay equal. Test: `FinishSettingUpAurralOnlyTests.signedOutAurralOnlyHasNeitherCardNorChecklist`.
+- **M3** (d6aaa061): `AppModel.setUpCanRun` is true only when changes are allowed, there's no blocker and Lidarr has been read here. Set Up and its Try Again use it, so a failure no longer enables the button with changes off. Test: `setUpRunsOnlyWithChangesAllowed`.
+- **L3** (ccfac353): the UI test header now says it writes only what's missing. On a fresh dev Lidarr that is the four profiles and two tags; once they exist, nothing. One correction to the review note: `dev/reset.sh` is what wipes the stack; `dev/bootstrap.sh` alone keeps what is there. The header says so.
+
+**Runs after the minors**, on fresh simulators of my own ("R36F1m iPhone", "R36F1m iPad"; deleted afterwards):
+- FinishSettingUpTests + FinishSettingUpAurralOnlyTests + related suites: 174/174 in 13 suites.
+- `FinishSettingUpUITests` on iPad Pro 11-inch (M5): passed (84 s).
+- `scripts/check-writes.sh`: exit 0.
+- Full hosted `MagpieTests`: 2320 tests in 222 suites passed, with 2 known issues that were already there.
+- `swift test`: 2497 passed, 0 failed (15 test runs).
+- Fresh iPad checklist screenshot: `scratchpad/shots-final/ipad-checklist-minors.png`. It shows "2 steps left on this iPad", Allow changes To do, Set up Done (found by reads), New music goes to To do with its row titled "Folder", and Choose….
