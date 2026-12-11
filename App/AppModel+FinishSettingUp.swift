@@ -50,6 +50,10 @@ extension AppModel {
         return lidarrSetup?.findTagId != nil || findsSetup?.useFindsFolder != true
     }
 
+    /// Review M3: Set Up (and its Try Again) can run: changes allowed, and Lidarr read here (else the notice above says
+    /// why). A failed run never enables it on its own; the step's line says what to do.
+    var setUpCanRun: Bool { changesAllowed && setUpChecklist?.blocker == nil && lidarrReach == .read }
+
     /// "Set up Magpie in Lidarr" from the checklist: `provisionLidarr` (through the gate; it makes only what's missing,
     /// and reuses what another device made), then what happened in words. Never silent: a failure says what failed.
     func setUpMagpieInLidarr() async -> SetUpOutcome {

@@ -118,14 +118,14 @@ struct FinishSettingUpView: View {
                         if settingUp { ProgressView() }
                     }
                 }
-                .disabled(settingUp || (!model.changesAllowed && failed == nil) || list?.blocker != nil)
+                .disabled(settingUp || !model.setUpCanRun)   // review M3: never with changes off, failed or not
                 .accessibilityIdentifier("setup-run-setup")
             }
         case .newMusicRoot:
             StepLabel(step: step, state: done ? .done : .toDo,
                       detail: model.lidarrSetup?.rootFolderPath ?? FinishSettingUpCopy.toDo(step, changesAllowed: model.changesAllowed))
             if case .chosen = model.newMusicRootRow {} else {   // chosen with nothing else to change to: the row says it
-                NewMusicRootControl(id: "setup-root")
+                NewMusicRootControl(id: "setup-root", title: NewMusicRootControl.checklistTitle)   // review M1
             }
         case .findsFolder:
             NavigationLink { FindsSetupView(fromChecklist: true) } label: {
@@ -143,8 +143,6 @@ struct FinishSettingUpView: View {
             .accessibilityIdentifier("setup-finds-library")
         }
     }
-
-    private var list: SetUpChecklist? { model.setUpChecklist }
 
     private var doneDetail: String {
         if case .done(let what) = setUpOutcome { return what }
