@@ -98,3 +98,72 @@ App tests: not run. No App/ file changed; `addSent` keeps its public `Bool` API 
 
 ## Not done
 App test suite not run (no App/ change). No FLOWS.md edit (not in the brief).
+
+---
+
+# Fix round 1 (security review: I1, M1–M4, L1, L2)
+
+Order: plumbing first (new optional request fields, `LidarrArtist.added`, harness `added` stamping and a
+`currentSetup` hook), then the tests (RED), then the logic (GREEN).
+
+RED: `swift test --filter "LostAddProofTests|RequestRunnerTests|RunnerFixRoundTests"`: 58 tests, 31 issues, failing
+`notThisRequestsAddIsTheOwners` (all 5 cases adopted the artist, and Stop looking sent `PUT album/monitor
+{monitored:false}` and left album 31 unmonitored), `theSentProfileCountsNotTodaysSetup`, `ownLedgerEntryProvesIt`,
+`addSavesWhatItSends`. Already passing before the logic change (no RED, stated plainly): `addToLibraryLostAdd`
+(round 0 already used the library profile), `noSetupWaits` (round 0 already waited), `ArtistAddedTests` (written after
+the DTO plumbing).
+GREEN: same filter 58/58; `ArtistAddedTests` 2 tests (9 cases) pass.
+
+## I1: this request's add, not just a Magpie add
+`LidarrArtist.added` is decoded with the existing lenient `c.date` (string only, .NET fractions; anything else nil).
+`addArtist` saves, with `addSent` and before the POST: `addSentAtServer = serverNow()` and `addArtistBaseline`, the
+highest id in the `GET /artist` read that `addOrMonitor` just made (0 if none). `provesOwnAdd` requires `artist.id >
+baseline` and `added ∈ [sent − 120 s, sent + 15 s + 120 s]` (`lostAddClockSkew`, `lostAddLanding` = the transport's
+15 s timeout). Tests: `notThisRequestsAddIsTheOwners` ×5 (added −3 d, +1 d, −10 min; id 9 ≤ baseline 10; no `added`):
+not adopted, `addSent` cleared, album entry `!createdArtist && wasMonitoredBefore`, and after Stop looking: no unmonitor
+PUT, no artist write, album 31 monitored, state `.cancelled`.
+
+## M1: compare with what was sent
+New optional `MagpieRequest.addTagIds`, `addQualityProfileId` (with `root`, already saved). `provesOwnAdd` no longer
+takes the set-up. Test `theSentProfileCountsNotTodaysSetup` (set-up now profile 8, tags [5]; artist has the sent 4/[1]):
+adopted. `addSavesWhatItSends` checks a real add saves all of it (baseline 30, tags [1], profile 4, root).
+
+## M2: Add to library
+`addToLibraryLostAdd` ×2: sent profile 9 (library), artist 9 adopted; artist 4 (Fast Start) the owner's.
+
+## M3: no set-up
+`noSetupWaits`: no writes at all, `addSent` still true, ledger empty.
+
+## M4: the request's own ledger entry
+`ledgerProvesOwnAdd`: an entry with `requestId == id` and `created(artist)` (same id and MBID) proves it, checked first.
+A failed ledger read throws (the request waits). Test `ownLedgerEntryProvesIt` (artist untagged, profile 7, no
+`added`): adopted, album ledgered as created.
+
+## L1
+`stopLookingLeavesTheOwnersAlbum` asserts `.cancelled`; used by the owner scenario and all I1 cases.
+
+## L2
+D580 says ledgers poisoned before this fix aren't revisited.
+
+## Other changes
+- `forgetAdd` clears `addSent` and everything recorded with it; used by `forgetUnprovenAdd` and the G7 join.
+- `interruptedAddIsStillMagpies` now saves what was sent and gives the artist `added`.
+- New `Tests/LidarrKitTests/ArtistAddedTests.swift`.
+
+## Concerns (fix round 1)
+- Requests saved by an earlier build in the middle of a lost add have no sent record, so their artist is the owner's
+  (unless their own ledger entry exists). That's safe, but it can leave an untracked Magpie artist.
+- The landing window is the client timeout plus skew. If Lidarr finishes a slow add after the 15 s client timeout
+  (a slow metadata lookup), more than 135 s after sending, the artist counts as the owner's (safe, possible orphan).
+- An Add-to-library artist whose profile changes before the next pass (Lossless watch, D136) is not adopted.
+
+## Files changed (fix round 1)
+Sources/LidarrKit/DTOs.swift, Sources/Requests/RequestStore.swift, Sources/Requests/RequestRunner.swift (hook lines),
+Sources/Requests/RequestRunner+LostAdd.swift, Tests/RequestsTests/LostAddProofTests.swift,
+Tests/RequestsTests/RunnerHarness.swift, Tests/RequestsTests/RequestRunnerTests.swift,
+Tests/LidarrKitTests/ArtistAddedTests.swift, docs/decisions.md (D580 rewritten).
+
+## Gates (fix round 1)
+Merged the latest `v0.0.1-custom` first (already up to date). Full `swift test`: exit 0, every suite passed (89, 43,
+232, 595, 299, 191, 47, 23, 283, 43, 256, 24, 69, 2, 314). `scripts/check-writes.sh`: exit 0. App tests not run
+(nothing in App/ changed).

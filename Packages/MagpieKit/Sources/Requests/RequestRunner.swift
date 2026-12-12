@@ -772,8 +772,7 @@ public actor RequestRunner {
             await mutate(id) {
                 $0.joinedTo = leader.id
                 // R37B (D580): a lost add of this request never makes the leader's artist Magpie's (`discoverAlbum`).
-                $0.addSent = false
-                $0.addedAt = nil
+                Self.forgetAdd(&$0)
                 $0.lidarrArtistId = $0.lidarrArtistId ?? leader.lidarrArtistId
                 $0.albumId = $0.albumId ?? leader.albumId
                 $0.searchStartedAt = leader.searchStartedAt
@@ -795,8 +794,8 @@ public actor RequestRunner {
                 if let artist = artists.first(where: { $0.foreignArtistId == plan.artistMBID }) {
                     if r.addSent {
                         // R37B (D580): adopted only when it proves itself this request's add; else the owner's.
-                        guard let setup = await setup() else { throw WriteGateError.disabled }   // can't tell: wait
-                        if Self.provesOwnAdd(artist, r, setup: setup) {
+                        guard await setup() != nil else { throw WriteGateError.disabled }   // set-up gone: wait
+                        if try await ledgerProvesOwnAdd(id, artist) || Self.provesOwnAdd(artist, r) {
                             try await adoptCreatedArtist(id, r, artist: artist, rg: rg)
                         } else {
                             try ensure(id, .adding)
@@ -807,7 +806,7 @@ public actor RequestRunner {
                         try await monitorExisting(id, r, artist: artist, rg: rg)
                     }
                 } else {
-                    try await addArtist(id, plan: plan)
+                    try await addArtist(id, plan: plan, artistBaseline: artists.map(\.id).max() ?? 0)
                 }
             }
             try ensure(id, .adding)
@@ -1036,7 +1035,7 @@ public actor RequestRunner {
     /// 3.2.0.5144: with `monitor: "none"` Lidarr also unmonitors the *artist*, so `searchForMissingAlbums`
     /// searches 0 albums and nothing ever downloads; without it the artist stays monitored and
     /// `albumsToMonitor` alone decides, monitoring exactly this release group.
-    private func addArtist(_ id: RequestID, plan: Plan) async throws {
+    private func addArtist(_ id: RequestID, plan: Plan, artistBaseline: Int) async throws {
         guard let setup = await setup() else { throw WriteGateError.disabled }   // set-up removed meanwhile: wait
         guard let lookup = try await lidarr.artistLookupJSON(mbid: plan.artistMBID) else {
             throw AddFailure(reason: .noRelease)
@@ -1059,6 +1058,9 @@ public actor RequestRunner {
             $0.root = target.setup.rootFolderPath
             $0.plan?.mode = target.mode
             $0.findsUnavailable = setup.finds != nil && target.mode == .fallback
+            // R37B fix round 1 (D580): what a lost answer's artist must prove.
+            self.recordAddSent(&$0, tags: target.setup.tagIds, profile: target.setup.qualityProfileId,
+                               artistBaseline: artistBaseline)
         }
         func nothingSent() async { await mutate(id) { $0.addSent = false; $0.addedAt = nil } }
         do { try await persist() } catch {   // M6: `addSent` is on disk before the POST, or nothing is sent

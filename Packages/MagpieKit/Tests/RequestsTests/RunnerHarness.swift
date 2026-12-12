@@ -114,6 +114,8 @@ final class FakeLidarr: @unchecked Sendable {
         var monitorNewItems = "none"
         /// R18: the metadata profile (release types); Add to your library sets it through the artist editor.
         var metadata = 3
+        /// R37B fix round 1 (D580): Lidarr's `added` (nil: not sent).
+        var added: Date? = nil
         var currentPath: String { path ?? root + "/Aurora Field" }
     }
     /// A `/command` row (Keep's BulkMoveArtist, A3).
@@ -281,6 +283,8 @@ final class FakeLidarr: @unchecked Sendable {
         /// `Date` of `GET /system/status` (nil: no header); `Age` set: served from a cache.
         var serverDate: Date?
         var serverDateCached = false
+        /// R37B fix round 1 (D580): what `POST /artist` stamps as the new artist's `added` (the harness's clock).
+        var addedClock: (@Sendable () -> Date)?
         /// A track file delete makes Lidarr unmonitor the album (the owner's "Unmonitor deleted tracks").
         var unmonitorOnDelete = false
         /// `POST /command RefreshArtist` rescans: track file records follow the files (Lidarr 3.2 after a move).
@@ -696,7 +700,7 @@ final class FakeLidarr: @unchecked Sendable {
                 s.artists.append(Artist(id: id, mbid: MBID(body["foreignArtistId"] as! String)!,
                                         root: root, tags: body["tags"] as? [Int] ?? [],
                                         quality: body["qualityProfileId"] as? Int ?? 0, files: root + "/Aurora Field",
-                                        recorded: root + "/Aurora Field"))
+                                        recorded: root + "/Aurora Field", added: s.addedClock?()))
                 if s.albumsAppearOnAdd {
                     s.albums += s.albumsOnAdd.map { var a = $0; a.artistId = id; return a }
                 }
@@ -820,6 +824,7 @@ final class FakeLidarr: @unchecked Sendable {
         ["id": a.id, "artistName": "A", "foreignArtistId": a.mbid.rawValue, "rootFolderPath": a.root,
          "path": a.currentPath, "monitored": true, "tags": a.tags, "qualityProfileId": a.quality,
          "monitorNewItems": a.monitorNewItems, "metadataProfileId": a.metadata]
+            .merging(a.added.map { ["added": ISO8601DateFormatter().string(from: $0)] } ?? [:]) { _, new in new }
     }
 
     /// Lidarr already has the artist (id 7) with the album (id 31) and a live album (id 33).
@@ -960,7 +965,8 @@ struct Harness {
     init(changesOn: Bool = true, directory: URL? = nil, lidarr existing: FakeLidarr? = nil,
          base: URL = URL(string: "https://music.example/lidarr")!, setup: RequestRunner.Setup = Harness.setup,
          keep: RequestRunner.KeepSetup? = Harness.keepSetup,
-         gateNow: @escaping @Sendable () -> Date = { Date() }) async {
+         gateNow: @escaping @Sendable () -> Date = { Date() },
+         currentSetup: (@Sendable () -> RequestRunner.Setup?)? = nil) async {
         let dir = directory ?? FileManager.default.temporaryDirectory.appending(path: "magpie-runner-\(UUID().uuidString)")
         let lidarr = existing ?? FakeLidarr()
         library = FakeLibrary(events: lidarr.events)
@@ -980,9 +986,11 @@ struct Harness {
         store = RequestStore(fileURL: RequestStore.defaultURL(in: dir, instance: client.instanceScope))
         let mb = MusicBrainzClient(transport: lidarr.clientTransport, userAgent: MusicBrainzClient.userAgent(version: "test"),
                                    limiter: RateLimiter(perSecond: 1_000, sleep: { _ in }))
-        let clock = self.clock, ready = self.ready, relinked = self.relinked, refound = self.refound, failed = self.failed
+        let clock = self.clock
+        if existing == nil { lidarr.with { $0.addedClock = { clock.now } } }   // R37B fix round 1: Lidarr's `added`
+        let ready = self.ready, relinked = self.relinked, refound = self.refound, failed = self.failed
         runner = RequestRunner(lidarr: client, gate: gate, ledger: ledger, mb: mb, library: library.access,
-                               store: store, setup: { setup }, keepSetup: { keep }, now: { clock.now },
+                               store: store, setup: { currentSetup.map { $0() } ?? setup }, keepSetup: { keep }, now: { clock.now },
                                sleep: { d in clock.advance(Double(d.components.seconds) + Double(d.components.attoseconds) / 1e18) },
                                onReady: { r in ready.withLock { $0.append(r.id) } },
                                onRelinked: { r, before, song in relinked.withLock { $0.append((r.id, before, song)) } },
