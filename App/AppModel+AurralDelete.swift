@@ -127,6 +127,8 @@ extension AppModel {
                 return .unheard   // no answer, or one that doesn't say no: it may have gone through, so it is checked
             }
             discover.removing[item.id] = nil   // Aurral said no (or nothing was sent): nothing changed
+            discover.rowsRevision += 1   // R37A fix round 1 (M3): every list shows it again at once
+            homeFeedSlot?.sectionsChanged([.discover, .playlists])
             noteAurralError(error)
             await noteAurralChanged(error)   // round 29 A fix round 2 (m1): read the bootstrap again
             throw error
@@ -140,10 +142,10 @@ extension AppModel {
     }
 
     /// Round 37 A (owner, 2026-12-13, D575): a delete Aurral took (or may have): its playlists leave every list at once
-    /// (`hiddenDiscoverPlaylistIds` holds them while it is under way), Quick access and the flow plays forget them, and
-    /// Library › Discover and Home list again. A delete that comes back "still removing" lists them again.
+    /// (`hiddenDiscoverPlaylistIds` holds them while it is under way; Quick access doesn't show them), and Library ›
+    /// Discover and Home list again. Fix round 1 (M2): Quick access and the flow plays forget them only once the delete
+    /// has completed (`forgetRemovedAurralItem`). A delete that comes back "still removing" lists them again.
     private func removalStarted(_ playlistIds: Set<String>) {
-        forgetPlays(playlistIds)
         discover.rowsRevision += 1
         homeFeedSlot?.sectionsChanged([.discover, .playlists])
     }
@@ -153,6 +155,9 @@ extension AppModel {
     func settleAurralRemovals(after status: AurralStatus) async {
         let listed = Set((status.flows + status.sharedPlaylists + status.othersPlaylists).map(\.id))
         for removal in discover.removing.values {
+            // Fix round 1 (I3): one its follower looked at lately is left to it (its "Deleted" still comes).
+            if let at = discover.removalCheckedAt[removal.item.id],
+               discover.now().timeIntervalSince(at) < Self.aurralRemovalFollowWindow { continue }
             if !listed.contains(removal.item.id) {
                 await forgetRemovedAurralItem(removal.item.id)
             } else if discover.now().timeIntervalSince(removal.startedAt) > Self.aurralRemovalLimit,
@@ -188,7 +193,11 @@ extension AppModel {
         return await checkAurralRemoval(removal)
     }
 
+    /// R37A fix round 1 (I3): a follower (checking every 5 s) counts as following for this long after its last look.
+    nonisolated static let aurralRemovalFollowWindow: TimeInterval = 15
+
     private func checkAurralRemoval(_ removal: AurralRemoval) async -> AurralRemovalState? {
+        discover.removalCheckedAt[removal.item.id] = discover.now()   // fix round 1 (I3): followed
         if !isOffline, let client = aurralClient {
             do {
                 let status = try await client.status()
@@ -244,6 +253,7 @@ extension AppModel {
         for id in removal.playlistIds { discover.searchAgain[id] = nil }
         discover.refreshing[itemId] = nil
         discover.removing[itemId] = nil
+        discover.removalCheckedAt[itemId] = nil
         libraryEdits.playlistsRevision += 1   // Library › Discover and Playlists read again
         homeFeedSlot?.sectionsChanged([.discover, .playlists])
     }

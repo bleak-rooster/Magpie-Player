@@ -114,3 +114,32 @@ GREEN (final runs):
 - `check-writes-selftest.sh` not run (no write shape or allow-list changed).
 - Not done: a Delete on Home's Your flows tiles; the web version (not in this repo).
 - Simulators "R37A iPhone", "R37A iPad", "R37A TV" and my stub on port 3937 are removed after the final run.
+
+## Fix round 1
+
+Merged `v0.0.1-custom` first: it was still bf429ecc, so there was nothing to merge.
+
+- **I1**: `AurralStatus.listsComplete` is set only when the body holds a `flows` array. `userKnown` now requires both a user and `listsComplete`. A 2xx `{}`, `{"error":…}` or `{"flows":"nope"}` proves nothing.
+  - Tests: `StatusUserKnownTests.aBodyWithoutAFlowsListProvesNothing` covers the phone path, which reads the same status. `TVDiscoverGoneTests.anEmptyBodyProvesNothing` covers the TV split.
+  - RED seen: both tests failed, with 3 and 2 issues.
+- **I2**: `NavidromeClient.playlist` now throws `.unexpectedData` when the answer is `ok` but holds no playlist. The new D578 row records this.
+  - Test: `BrowseMappingTests.anOkAnswerWithoutAPlaylistIsNotGone`. RED seen: 2 issues.
+- **I3**: each `checkAurralRemoval` stamps `discover.removalCheckedAt`. `settleAurralRemovals` skips any delete its follower looked at in the last 15 s (`aurralRemovalFollowWindow`).
+  - Test: `aFollowedDeleteIsLeftToItsFollower`. It deletes, checks (`.removing`), runs `refreshDiscover(force:)`, then checks again and gets `.deleted`.
+- **I4**: `DiscoverNavidrome.delete(_:notFound:)` changes the fake under its lock. The test now awaits `refreshDiscover` before deleting and asserts `!isOffline`.
+- **M1**: D75, D202, D212, D273 and D516 now end with "Amended by D570 (R37A)". D570 and D575 name D212 and D273.
+- **M2**: nothing is pruned from the snapshot pages, Quick access or the flow plays while a delete is still under way (`removingDiscoverPlaylistIds`). Quick access just doesn't show those tiles. This also covers recipe flow deletes.
+- **M3**: a definite refusal now bumps `rowsRevision` and calls Home's `sectionsChanged`. This is asserted in `aRefusedDeleteSaysWhyAndKeepsTheRow`.
+- **M4**: no deletion is inferred when a list was cut short. On the phone the limit is `aurralListCap`; on the TV it is `itemCap`.
+  - Test: `aCappedListProvesNothing`.
+- **M10**: Home's Your flows tile long press now offers Delete flow / Delete playlist (`homeTileDelete`, via `collectionMenu(delete:)`). It uses D212's confirmation, shown on Home.
+  - Hosted test: `homesYourFlowsTileOffersTheSameDelete`.
+- **M11**: FLOWS §3h notes that Aurral-only mode skips the Quick access check. §3n says "nothing unreachable" no longer holds for gone playlists.
+- **M9**: `AurralStubServerTests` all passed against the modified stub, started on 127.0.0.1:3937 and passed in through `TEST_RUNNER_MAGPIE_AURRAL_STUB_URL`.
+- **Deferred**: M5, M6, M7 and M8.
+- **RED caveat**: for I3, M3 and M10 the hosted tests were written first but not run before the fix. M10's new API would not compile without the implementation, so I have no RED output for these three.
+- **Runs**:
+  - Hosted (my own simulator), all passed, 251 tests in total. Suites: R37AStaleAurralTests, DiscoverAppTests, Round13HomeTests, R24CAurralManageTests, HomeFeedTests, Round14HomeTests, PlaylistsShowAppTests, LibraryEditsAppTests, AurralStubServerTests, OneRowPerFlowAppTests, DiscoverSnapshotAppTests, HomeFlowsOrderAppTests, QuickAccessScrobbleAppTests, R26LSameNameNotInNavidromeTests.
+  - TV hosted: 89/89 passed.
+  - Package tests and check-writes: results below.
+- `swift test`: 2509 tests, 0 failures. `scripts/check-writes.sh`: pass.

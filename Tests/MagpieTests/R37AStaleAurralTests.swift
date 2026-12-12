@@ -140,7 +140,9 @@ import Testing
         let road = Playlist(id: "pl-road", name: "Road trip", songCount: 4, duration: 0)
         model.homeFeed.notePlayed(.playlist(road))
         #expect(try await model.homeShelves(for: [.playlists]).first?.items.map(\.id).contains("playlist-pl-road") == true)
-        nav.lists["pl-road"] = nil   // deleted elsewhere
+        await model.refreshDiscover(force: true)   // fix round 1 (I4): no Discover read races the deletion
+        nav.delete("pl-road")   // deleted elsewhere
+        #expect(!model.isOffline)
         let shelves = try await model.homeShelves(for: [.playlists, .quickAccess])
         let shelf = shelves.first { $0.section == .playlists }?.items.map(\.id) ?? []
         #expect(!shelf.contains("playlist-pl-road"), "\(shelf)")
@@ -154,8 +156,7 @@ import Testing
         defer { model.signOut() }
         let road = Playlist(id: "pl-road", name: "Road trip", songCount: 4, duration: 0)
         model.homeFeed.notePlayed(.playlist(road))
-        nav.lists["pl-road"] = nil
-        nav.gone.insert("pl-road")
+        nav.delete("pl-road", notFound: true)
         let revision = model.libraryEdits.playlistsRevision
         var outcome: PlaylistView.Outcome?
         await PlaylistView.load(model, playlistId: "pl-road", fromPhone: false) { outcome = $0 }
@@ -185,7 +186,9 @@ import Testing
         #expect(!(try await discoverIds(model)).contains("pl-dw"), "gone from Discover at once")
         #expect(!(try await rowIds(model)).contains("playlist:pl-dw"))
         #expect(!(try await homeDiscover(model)).contains("playlist-pl-dw"), "and Home's Your flows")
-        #expect(!model.homeFeed.recentPlays.contains { $0.itemId == "pl-dw" }, "and Quick access")
+        // Fix round 1 (M2): Quick access doesn't show it, but keeps it until Aurral has run the delete.
+        #expect(!model.quickAccessTiles(recentAlbums: []).contains { $0.itemId == "pl-dw" }, "and Quick access")
+        #expect(model.homeFeed.recentPlays.contains { $0.itemId == "pl-dw" }, "kept until the delete completes")
         #expect(model.deletableAurralItem(row: row) == nil, "never sent twice")
     }
 
@@ -221,8 +224,43 @@ import Testing
         aurral.setRole("user", for: StubAurral.defaultUsername)
         aurral.setPermissions(AurralPermissions(accessFlow: false, addArtist: true, addAlbum: true),
                               for: StubAurral.defaultUsername)
+        let revision = model.discover.rowsRevision
         await #expect(throws: (any Error).self) { _ = try await model.deleteAurralItem(row: row, confirmed: item) }
         #expect(try await discoverIds(model).contains("pl-dw"), "still there")
+        #expect(model.discover.rowsRevision > revision, "fix round 1 (M3): the lists show it again at once")
         #expect(AurralDeleteCopy.failedSymbol == "exclamationmark.triangle")
+    }
+
+    // MARK: - Fix round 1
+
+    /// I3: a delete someone follows (the page's loop, the swipe list) is never settled behind its back by a Discover
+    /// read: the follower's next check still says "Deleted".
+    @Test func aFollowedDeleteIsLeftToItsFollower() async throws {
+        let model = try await signedIn()
+        defer { model.signOut() }
+        let item = try #require(model.deletableAurralItem(playlistId: "pl-dw"))
+        #expect(try await model.deleteAurralItem(playlistId: "pl-dw", confirmed: item) == .removing)
+        // The follower's first look (the stub still lists it for this read).
+        #expect(await model.checkAurralRemoval(playlistId: "pl-dw") == .removing)
+        await model.refreshDiscover(force: true)   // Aurral no longer lists it now
+        #expect(await model.checkAurralRemoval(playlistId: "pl-dw") == .deleted, "the follower still hears it")
+    }
+
+    /// M10 (ruled yes): Home's Your flows tile offers the same Delete as the page, on the user's own only.
+    @Test func homesYourFlowsTileOffersTheSameDelete() async throws {
+        aurral.addUser(id: 2, username: "sam", password: "sam-pw")
+        nav.lists["pl-sam"] = ("sam - Late Night", ["a-old"])
+        let model = try await signedIn(flows: [.init(id: "flow-dw", name: "Discover Weekly"),
+                                               .init(id: "flow-sam", name: "Late Night", ownerUserId: 2)])
+        defer { model.signOut() }
+        model.showEveryonesFlows = true
+        let tiles = try await model.homeShelves(for: [.discover]).first?.items ?? []
+        let dw = try #require(tiles.first { $0.id == "playlist-pl-dw" })
+        #expect(model.homeTileDelete(dw, in: .discover) == model.deletableAurralItem(playlistId: "pl-dw"))
+        #expect(model.homeTileDelete(dw, in: .discover)?.kind == .flow)
+        #expect(model.homeTileDelete(dw, in: .playlists) == nil, "only on Your flows")
+        if let sam = tiles.first(where: { $0.id == "playlist-pl-sam" }) {
+            #expect(model.homeTileDelete(sam, in: .discover) == nil, "never another user's")
+        }
     }
 }

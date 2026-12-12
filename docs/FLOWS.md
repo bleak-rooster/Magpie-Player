@@ -512,14 +512,15 @@ of Playlists (it was Aurral's), and the saved rows, page and claim go too, so a 
 renamed before its playlist keeps it. If Aurral answers with nothing at all for you, Discover is empty. A read that
 fails, or one made before Aurral knows who you are, changes nothing, and nothing hidden comes back. Quick access and
 the flow plays drop any playlist the music server no longer lists (checked at each Discover read and each Home read of
-the playlists), and Home reads its Playlists and Your flows again after any playlist change here. Opening a playlist
+the playlists; not in Aurral only, whose flows are listed apart, where a page's "not found" drops the tile), and Home reads its Playlists and Your flows again after any playlist change here. Opening a playlist
 the server says isn't there (its "not found", never another failure) shows "Not there any more · This playlist isn’t
 there any more. It may have been deleted." and it leaves every list at once. In Library › Discover, your own flows and
 playlists (and your own items not in Navidrome yet) offer **Delete flow** / **Delete playlist** on a swipe (a full
 swipe only asks), a long press and VoiceOver's actions, with the page's confirmation and words and the same single request;
 once Aurral takes it, it leaves Discover, Home and Quick access at once, and the list says "Deleted “<name>”." when
 Aurral has run it (or "Aurral is still removing it." and lists it again). A refusal says why, with a symbol, and changes
-nothing. Another user's never offers it; the TV never does.
+nothing. Another user's never offers it; the TV never does. Home's Your flows tiles offer the same Delete on a long
+press. Until Aurral has run a delete, its item is only hidden (Quick access keeps it, unshown).
 
 ### i. CarPlay
 - **Tabs.** Home, Library, Finds and Search. The Finds tab exists only when the head unit allows 4 tabs, and it shows "not set up" without a Finds library.
@@ -807,7 +808,9 @@ account it tells Aurral's Navidrome playlists apart by the phone's rules (`TVDis
 - **Only what Aurral lists** (Round 37 A, D570, D573). Once Aurral has answered for the signed-in user, a kept playlist
   is a tile only while a saved claim ties it to an item Aurral still lists (a flow renamed before its playlist); one
   whose item Aurral no longer lists is no tile under All or Yours and stays out of Playlists; an answer listing nothing
-  leaves Discover empty and the saved claims emptied. A playlist page the music server says isn't there shows "This
+  leaves Discover empty and the saved claims emptied. D516's "nothing unreachable" no longer holds for these gone
+  playlists: they are out of Playlists and are no Discover tile either. An answer without Aurral's lists (`{}`, an
+  error body) or with a list cut at its cap proves nothing. A playlist page the music server says isn't there shows "This
   isn’t there any more · It may have been deleted. It’s gone from your lists too.", and it leaves Home's shelf and
   Playlists (a Discover page's tile goes at Discover's next read, started at once). Nothing is ever deleted from the TV.
 - **Every setup.** Navidrome alone: Discover says to connect Aurral, Playlists unchanged. Aurral asking to sign in

@@ -50,7 +50,8 @@ extension AppModel {
 
     /// D571: Quick access and the flow plays without the playlists the server no longer lists (`listed`, one read's
     /// whole list) or Discover hides (`hidden`). Albums are left alone.
-    func forgetGonePlays(listed: Set<String>, hidden: Set<String>) {
+    func forgetGonePlays(listed: Set<String>, hidden allHidden: Set<String>) {
+        let hidden = allHidden.subtracting(removingDiscoverPlaylistIds)   // fix round 1 (M2): not before a delete completes
         let gone = Set(homeFeed.recentPlays.filter { $0.kind == .playlist && (!listed.contains($0.itemId) || hidden.contains($0.itemId)) }
             .map(\.itemId))
             .union(flowPlays.keys.filter { !listed.contains($0) || hidden.contains($0) })

@@ -18,6 +18,13 @@ extension AppModel {
         }
     }
 
+    /// R37A fix round 1 (M10, ruled): Home's Your flows tile offers the page's Delete (`deletableAurralItem(playlistId:)`);
+    /// no other shelf does.
+    func homeTileDelete(_ item: HomeShelf.Item, in section: HomeSection) -> AurralItemToDelete? {
+        guard section == .discover, case .playlist(let playlist) = item else { return nil }
+        return deletableAurralItem(playlistId: playlist.id)
+    }
+
     /// The row's Delete, after the confirmation: D212's delete, sent once; the row leaves every list at once (D575).
     func deleteAurralItem(row: DiscoverRow, confirmed: AurralItemToDelete) async throws -> AurralRemovalState {
         switch row.link {

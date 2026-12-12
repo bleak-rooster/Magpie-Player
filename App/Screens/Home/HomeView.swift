@@ -248,7 +248,18 @@ private struct ShelfView: View {
                 }
             }
             .accessibilityIdentifier("home-\(shelf.section.rawValue)")
+            .aurralRowDeleteDialog($deleting)   // R37A fix round 1 (M10): D212's confirmation, on Home
         }
+    }
+
+    /// R37A fix round 1 (M10, D574): the Your flows tile whose Delete is being confirmed.
+    @State private var deleting: AurralRowDeleteTarget?
+
+    private func deleteAction(_ item: HomeShelf.Item) -> (title: String, action: () -> Void)? {
+        guard case .playlist(let playlist) = item, let offer = model.homeTileDelete(item, in: shelf.section) else { return nil }
+        return (AurralDeleteCopy.menuItem(offer.kind), {
+            deleting = AurralRowDeleteTarget(row: DiscoverRow(link: .playlist(playlist)), item: offer)
+        })
     }
 
     private var width: CGFloat { HomeShelfLayout.width(style.size) }
@@ -273,7 +284,7 @@ private struct ShelfView: View {
                     PlaylistTile(playlist: playlist, artwork: image, width: width,
                                  mark: model.downloadIndex.mark(playlistId: playlist.id))
                 }
-                .collectionMenu(.playlist(playlist.id), coverArtId: playlist.coverArtId)   // R12, P4
+                .collectionMenu(.playlist(playlist.id), coverArtId: playlist.coverArtId, delete: deleteAction(item))   // R12, P4; R37A M10
             }
             .buttonStyle(.plain)
         case .genreGroup(let section):

@@ -60,8 +60,10 @@ struct SongQueueMenuItems: View {
 extension View {
     /// The long-press menu of an album, playlist or artist row or tile: Play next · Add to queue, then Reload artwork
     /// (P4) when there is a cover and a connection. Replaces `reloadArtworkMenu` there.
-    func collectionMenu(_ collection: CollectionRef, coverArtId: String?) -> some View {
-        modifier(CollectionMenu(collection: collection, coverArtId: coverArtId))
+    /// R37A fix round 1 (M10, D574): `delete`, Home's Your flows tile's D212 Delete flow / Delete playlist, in a section of its own.
+    func collectionMenu(_ collection: CollectionRef, coverArtId: String?,
+                        delete: (title: String, action: () -> Void)? = nil) -> some View {
+        modifier(CollectionMenu(collection: collection, coverArtId: coverArtId, delete: delete))
     }
 }
 
@@ -69,9 +71,15 @@ private struct CollectionMenu: ViewModifier {
     @Environment(AppModel.self) private var model
     let collection: CollectionRef
     let coverArtId: String?
+    var delete: (title: String, action: () -> Void)?
 
     func body(content: Content) -> some View {
         content.contextMenu {
+            if let delete {
+                Section {
+                    Button(delete.title, systemImage: "trash", role: .destructive, action: delete.action)
+                }
+            }
             Section {
                 ForEach(QueueMenu.items) { item in
                     Button(item.title, systemImage: item.symbol) { model.perform(item, on: collection) }

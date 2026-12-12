@@ -82,7 +82,9 @@ extension AppModel {
             snapshot.othersPlaylistIds = others
             // A playlist no longer Aurral's: its page goes. Round 37 A (D570): so does one gone from Aurral (an old
             // copy's page stays: offline folds its songs into its flow's row, D363).
-            let kept = Set(discover.playlists.map(\.playlist.id)).subtracting(Set(hidden).subtracting(discoverLeftoverIds))
+            // Fix round 1 (M2): nor a delete's still under way.
+            let kept = Set(discover.playlists.map(\.playlist.id))
+                .subtracting(Set(hidden).subtracting(discoverLeftoverIds).subtracting(removingDiscoverPlaylistIds))
             snapshot.pages = snapshot.pages.filter { kept.contains($0.key) }
             return true
         }

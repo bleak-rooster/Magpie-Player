@@ -73,6 +73,15 @@ final class DiscoverNavidrome: @unchecked Sendable {
     /// Round 37 A: playlists deleted elsewhere, which `getPlaylist` answers as Navidrome does (error 70).
     var gone: Set<String> = []
 
+    /// R37A fix round 1 (I4): `id` deleted elsewhere (and, `notFound`, answered as Navidrome's error 70), under the lock
+    /// the stubs read with.
+    func delete(_ id: String, notFound: Bool = false) {
+        lock.withLock {
+            lists[id] = nil
+            if notFound { gone.insert(id) }
+        }
+    }
+
     private func child(_ e: Entry) -> String {
         #"{"id":"\#(e.id)","title":"\#(e.title)","artist":"\#(e.artist)","album":"A","albumId":"al-\#(e.id)","duration":\#(e.duration)\#(e.mbid.map { #","musicBrainzId":"\#($0)""# } ?? "")}"#
     }

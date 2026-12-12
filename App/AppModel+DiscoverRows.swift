@@ -76,11 +76,17 @@ extension AppModel {
     /// D273: the playlists never listed: as last read, else as saved for the account (fix round 1, I1: before the
     /// launch's first read, or with Aurral down, the empty playlists stay hidden, as D189's others' do).
     /// Round 29 B (D362): and the old copies of Aurral 3's flows and playlists, as saved (never rows, anywhere).
+    /// R37A fix round 1 (M2): the playlists of a delete under way (D212's, and round 16's recipe flow deletes): hidden,
+    /// but nothing about them is forgotten until the delete has completed.
+    var removingDiscoverPlaylistIds: Set<String> {
+        Set(discover.removing.values.flatMap(\.playlistIds))
+            .union(discover.playlists.filter { discover.deletingFlowIds.contains($0.flow.id) }.map(\.playlist.id))
+    }
+
     /// Round 37 A (D575): and the playlists of a delete under way (they leave every list at once).
     var hiddenDiscoverPlaylistIds: Set<String> {
         guard aurralSetUp else { return [] }
-        let removing = Set(discover.removing.values.flatMap(\.playlistIds))   // and round 16's recipe flow deletes
-            .union(discover.playlists.filter { discover.deletingFlowIds.contains($0.flow.id) }.map(\.playlist.id))
+        let removing = removingDiscoverPlaylistIds
         if discover.hiddenRead { return discover.hiddenPlaylistIds.union(discoverLeftoverIds).union(removing) }
         guard let scope = navidromeScope else { return [] }
         return Set(appDefaults.stringArray(forKey: Self.discoverHiddenPlaylistsKey(scope)) ?? []).union(discoverLeftoverIds)
