@@ -376,17 +376,36 @@ private final class MemorySessionStore: TVSessionStoring, @unchecked Sendable {
         #expect(servers.aurralRequests.contains { $0.url?.path == "/api/auth/logout" }, "its session ended in Aurral")
     }
 
-    /// I1 (D202): a status listing nothing keeps what was read and the saved ids.
-    @Test func anEmptyStatusKeepsWhatWasRead() async throws {
+    /// I1 (D202) as amended by Round 37 A (owner, 2026-12-13, D570): a status listing nothing for the signed-in user is
+    /// Aurral's answer (everything deleted): no tile is left, the claims go, and what was Aurral's stays out of
+    /// Playlists (saved) while the server lists it.
+    @Test func anEmptyStatusForTheSignedInUserLeavesNoTile() async throws {
         let servers = FakeServers()
         let model = try await withAurral(servers)
         await model.discover.refresh()
-        let before = model.discover.split
-        #expect(before.aurralPlaylistIds == ["p1", "p2", "p3"])   // Round 34 D1: sam's too
+        #expect(model.discover.split.aurralPlaylistIds == ["p1", "p2", "p3"])   // Round 34 D1: sam's too
         servers.statusBody = #"{"flows":[],"sharedPlaylists":[],"flowStats":{}}"#
         await model.discover.refresh(force: true)
-        #expect(model.discover.split == before)
+        #expect(model.discover.items(for: .all).isEmpty && model.discover.items(for: .yours).isEmpty)
+        #expect(model.discover.split.aurralPlaylistIds == ["p1", "p2", "p3"])
         #expect(Set(model.defaults.stringArray(forKey: TVDiscoverModel.savedIdsKey) ?? []) == ["p1", "p2", "p3"])
+        #expect((model.defaults.dictionary(forKey: TVDiscoverModel.savedClaimsKey) as? [String: String]) ?? [:] == [:])
+    }
+
+    /// Round 37 A (owner, 2026-12-13: "Old and deleted aurral playlists/flows are still visible and can be clicked",
+    /// D570): jordan deletes "Weekly Flow" in Aurral; its Navidrome playlist lingers. At the next read it is no tile under
+    /// All or Yours, and it stays out of Playlists.
+    @Test func aFlowDeletedInAurralLeavesDiscoverAtTheNextRead() async throws {
+        let servers = FakeServers()
+        let model = try await withAurral(servers)
+        await model.discover.refresh()
+        #expect(model.discover.items(for: .yours).contains { $0.playlist?.id == "p1" }, "precondition")
+        servers.statusBody = FakeServers.fullStatus.replacingOccurrences(
+            of: #"{"id":"f1","name":"Weekly Flow","ownerUserId":1,"ownerUsername":"jordan"},"#, with: "")
+        await model.discover.refresh(force: true)
+        #expect(!model.discover.items(for: .all).contains { $0.playlist?.id == "p1" || $0.name == "Weekly Flow" })
+        #expect(!model.discover.items(for: .yours).contains { $0.playlist?.id == "p1" || $0.name == "Weekly Flow" })
+        #expect(!model.discover.split.playlistsShown([Playlist(id: "p1", name: "Weekly Flow", songCount: 2, duration: 400)]).contains { $0.id == "p1" }, "still out of Playlists")
     }
 
     /// M5: one read every 30 s unless forced, and a read under way is joined, not repeated.
@@ -499,9 +518,10 @@ private final class MemorySessionStore: TVSessionStoring, @unchecked Sendable {
     private let login = AurralLogin(token: "test-token-not-real", expiresAt: nil,
                                     user: AurralUser(id: 1, username: "jordan", role: "user"))
 
-    /// Saved ids, then a first read whose status lists nothing (the flows deleted in Aurral): every playlist still
-    /// left out of Playlists is a Discover tile, and the saved ids stay as they were.
-    @Test func anEmptyFirstReadShowsWhatItLeavesOut() async throws {
+    /// Saved ids, then a first read whose status lists nothing (the flows deleted in Aurral). Round 37 A (owner,
+    /// 2026-12-13, D570, amends D516's fix round 2 R1 for this case): Aurral answered for the signed-in user, so nothing
+    /// is a Discover tile; what was Aurral's stays out of Playlists while the server lists it.
+    @Test func anEmptyFirstReadShowsNothingDeleted() async throws {
         let servers = FakeServers()
         servers.statusBody = #"{"flows":[],"sharedPlaylists":[],"flowStats":{}}"#
         let model = try relaunched(servers, aurral: TVSavedAurral(base: base, username: "jordan",
@@ -511,11 +531,10 @@ private final class MemorySessionStore: TVSessionStoring, @unchecked Sendable {
         await model.discover.refresh()
         #expect(model.discover.phase == .loaded)
         let left = model.discover.split.aurralPlaylistIds
-        let tiles = Set(model.discover.split.items.compactMap { $0.playlist?.id })
         #expect(left == ["p1", "p2"], "'gone' isn't on the server")
-        #expect(left.isSubset(of: tiles), "every playlist left out of Playlists is in Discover")
+        #expect(model.discover.split.items.isEmpty, "Round 37 A: nothing Aurral no longer lists is a tile")
         #expect(model.discover.playlistsShown(lists).map(\.id) == ["p4"])
-        #expect(Set(model.defaults.stringArray(forKey: TVDiscoverModel.savedIdsKey) ?? []) == ["p1", "p2", "gone"])
+        #expect(Set(model.defaults.stringArray(forKey: TVDiscoverModel.savedIdsKey) ?? []) == ["p1", "p2"])
     }
 
     /// A launch asked to sign in again (nothing read, Discover shows only that) hides nothing it can't show.

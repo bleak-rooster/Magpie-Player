@@ -1,4 +1,5 @@
 import MagpieCore
+import NavidromeKit
 import SwiftUI
 import TVCore
 
@@ -130,7 +131,13 @@ struct TVDiscoverPage: View {
     var body: some View {
         Group {
             if let playlist = item.playlist {
-                TVLoaded(load: { try await model.library.playlist(id: playlist.id).1 }) { songs in
+                TVLoaded(load: {
+                    do { return try await model.library.playlist(id: playlist.id).1 } catch {
+                        // Round 37 A (D573): gone from the server: Discover reads again, so its tile goes too.
+                        if NavidromeError.isGone(error) { Task { await model.discover.refresh(force: true) } }
+                        throw error
+                    }
+                }) { songs in
                     if songs.isEmpty {
                         empty
                     } else {

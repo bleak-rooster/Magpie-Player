@@ -152,7 +152,9 @@ final class TVDiscoverModel {
         // known, or Aurral answered empty) reassigns nothing and saves nothing: what was read stays.
         // Fix round 2 (R1): but what is left out must be reachable: with no tiles yet (a launch's saved ids), the ids
         // still on the server become Discover tiles of their own (D75's kept tiles); the saved ids stay as they were.
-        guard listsItems else {
+        // Round 37 A (owner, 2026-12-13, D570): a status for the known user that lists nothing is Aurral's answer (all
+        // deleted): it is read as any other, so nothing deleted stays a tile.
+        guard listsItems || status.userKnown else {
             if split.items.isEmpty {
                 split = TVDiscoverSplit(status: status, playlists: all, keeping: split.aurralPlaylistIds, evidence: evidence)
             }

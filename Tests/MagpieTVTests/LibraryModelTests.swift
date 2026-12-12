@@ -35,6 +35,8 @@ private final class FakeLibrary: HTTPTransport, @unchecked Sendable {
             body = Self.ok(#","albumList2":{"album":[{"id":"al1","name":"North","artist":"Sam","songCount":2,"duration":400}]}"#)
         } else if path.hasSuffix("/rest/getPlaylists") {
             body = Self.ok(#","playlists":{"playlist":[{"id":"p1","name":"Weekly Flow","songCount":2,"duration":400,"owner":"jordan"}]}"#)
+        } else if path.hasSuffix("/rest/getPlaylist") {   // Round 37 A: p1 was deleted elsewhere
+            body = #"{"subsonic-response":{"status":"failed","version":"1.16.1","error":{"code":70,"message":"playlist not found"}}}"#
         } else if path.hasSuffix("/rest/getGenres") {
             body = Self.ok(#","genres":{"genre":[{"value":"Rock","songCount":2,"albumCount":1}]}"#)
         } else if path.hasSuffix("/rest/getAlbum") {
@@ -201,5 +203,24 @@ private final class FakeLibrary: HTTPTransport, @unchecked Sendable {
         #expect(upNext.first == "n1")
         #expect(upNext.last == "l1")
         model.nowPlaying.player.play([], startAt: 0)
+    }
+
+    /// Round 37 A (owner, 2026-12-13: "even deleted playlists are visible but show an error when clicked", D573): a
+    /// playlist the music server says isn't there (deleted elsewhere) leaves Home's shelf and Playlists as soon as its
+    /// page finds out, and the page can tell "gone" from "can't reach your music".
+    @Test func aPlaylistDeletedElsewhereLeavesHomeAndPlaylists() async throws {
+        let transport = FakeLibrary()
+        let library = TVLibraryModel(defaults: defaults())
+        library.sessionChanged(client: client(transport), source: .navidrome)
+        await library.loadHome()
+        await library.loadPlaylists()
+        guard case .loaded(let before) = library.homePlaylists else { Issue.record("playlists not read"); return }
+        #expect(before.map(\.id) == ["p1"], "precondition")
+        await #expect(throws: NavidromeError.self) { _ = try await library.playlist(id: "p1") }
+        do { _ = try await library.playlist(id: "p1") } catch { #expect(NavidromeError.isGone(error)) }
+        guard case .loaded(let home) = library.homePlaylists, case .loaded(let all) = library.playlists else {
+            Issue.record("the lists stay read"); return
+        }
+        #expect(home.isEmpty && all.isEmpty, "gone from Home's shelf and Playlists")
     }
 }

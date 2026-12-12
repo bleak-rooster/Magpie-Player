@@ -208,7 +208,19 @@ final class TVLibraryModel {
     // MARK: - Pages and lists (read on demand by each screen)
 
     func album(id: String) async throws -> Album { try await require().album(id: id) }
-    func playlist(id: String) async throws -> (Playlist, [Song]) { try await require().playlist(id: id) }
+    /// Round 37 A (owner, 2026-12-13: "even deleted playlists are visible but show an error when clicked", D573): a
+    /// playlist the music server says isn't there leaves Home's shelf and Playlists at once; the page says it's gone.
+    func playlist(id: String) async throws -> (Playlist, [Song]) {
+        do { return try await require().playlist(id: id) } catch {
+            if NavidromeError.isGone(error) { forgetPlaylist(id) }
+            throw error
+        }
+    }
+
+    private func forgetPlaylist(_ id: String) {
+        if case .loaded(let lists) = homePlaylists { homePlaylists = .loaded(lists.filter { $0.id != id }) }
+        if case .loaded(let lists) = playlists { playlists = .loaded(lists.filter { $0.id != id }) }
+    }
     func artist(id: String) async throws -> (Artist, [Album]) { try await require().artist(id: id) }
     func topSongs(artist: String) async -> [Song] { (try? await require().topSongs(artistName: artist)) ?? [] }
     func artists() async throws -> [Artist] { try await require().artists() }
