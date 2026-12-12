@@ -79,7 +79,8 @@ extension AppModel {
     /// Round 37 A (D575): and the playlists of a delete under way (they leave every list at once).
     var hiddenDiscoverPlaylistIds: Set<String> {
         guard aurralSetUp else { return [] }
-        let removing = Set(discover.removing.values.flatMap(\.playlistIds))
+        let removing = Set(discover.removing.values.flatMap(\.playlistIds))   // and round 16's recipe flow deletes
+            .union(discover.playlists.filter { discover.deletingFlowIds.contains($0.flow.id) }.map(\.playlist.id))
         if discover.hiddenRead { return discover.hiddenPlaylistIds.union(discoverLeftoverIds).union(removing) }
         guard let scope = navidromeScope else { return [] }
         return Set(appDefaults.stringArray(forKey: Self.discoverHiddenPlaylistsKey(scope)) ?? []).union(discoverLeftoverIds)

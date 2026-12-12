@@ -158,6 +158,9 @@ extension AppModel {
             throw error
         }
         discover.deletingFlowIds.insert(flow.id)
+        // Round 37 A (D575): its playlists leave Home, Quick access and every list at once, as a swiped delete's do.
+        forgetPlays(Set(discover.playlists.filter { $0.flow.id == flow.id }.map(\.playlist.id)))
+        homeFeedSlot?.sectionsChanged([.discover, .playlists])
         afterRecipeFlowChange()
     }
 

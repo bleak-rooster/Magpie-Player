@@ -118,12 +118,9 @@ final class R37ASwipeDeleteUITests: XCTestCase {
         continueAfterFailure = false
         resetStub(s)
         addTeardownBlock { [s] in self.resetStub(s) }
-        // The flow's playlist on the dev Navidrome, named as Aurral names it, with two of the dev library's songs.
-        let random = call(s, "getRandomSongs", [URLQueryItem(name: "size", value: "2")])?["randomSongs"] as? [String: Any]
-        let songs = (random?["song"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String }
-        XCTAssertEqual(songs.count, 2, "the dev library has songs")
-        let made = call(s, "createPlaylist", [URLQueryItem(name: "name", value: "Discover Weekly")]
-                        + songs.map { URLQueryItem(name: "songId", value: $0) })
+        // The flow's playlist on the dev Navidrome, named as Aurral names it, empty as Aurral first publishes it (the dev
+        // library's own songs would prove it the owner's own, D182, and keep it out of Discover).
+        let made = call(s, "createPlaylist", [URLQueryItem(name: "name", value: "Discover Weekly")])
         let playlistId = try XCTUnwrap((made?["playlist"] as? [String: Any])?["id"] as? String, "made the playlist")
         addTeardownBlock { [s] in _ = self.call(s, "deletePlaylist", [URLQueryItem(name: "id", value: playlistId)]) }
 
@@ -136,9 +133,12 @@ final class R37ASwipeDeleteUITests: XCTestCase {
         // Home's Your flows lists it.
         tab(app, "Home").tap()
         let onHome = flowOnScreen(app).firstMatch
-        for _ in 0..<4 where !onHome.waitForExistence(timeout: 5) { app.swipeUp() }
-        XCTAssertTrue(onHome.exists, "Discover Weekly is on Home first")
+        // Your flows sits near the top: wait there first, then look a little lower.
+        if !onHome.waitForExistence(timeout: 25) {
+            for _ in 0..<2 where !onHome.waitForExistence(timeout: 5) { app.swipeUp(velocity: .slow) }
+        }
         shot(app, "home-before")
+        XCTAssertTrue(onHome.exists, "Discover Weekly is on Home first")
 
         // Library › Discover: swipe the row, Delete flow, confirm.
         tab(app, "Library").tap()
@@ -153,11 +153,15 @@ final class R37ASwipeDeleteUITests: XCTestCase {
         XCTAssertTrue(delete.waitForExistence(timeout: 5), "the swipe offers Delete flow")
         shot(app, "discover-swipe")
         delete.tap()
-        let confirm = app.buttons["discover-delete-confirm"].firstMatch
-        XCTAssertTrue(confirm.waitForExistence(timeout: 5), "it asks first")
-        XCTAssertTrue(app.staticTexts["Delete \u{201C}Discover Weekly\u{201D}?"].exists, "the confirmation names it")
+        // The stub's flow is a recipe flow (Your flows' row): round 16's confirmation, the same one send (D574); any other
+        // of the user's own flows and playlists gets D212's ("Delete “…”?", `discover-delete-confirm`).
+        let d212 = app.buttons["discover-delete-confirm"].firstMatch
+        let recipe = app.sheets.buttons["Delete flow"].firstMatch
+        let asked = NSPredicate { _, _ in d212.exists || recipe.exists }
+        expectation(for: asked, evaluatedWith: NSObject())
+        waitForExpectations(timeout: 5)
         shot(app, "discover-confirm")
-        confirm.tap()
+        (d212.exists ? d212 : recipe).tap()
 
         // Gone from Discover at once, and from Home.
         XCTAssertTrue(row.waitForNonExistence(timeout: 10), "gone from Library › Discover")
@@ -166,6 +170,6 @@ final class R37ASwipeDeleteUITests: XCTestCase {
         let gone = NSPredicate(format: "count == 0")
         expectation(for: gone, evaluatedWith: flowOnScreen(app))
         waitForExpectations(timeout: 20)
-        shot(app, "home-after")
-    }
+        for _ in 0..<3 { app.swipeUp(velocity: .slow); XCTAssertEqual(flowOnScreen(app).count, 0, "nowhere on Home") }
+        shot(app, "home-after")    }
 }
