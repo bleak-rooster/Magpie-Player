@@ -125,6 +125,9 @@ public struct TVDiscoverSplit: Sendable, Equatable {
     /// earlier reads saved (Round 34 D1).
     public init(status: AurralStatus, playlists: [Playlist], keeping: Set<String> = [], evidence: TVDiscoverEvidence = .none) {
         var seen = Set<String>()
+        // R37A fix round 1 (M4): the known user's whole answer, and none of it cut at `itemCap` here either.
+        let whole = status.userKnown
+            && [status.flows, status.sharedPlaylists, status.othersPlaylists].allSatisfy { $0.count <= Self.itemCap }
         let flows = status.flows.prefix(Self.itemCap).map { ($0, TVDiscoverItem.Kind.flow) }
         let shared = status.sharedPlaylists.prefix(Self.itemCap).map { ($0, TVDiscoverItem.Kind.playlist) }
         let mine: [(flow: AurralFlow, kind: TVDiscoverItem.Kind)] =
@@ -157,7 +160,7 @@ public struct TVDiscoverSplit: Sendable, Equatable {
                                                   fileClaims: files?.claims ?? [:])
         // Z1: with no items listed nothing is reassigned. Round 37 A (D570): unless the status is the known user's whole
         // answer: then the claims of items Aurral no longer lists go too.
-        if !every.isEmpty || status.userKnown { provenClaims = assignment.proven }
+        if !every.isEmpty || whole { provenClaims = assignment.proven }
         let candidates = Self.candidates(status: status, mine: mine, others: others, current: current,
                                          claims: assignment.claims, playlists: playlists)
         // M3 (D75): what was left out and no item is named as now stays out, as a tile of its own. Fix round 1 (F7): under
@@ -171,7 +174,7 @@ public struct TVDiscoverSplit: Sendable, Equatable {
         var keptIds = Set<String>()
         for playlist in playlists where keeping.contains(playlist.id) && !namedIds.contains(playlist.id)
             && !ownPlain.contains(playlist.id) && keptIds.insert(playlist.id).inserted {
-            guard !status.userKnown || stillClaimed.contains(playlist.id) else { continue }   // Round 37 A: gone
+            guard !whole || stillClaimed.contains(playlist.id) else { continue }   // Round 37 A: gone
             let key = DiscoverRules.versionKey(playlist.name)
             kept.append(TVDiscoverCandidate(
                 item: TVDiscoverItem(id: Self.keptPrefix + playlist.id, name: playlist.name, kind: .playlist, playlist: playlist),

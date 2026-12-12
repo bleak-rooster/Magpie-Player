@@ -392,4 +392,21 @@ import os
         let (client, _) = try await connected { $0.stub(pathSuffix: "/rest/getAlbum", body: body) }
         await #expect(throws: NavidromeError.api(code: 70, message: "not found")) { try await client.album(id: "nope") }
     }
+
+    /// R37A fix round 1 (I2, D573): an `ok` answer without a playlist is unreadable, never Navidrome's "not found": only
+    /// the server's own error 70 makes a playlist gone.
+    @Test func anOkAnswerWithoutAPlaylistIsNotGone() async throws {
+        let body = Data(#"{"subsonic-response":{"status":"ok","version":"1.16.1"}}"#.utf8)
+        let (client, _) = try await connected { $0.stub(pathSuffix: "/rest/getPlaylist", body: body) }
+        do {
+            _ = try await client.playlist(id: "p1")
+            Issue.record("expected an error")
+        } catch {
+            #expect(!NavidromeError.isGone(error), "\(error)")
+            #expect(error as? NavidromeError == .unexpectedData)
+        }
+        let gone = Data(#"{"subsonic-response":{"status":"failed","version":"1.16.1","error":{"code":70,"message":"playlist not found"}}}"#.utf8)
+        let (other, _) = try await connected { $0.stub(pathSuffix: "/rest/getPlaylist", body: gone) }
+        do { _ = try await other.playlist(id: "p1") } catch { #expect(NavidromeError.isGone(error)) }
+    }
 }

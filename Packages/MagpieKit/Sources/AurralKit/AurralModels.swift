@@ -136,6 +136,9 @@ public struct AurralStatus: Sendable, Equatable {
     /// Aurral's whole answer for that user: an item it doesn't list is gone. False for one decoded or made unscoped, and
     /// for Z1's fail-closed scoping with no user, which proves nothing.
     public var userKnown = false
+    /// R37A fix round 1 (I1, M4): the answer held Aurral's whole lists: a `flows` array, and no list cut at
+    /// `aurralListCap`. False for a 2xx `{}` or `{"error":…}`, which then prove nothing. True for a status made in code.
+    public var listsComplete = true
 
     public struct Hint: Sendable, Equatable {
         public var phase: String?
@@ -159,7 +162,7 @@ public struct AurralStatus: Sendable, Equatable {
         scoped.othersPlaylists = user.map { user in (flows + sharedPlaylists).filter { !$0.belongs(to: user) } } ?? []   // D184
         let ids = Set((scoped.flows + scoped.sharedPlaylists).map(\.id))
         scoped.flowStats = flowStats.filter { ids.contains($0.key) }
-        scoped.userKnown = user != nil   // Round 37 A (D570)
+        scoped.userKnown = user != nil && listsComplete   // Round 37 A (D570); fix round 1 (I1, M4)
         return scoped
     }
 
@@ -227,6 +230,9 @@ public struct AurralStatus: Sendable, Equatable {
         let staticLists = flowList("staticPlaylists")
         let staticIds = Set(staticLists.map(\.id))
         status.sharedPlaylists = staticLists + flowList("sharedPlaylists").filter { !staticIds.contains($0.id) }
+        // R37A fix round 1 (I1, M4): only a body holding the flows list, with no list cut short, is the whole answer.
+        let capped = ["flows", "staticPlaylists", "sharedPlaylists"].contains { ((o[$0] as? [Any])?.count ?? 0) >= aurralListCap }
+        status.listsComplete = o["flows"] is [Any] && !capped
         return status
     }
 }

@@ -67,6 +67,15 @@ private let navidrome = [
         #expect(split.yours.contains { $0.playlist?.id == "p1" })
     }
 
+    /// R37A fix round 1 (I1): a 2xx `{}` scoped to jordan proves nothing: what was kept stays a tile, claims untouched.
+    @Test func anEmptyBodyProvesNothing() throws {
+        let empty = try AurralStatus.decode(Data("{}".utf8)).scoped(to: jordan)
+        let split = TVDiscoverSplit(status: empty, playlists: navidrome, keeping: ["p1"],
+                                    evidence: TVDiscoverEvidence(savedClaims: ["f1": "p1"]))
+        #expect(split.items.contains { $0.playlist?.id == "p1" })
+        #expect(split.provenClaims == nil)
+    }
+
     /// A status that isn't known to be the user's whole answer (no user: Z1's fail-closed scoping) proves nothing: what
     /// was kept stays a tile, as before.
     @Test func aStatusWithNoUserProvesNothing() {
