@@ -32,6 +32,8 @@ enum FavouriteTarget: Hashable {
     var addToPlaylist: AddToPlaylistRequest?
     /// Bumped after every playlist change, so open lists read again.
     var playlistsRevision = 0
+    /// Round 37 A (D573): playlists the server said were gone this session (each dropped once).
+    @ObservationIgnored var gonePlaylistIds: Set<String> = []
     /// A short message: an edit that worked ("Added to Road trip") or one that didn't.
     var notice: LibraryNotice?
 
@@ -48,6 +50,7 @@ enum FavouriteTarget: Hashable {
         changeTokens = [:]
         addToPlaylist = nil
         notice = nil
+        gonePlaylistIds = []   // Round 37 A
         playlistsRevision += 1
     }
 }

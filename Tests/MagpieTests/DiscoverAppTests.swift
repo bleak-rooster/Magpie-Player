@@ -70,6 +70,8 @@ final class DiscoverNavidrome: @unchecked Sendable {
     ]
     private(set) var updates: [URLRequest] = []
     private(set) var lookups: [URLRequest] = []
+    /// Round 37 A: playlists deleted elsewhere, which `getPlaylist` answers as Navidrome does (error 70).
+    var gone: Set<String> = []
 
     private func child(_ e: Entry) -> String {
         #"{"id":"\#(e.id)","title":"\#(e.title)","artist":"\#(e.artist)","album":"A","albumId":"al-\#(e.id)","duration":\#(e.duration)\#(e.mbid.map { #","musicBrainzId":"\#($0)""# } ?? "")}"#
@@ -91,6 +93,9 @@ final class DiscoverNavidrome: @unchecked Sendable {
         }
         t.stub(pathSuffix: "/rest/getPlaylist") { r in
             let id = value(r, "id") ?? ""
+            if self.lock.withLock({ self.gone.contains(id) }) {   // Round 37 A: Navidrome's own "not found" (error 70)
+                return .init(status: 200, body: Data(#"{"subsonic-response":{"status":"failed","version":"1.16.1","error":{"code":70,"message":"playlist not found"}}}"#.utf8))
+            }
             guard let l = self.lock.withLock({ self.lists[id] }) else { return .init(status: 404) }
             let entries = l.songs.compactMap { self.songs[$0] }.map(self.child).joined(separator: ",")
             return .init(status: 200, body: ok(#""playlist":{"id":"\#(id)","name":"\#(l.name)","owner":"admin","readonly":false,"entry":[\#(entries)]}"#))

@@ -200,6 +200,15 @@ import Observation
         recentStore?.save(recentPlays)
     }
 
+    /// Round 37 A (D571, D573): playlists the server no longer has (or Discover hides) leave the quick grid, saved.
+    func forgetPlaylists(_ ids: Set<String>) {
+        guard !isStopped else { return }
+        let kept = recentPlays.filter { !($0.kind == .playlist && ids.contains($0.itemId)) }
+        guard kept.count != recentPlays.count else { return }
+        recentPlays = kept
+        recentStore?.save(recentPlays)
+    }
+
     /// To the background: no retry waits meanwhile (the read under way, if any, finishes).
     func backgrounded() {
         isPaused = true

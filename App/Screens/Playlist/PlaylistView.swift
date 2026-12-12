@@ -1,5 +1,6 @@
 import DesignSystem
 import MagpieCore
+import NavidromeKit
 import Playback
 import SwiftUI
 
@@ -224,6 +225,7 @@ struct PlaylistView: View {
             switch outcome {
             case .shown(let new): page = .loaded(new)
             case .notOnPhone: page = .failed(OfflineCopy.notOnPhone)
+            case .gone: page = .failed(PlaylistGoneCopy.message)   // Round 37 A (D573): said plainly, never a raw error
             // Deleted (here or elsewhere): nothing to show; the list behind reads again.
             case .failed(let error): page = page.failing(error, noticeTo: model)   // Round 13 Z2: never for a load cut short
             }
@@ -235,6 +237,8 @@ struct PlaylistView: View {
         case shown(Page)
         /// From the phone, with none of its songs on the phone.
         case notOnPhone
+        /// Round 37 A (D573): the music server says it isn't there (deleted elsewhere): it has left the lists.
+        case gone
         case failed(any Error)
     }
 
@@ -276,6 +280,11 @@ struct PlaylistView: View {
             guard !model.isDiscoverPlaylist(id: playlistId) else { return }
             await model.recordPlaylistPage(playlist, songs: songs, kind: .playlist, into: target)   // O2's D333, Q3
         } catch {
+            if NavidromeError.isGone(error) {   // Round 37 A (D573): gone, not "Something went wrong"; it leaves the lists
+                model.notePlaylistGone(playlistId)
+                show(.gone)
+                return
+            }
             if PageSource.fallsBack(after: error, onScreen: onScreen),
                let copy = await phonePage(model, playlistId: playlistId, source: .phoneCopy) {
                 show(.shown(copy))

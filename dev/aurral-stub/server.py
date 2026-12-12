@@ -287,6 +287,14 @@ def may_access_flows(scenario):
 
 
 def flows_and_jobs():
+    """The user's flow and its jobs; round 37 A: a flow whose queued delete has run is gone (`deleted_flows` at 0)."""
+    with LOCK:
+        gone = {fid for fid, left in STATE.get("deleted_flows", {}).items() if left <= 0}
+    flows, jobs = _flows_and_jobs()
+    return [f for f in flows if f["id"] not in gone], [j for j in jobs if j["playlistId"] not in gone]
+
+
+def _flows_and_jobs():
     flows = [{"id": "flow-dw", "name": "Discover Weekly", "ownerUserId": 1, "ownerUsername": USERNAME, "enabled": True,
               "size": 20, "scheduleDays": [5], "scheduleTime": "00:00", "nextRunAt": "2026-11-06T00:00:00.000Z",
               "lastRunAt": "2026-10-30T00:00:00.000Z", "mix": {"discover": 100}}]
@@ -313,6 +321,8 @@ def same_name_elsewhere():
 def status_body(scenario="default"):
     flows, jobs = flows_and_jobs()
     with LOCK:
+        for fid, left in STATE.get("deleted_flows", {}).items():   # round 37 A: a queued flow delete runs at the next read
+            STATE["deleted_flows"][fid] = left - 1 if left > 0 else 0
         for pid in [pid for pid, p in STATE["shared"].items() if "deleting" in p]:   # queued deletes run now
             if STATE["shared"][pid]["deleting"] > 0:
                 STATE["shared"][pid]["deleting"] -= 1
@@ -554,6 +564,17 @@ def discover_answer(method, parts, query, body, scenario, user):
     shared = shared_answer(method, parts, body, accessflow)
     if shared is not None:
         return shared
+    # Round 37 A (D577): the user's flow deleted from Magpie's swipe: `DELETE /api/playlists/flows/<id>` queues it (the
+    # status lists it for one more read, as 2.13's worker does), then it is gone until /__stub/reset.
+    if method == "DELETE" and len(parts) == 4 and parts[1:3] == ["playlists", "flows"]:
+        if not accessflow:
+            return 403, {"error": "Forbidden", "message": "Missing permission: accessFlow"}
+        flows, _ = flows_and_jobs()
+        if parts[3] not in {f["id"] for f in flows}:
+            return 404, {"error": "Flow not found"}
+        with LOCK:
+            STATE.setdefault("deleted_flows", {}).setdefault(parts[3], 1)
+        return 200, {"success": True, "queued": True, "operationId": "op-flow-delete"}
     if method == "GET" and len(parts) == 4 and parts[1:3] == ["playlists", "jobs"]:
         if not accessflow:
             return 403, {"error": "Forbidden"}
@@ -620,7 +641,7 @@ class Handler(BaseHTTPRequestHandler):
                                         "failedCreates": list(STATE.get("failed", []))})
         if path == "/__stub/reset" and method == "POST":
             with LOCK:
-                STATE.update(sessions={}, log=[], added={}, images={}, shared={}, deleted=[], failed=[])
+                STATE.update(sessions={}, log=[], added={}, images={}, shared={}, deleted=[], failed=[], deleted_flows={})
             return self.reply(200, {"ok": True})
         scenario = self.headers.get("X-Stub-Scenario") or "default"
         m = re.match(r"^/s/([a-z0-9-]+)(/.*)$", path)

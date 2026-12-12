@@ -376,6 +376,8 @@ struct DiscoverListView: View {
     @State private var editingFlow: RecipeFlowEditor.Target?
     @State private var deletingFlow: AurralFlow?
     @State private var message: String?
+    /// Round 37 A (D574): the row whose swiped Delete is being confirmed.
+    @State private var deletingRow: AurralRowDeleteTarget?
     private let themed = Themed()
 
     private var playlists: Loadable<[DiscoverRow]> { list.rows }
@@ -423,6 +425,7 @@ struct DiscoverListView: View {
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
         }
+        .aurralRowDeleteDialog($deletingRow)   // Round 37 A (D574)
         .listStyle(.plain)
         .overlay {
             if playlists.value?.isEmpty == true, model.aurralFeeds?.can.editorial != true {
@@ -504,6 +507,9 @@ struct DiscoverListView: View {
                 Button(RecipeFlowCopy.editFlow) { editingFlow = .edit(flow) }.tint(.accentColor)
             }
         }
+        // Round 37 A (D574): any other of the user's own flows and playlists: D212's Delete, on a swipe and a long press.
+        .modifier(OptionalRowDelete(row: flow == nil ? DiscoverRow(link: .playlist(playlist)) : nil, pending: $deletingRow))
+        .accessibilityIdentifier("discover-row-\(playlist.id)")
     }
 
     /// Round 26 L (D271): an Aurral item no Navidrome playlist is known to be. It doesn't open (nothing of it plays
@@ -532,6 +538,7 @@ struct DiscoverListView: View {
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("discover-item-\(item.id)")
         .listRowBackground(Color.clear)
+        .aurralRowDelete(row, pending: $deletingRow)   // Round 37 A (D574): the user's own only
     }
 
     private func load() async {

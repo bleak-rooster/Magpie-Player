@@ -80,8 +80,9 @@ extension AppModel {
             snapshot.itemRows = items
             snapshot.hiddenPlaylistIds = hidden
             snapshot.othersPlaylistIds = others
-            let kept = Set(discover.playlists.map(\.playlist.id))
-            snapshot.pages = snapshot.pages.filter { kept.contains($0.key) }   // a playlist no longer Aurral's: its page goes
+            // A playlist no longer Aurral's: its page goes. Round 37 A (D570): so does one Discover hides (gone).
+            let kept = Set(discover.playlists.map(\.playlist.id)).subtracting(hidden)
+            snapshot.pages = snapshot.pages.filter { kept.contains($0.key) }
             return true
         }
         guard changed else { return }

@@ -143,6 +143,12 @@ public final class StubAurral: HTTPTransport, @unchecked Sendable {
         }
     }
 
+    /// Round 37 A (D570): the user deleted a static playlist in Aurral itself (not through Magpie): it is no longer
+    /// listed, at once.
+    public func removeSharedPlaylist(id: String) {
+        state.withLock { s in s.synced.removeAll { $0.id == id } }
+    }
+
     /// Round 15 C2: a static playlist's songs as Aurral holds them now (title and artist, in order); nil when there is
     /// no such playlist.
     public func sharedPlaylistSongs(_ id: String) -> [(title: String, artist: String)]? {

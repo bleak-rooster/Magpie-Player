@@ -38,14 +38,23 @@ extension AppModel {
                                    named: Set<String>, jobs: [AurralJob], entries: [String: [Song]],
                                    proof: DiscoverItemProof = DiscoverItemProof(),
                                    scope: String, fileClaims: [String: String] = [:],
-                                   leftovers: Set<String> = []) -> (playlists: [DiscoverPlaylist], notMine: Set<String>) {
+                                   leftovers: Set<String> = [], userKnown: Bool = false,
+                                   gone: Set<String> = []) -> (playlists: [DiscoverPlaylist], notMine: Set<String>) {
         let before = othersDiscoverPlaylistIds
         func keptAsItWas(_ m: DiscoverPlaylist) -> Bool {   // R23F's rule for a playlist kept without a known flow
             m.flow.id.isEmpty && (m.flow.ownerUserId != nil || m.flow.ownerUsername != nil || before.contains(m.playlist.id))
         }
         let items = mine + others
         guard !items.isEmpty else {
-            noteDiscoverItemRows(nil)   // R26L (D271): no items listed, no rows of their own
+            // Round 37 A (owner, 2026-12-13, D570): Aurral answered for the known user with nothing (all deleted): no
+            // rows, no claims, and every playlist kept is gone (hidden). Unknown user (Z1): nothing changes.
+            if userKnown {
+                appDefaults.set([String: String](), forKey: Self.discoverClaimsKey(scope))
+                noteDiscoverItemRows(DiscoverItemRead(mine: [], others: [], claims: [:], playlists: matched, named: [],
+                                                      entries: entries, gone: gone))
+            } else {
+                noteDiscoverItemRows(nil)   // R26L (D271): no items listed, no rows of their own
+            }
             return (matched, Set(matched.filter(keptAsItWas).map(\.playlist.id)).union(leftovers))
         }
         let saved = discoverClaimsToResolve(scope: scope, items: items, playlists: matched.map(\.playlist))
@@ -85,7 +94,7 @@ extension AppModel {
         }
         // R26L (D271, D272): the items no playlist is known to be are rows of their own, by Aurral id.
         noteDiscoverItemRows(DiscoverItemRead(mine: mine, others: others, claims: claims, playlists: playlists,
-                                              named: named, entries: entries))
+                                              named: named, entries: entries, gone: gone))   // Round 37 A (D570)
         return (playlists, notMine)
     }
 

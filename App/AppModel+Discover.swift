@@ -297,6 +297,8 @@ extension AppModel {
         // Round 25 J (D251): with the songs of each item left unproven, read for it.
         // Round 29 B (D361, D362): the old copies are named as nothing (never claimed, never a row), and an item its file
         // copy proves needs no songs read for it.
+        // Round 37 A (owner, 2026-12-13, D570): what Aurral no longer lists for this user is gone from every list.
+        let gone = goneDiscoverPlaylists(&matched, candidates: candidates, status: status)
         let leftovers = noteDiscoverLeftovers(files, kept: matched, scope: scope)
         let fileClaimed = Set(files?.evidence.claims.values.map { $0 } ?? [])
         let named = Set(candidates.map(\.playlist.id)).subtracting(leftovers)
@@ -307,7 +309,8 @@ extension AppModel {
         let identified = identifyDiscoverPlaylists(matched, mine: flows, others: status.othersPlaylists,
                                                    named: named, jobs: jobs ?? [], entries: entries,
                                                    proof: proof, scope: scope,
-                                                   fileClaims: files?.evidence.claims ?? [:], leftovers: leftovers)
+                                                   fileClaims: files?.evidence.claims ?? [:], leftovers: leftovers,
+                                                   userKnown: status.userKnown, gone: gone)   // Round 37 A (D570)
         // Round 29 B end
         matched = identified.playlists
         noteOthersPlaylists(identified.notMine, scope: scope)
@@ -319,6 +322,7 @@ extension AppModel {
             homeFeedSlot?.sectionsChanged([.discover, .playlists])   // Round 13 Z2: and Home's two shelves
         }
         saveDiscoverRows(announced: idsChanged)   // Round 27 D1 (D283, D284): saved, and swapped in where they differ
+        forgetGonePlays(listed: Set(all.map(\.id)), hidden: hiddenDiscoverPlaylistIds)   // Round 37 A (D571)
         if !unknown { await refreshAurralLibrary(entries: aurralSongs) }
     }
 
