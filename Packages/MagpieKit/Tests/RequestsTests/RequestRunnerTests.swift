@@ -341,9 +341,16 @@ import MagpieCore
                       mode: .fallback)
         r.addSent = true
         r.root = "/music/library"
+        // R37B (D580): what the add was sent with, saved before it.
+        r.addSentAtServer = h.clock.now
+        r.addArtistBaseline = 0
+        r.addTagIds = [1]
+        r.addQualityProfileId = 4
         try await h.store.save([r])
         h.server.with { s in
-            s.artists = [.init(id: 42, mbid: artistA, root: "/music/library")]
+            // R37B (D580): as Magpie's add made it (tag `magpie`, its root, Fast Start, added as it was sent), so it
+            // proves itself this request's add.
+            s.artists = [.init(id: 42, mbid: artistA, root: "/music/library", tags: [1], quality: 4, added: h.clock.now)]
             s.albums = [.init(id: 51, artistId: 42, rg: rgAlbum, title: "Lowlands", monitored: true)]
         }
         await h.runner.tick()

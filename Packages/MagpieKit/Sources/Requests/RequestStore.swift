@@ -55,8 +55,8 @@ public struct MagpieRequest: Sendable, Codable, Equatable, Identifiable {
     /// Root folder the artist was added to (new-artist branch), for the ledger.
     public var root: String?
     /// `POST /artist` was sent for this request. Set (and saved) before the write, so after a relaunch the
-    /// artist is never mistaken for one the owner already had.
-    public var addSent: Bool = false
+    /// artist is never mistaken for one the owner already had. Round 37 R37B (D580): missing or damaged reads as false.
+    @FalseUnlessRead public var addSent: Bool = false
     /// When `POST /artist` was sent. Lidarr applies `albumsToMonitor` only when its refresh of the new artist
     /// finishes, so for a while after this the album's monitored flag isn't final.
     public var addedAt: Date?
@@ -179,6 +179,15 @@ public struct MagpieRequest: Sendable, Codable, Equatable, Identifiable {
     public var searchStartedAtServer: Date?
     /// The highest `/command` id before `POST /artist` (item 9.8): only a later RefreshArtist naming the artist counts.
     public var addCommandBaseline: Int?
+    /// Round 37 R37B fix round 1 (D580): what `POST /artist` was sent with, saved before it (M6), so a lost add adopts
+    /// only the artist this request made (`RequestRunner.provesOwnAdd`). Optional, so older requests decode (and prove
+    /// nothing). When it was sent, in Lidarr's time:
+    public var addSentAtServer: Date?
+    /// The highest Lidarr artist id before it (0: none); the add's artist has a higher one.
+    public var addArtistBaseline: Int?
+    /// The tags and quality profile it carried (the root is `root`).
+    public var addTagIds: [Int]?
+    public var addQualityProfileId: Int?
     /// That RefreshArtist completed (I12): only after it may an album's absence mean something.
     public var addRefreshDone: Bool?
     /// The album was listed by Lidarr at least once (I12/6: `stoppedInLidarr` needs that).

@@ -307,15 +307,18 @@ public struct LidarrArtist: Sendable, Equatable, Decodable {
     public var trackFileCount: Int?
     /// Which albums Lidarr monitors when they show up (`all`, `new`, `none`); Follow new releases (Task 7.1b).
     public var monitorNewItems: String?
+    /// When Lidarr added the artist, in Lidarr's time; nil when missing or unreadable. Round 37 R37B (D580): a lost add
+    /// adopts only an artist added while that add could have landed.
+    public var added: Date?
 
     public init(id: Int, artistName: String, foreignArtistId: MBID? = nil, path: String? = nil,
                 rootFolderPath: String? = nil, monitored: Bool = false, qualityProfileId: Int? = nil,
                 metadataProfileId: Int? = nil, tags: [Int] = [], albumCount: Int? = nil, trackFileCount: Int? = nil,
-                monitorNewItems: String? = nil) {
+                monitorNewItems: String? = nil, added: Date? = nil) {
         self.id = id; self.artistName = artistName; self.foreignArtistId = foreignArtistId; self.path = path
         self.rootFolderPath = rootFolderPath; self.monitored = monitored; self.qualityProfileId = qualityProfileId
         self.metadataProfileId = metadataProfileId; self.tags = tags; self.albumCount = albumCount
-        self.trackFileCount = trackFileCount; self.monitorNewItems = monitorNewItems
+        self.trackFileCount = trackFileCount; self.monitorNewItems = monitorNewItems; self.added = added
     }
 
     public init(from decoder: Decoder) throws {
@@ -333,6 +336,7 @@ public struct LidarrArtist: Sendable, Equatable, Decodable {
         albumCount = stats?.int("albumCount")
         trackFileCount = stats?.int("trackFileCount")
         monitorNewItems = c.value("monitorNewItems")
+        added = c.date("added")
     }
 }
 
