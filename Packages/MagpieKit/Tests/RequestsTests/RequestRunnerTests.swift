@@ -343,7 +343,8 @@ import MagpieCore
         r.root = "/music/library"
         try await h.store.save([r])
         h.server.with { s in
-            s.artists = [.init(id: 42, mbid: artistA, root: "/music/library")]
+            // R37B (D580): as Magpie's add made it (tag `magpie`, its root, Fast Start), so it proves itself Magpie's.
+            s.artists = [.init(id: 42, mbid: artistA, root: "/music/library", tags: [1], quality: 4)]
             s.albums = [.init(id: 51, artistId: 42, rg: rgAlbum, title: "Lowlands", monitored: true)]
         }
         await h.runner.tick()

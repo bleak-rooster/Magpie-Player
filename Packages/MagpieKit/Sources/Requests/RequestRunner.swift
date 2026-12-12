@@ -771,6 +771,9 @@ public actor RequestRunner {
                                              && $0.joinedTo == nil }) {
             await mutate(id) {
                 $0.joinedTo = leader.id
+                // R37B (D580): a lost add of this request never makes the leader's artist Magpie's (`discoverAlbum`).
+                $0.addSent = false
+                $0.addedAt = nil
                 $0.lidarrArtistId = $0.lidarrArtistId ?? leader.lidarrArtistId
                 $0.albumId = $0.albumId ?? leader.albumId
                 $0.searchStartedAt = leader.searchStartedAt
@@ -791,7 +794,15 @@ public actor RequestRunner {
                 lastLidarrContact = now()
                 if let artist = artists.first(where: { $0.foreignArtistId == plan.artistMBID }) {
                     if r.addSent {
-                        try await adoptCreatedArtist(id, r, artist: artist, rg: rg)
+                        // R37B (D580): adopted only when it proves itself this request's add; else the owner's.
+                        guard let setup = await setup() else { throw WriteGateError.disabled }   // can't tell: wait
+                        if Self.provesOwnAdd(artist, r, setup: setup) {
+                            try await adoptCreatedArtist(id, r, artist: artist, rg: rg)
+                        } else {
+                            try ensure(id, .adding)
+                            await forgetUnprovenAdd(id)
+                            try await monitorExisting(id, request(id) ?? r, artist: artist, rg: rg)
+                        }
                     } else {
                         try await monitorExisting(id, r, artist: artist, rg: rg)
                     }

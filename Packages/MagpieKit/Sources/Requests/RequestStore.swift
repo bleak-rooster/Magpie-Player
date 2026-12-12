@@ -55,8 +55,8 @@ public struct MagpieRequest: Sendable, Codable, Equatable, Identifiable {
     /// Root folder the artist was added to (new-artist branch), for the ledger.
     public var root: String?
     /// `POST /artist` was sent for this request. Set (and saved) before the write, so after a relaunch the
-    /// artist is never mistaken for one the owner already had.
-    public var addSent: Bool = false
+    /// artist is never mistaken for one the owner already had. Round 37 R37B (D580): missing or damaged reads as false.
+    @FalseUnlessRead public var addSent: Bool = false
     /// When `POST /artist` was sent. Lidarr applies `albumsToMonitor` only when its refresh of the new artist
     /// finishes, so for a while after this the album's monitored flag isn't final.
     public var addedAt: Date?
