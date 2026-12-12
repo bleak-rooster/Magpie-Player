@@ -83,6 +83,8 @@ public struct TVDiscoverItem: Sendable, Equatable, Hashable, Identifiable {
 ///   named as now stays out, as a tile of its own under its own name (All and Yours: what it was isn't known), while the
 ///   music server still lists it; sign-out forgets it.
 /// - Fix round 1 (security S-L5): at most `itemCap` of each of the status' lists are read.
+/// - Round 37 A (owner, 2026-12-13, D570): with a status that is the known user's whole answer, D75's kept tile stays only
+///   for an item Aurral still lists (by a saved claim); one Aurral no longer lists is gone: no tile, still out of Playlists.
 public struct TVDiscoverSplit: Sendable, Equatable {
     /// Discover under All, A–Z (flows and playlists mixed: one grid), one tile per name.
     public private(set) var items: [TVDiscoverItem] = []
@@ -153,15 +155,23 @@ public struct TVDiscoverSplit: Sendable, Equatable {
         let saved = evidence.savedClaims ?? DiscoverIdentity.migrate(oldIds: keeping, aurralItems: every, playlists: named)
         let assignment = DiscoverIdentity.resolve(aurralItems: every, playlists: current, jobs: [], saved: saved, entries: [:],
                                                   fileClaims: files?.claims ?? [:])
-        if !every.isEmpty { provenClaims = assignment.proven }   // Z1: with no items listed nothing is reassigned
+        // Z1: with no items listed nothing is reassigned. Round 37 A (D570): unless the status is the known user's whole
+        // answer: then the claims of items Aurral no longer lists go too.
+        if !every.isEmpty || status.userKnown { provenClaims = assignment.proven }
         let candidates = Self.candidates(status: status, mine: mine, others: others, current: current,
                                          claims: assignment.claims, playlists: playlists)
         // M3 (D75): what was left out and no item is named as now stays out, as a tile of its own. Fix round 1 (F7): under
         // Yours only when the music server says the signed-in user owns it.
+        // Round 37 A (owner, 2026-12-13, D570): once Aurral has answered for a known user, a kept playlist is a tile only
+        // while a saved claim (D204) ties it to an item Aurral still lists (a flow renamed before its playlist); any other
+        // is gone (deleted in Aurral): out of Playlists while the server lists it, never a tile.
+        let listedIds = Set(every.map(\.id))
+        let stillClaimed = Set((evidence.savedClaims ?? [:]).filter { listedIds.contains($0.key) }.values)
         var kept: [TVDiscoverCandidate] = []
         var keptIds = Set<String>()
         for playlist in playlists where keeping.contains(playlist.id) && !namedIds.contains(playlist.id)
             && !ownPlain.contains(playlist.id) && keptIds.insert(playlist.id).inserted {
+            guard !status.userKnown || stillClaimed.contains(playlist.id) else { continue }   // Round 37 A: gone
             let key = DiscoverRules.versionKey(playlist.name)
             kept.append(TVDiscoverCandidate(
                 item: TVDiscoverItem(id: Self.keptPrefix + playlist.id, name: playlist.name, kind: .playlist, playlist: playlist),

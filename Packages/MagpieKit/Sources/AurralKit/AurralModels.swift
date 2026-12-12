@@ -132,6 +132,10 @@ public struct AurralStatus: Sendable, Equatable {
     /// Discover's own (no Refresh, no songs read from them, D72), but their Navidrome playlists are Aurral's too, so
     /// they stay out of Playlists and are shown under Discover. Set by `scoped(to:)`; empty with no user.
     public var othersPlaylists: [AurralFlow] = []
+    /// Round 37 A (owner, 2026-12-13, D570): this status was scoped to a known user (`scoped(to:)` with one), so it is
+    /// Aurral's whole answer for that user: an item it doesn't list is gone. False for one decoded or made unscoped, and
+    /// for Z1's fail-closed scoping with no user, which proves nothing.
+    public var userKnown = false
 
     public struct Hint: Sendable, Equatable {
         public var phase: String?
@@ -155,6 +159,7 @@ public struct AurralStatus: Sendable, Equatable {
         scoped.othersPlaylists = user.map { user in (flows + sharedPlaylists).filter { !$0.belongs(to: user) } } ?? []   // D184
         let ids = Set((scoped.flows + scoped.sharedPlaylists).map(\.id))
         scoped.flowStats = flowStats.filter { ids.contains($0.key) }
+        scoped.userKnown = user != nil   // Round 37 A (D570)
         return scoped
     }
 
