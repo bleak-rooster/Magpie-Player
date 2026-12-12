@@ -148,6 +148,21 @@ extension AppModel {
         homeFeedSlot?.sectionsChanged([.discover, .playlists])
     }
 
+    /// Round 37 A (D575): each Discover read settles the deletes under way that nobody is following (a list left): one
+    /// the status no longer lists is done (forgotten, as `checkAurralRemoval`); one past `aurralRemovalLimit` lists again.
+    func settleAurralRemovals(after status: AurralStatus) async {
+        let listed = Set((status.flows + status.sharedPlaylists + status.othersPlaylists).map(\.id))
+        for removal in discover.removing.values {
+            if !listed.contains(removal.item.id) {
+                await forgetRemovedAurralItem(removal.item.id)
+            } else if discover.now().timeIntervalSince(removal.startedAt) > Self.aurralRemovalLimit,
+                      discover.removing[removal.item.id] == removal {
+                discover.removing[removal.item.id] = nil
+                discover.rowsRevision += 1
+            }
+        }
+    }
+
     /// Follow-up m1: an answer that certainly changed nothing: refused before sending, a 401/403/429 or another 4xx.
     /// A 5xx (a gateway's 504 may follow a delete Aurral queued), an answer that didn't read, or no answer at all may
     /// have gone through: checked, never "Nothing was changed".

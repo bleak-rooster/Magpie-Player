@@ -50,11 +50,9 @@ final class R37ASwipeDeleteUITests: XCTestCase {
         return body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
     }
 
-    /// The stub's control route (never sent by the app): every queued delete and session forgotten.
+    /// The stub's control route (never sent by the app, a read for the audit): the flows deleted come back.
     private func resetStub(_ s: Stack) {
-        var request = URLRequest(url: s.aurral.appending(path: "__stub/reset"))
-        request.httpMethod = "POST"
-        _ = send(request)
+        _ = send(URLRequest(url: s.aurral.appending(path: "__stub/restore-flows")))
     }
 
     @MainActor private func tab(_ app: XCUIApplication, _ name: String) -> XCUIElement {

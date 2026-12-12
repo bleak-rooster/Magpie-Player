@@ -42,7 +42,11 @@ import Testing
         nav.install(on: transport.navidrome)
         aurral.useAurral213()
         aurral.setFlows(flows)
-        aurral.setJobs([.init(flowId: "flow-dw", artistName: "Low", trackName: "Lullaby", durationMs: 251_000)])
+        aurral.setJobs([   // R24C's: the flow's songs prove pl-dw its own (D203 step 3)
+            .init(flowId: "flow-dw", artistName: "Low", trackName: "Lullaby", durationMs: 251_000),
+            .init(flowId: "flow-dw", artistName: "Low", trackName: "Words", status: "blocked"),
+            .init(flowId: "flow-dw", artistName: "Nobody", trackName: "Unknown Song", durationMs: 180_000, status: "failed"),
+        ])
         aurral.addSharedPlaylist(id: "shared-road", name: "Road Songs", provider: nil,
                                  songs: [(title: "Words", artist: "Low", durationMs: 200_000)])
         let model = makeModel()
@@ -138,7 +142,8 @@ import Testing
         #expect(try await model.homeShelves(for: [.playlists]).first?.items.map(\.id).contains("playlist-pl-road") == true)
         nav.lists["pl-road"] = nil   // deleted elsewhere
         let shelves = try await model.homeShelves(for: [.playlists, .quickAccess])
-        #expect(!(shelves.first { $0.section == .playlists }?.items.map(\.id) ?? []).contains("playlist-pl-road"))
+        let shelf = shelves.first { $0.section == .playlists }?.items.map(\.id) ?? []
+        #expect(!shelf.contains("playlist-pl-road"), "\(shelf)")
         #expect(!model.homeFeed.recentPlays.contains { $0.itemId == "pl-road" }, "Quick access")
     }
 
@@ -184,23 +189,26 @@ import Testing
         #expect(model.deletableAurralItem(row: row) == nil, "never sent twice")
     }
 
-    /// An item row of its own (no playlist in Navidrome yet, D271) of the user's can be deleted from its swipe too; the
-    /// item rows of another user never offer it.
+    /// An item row of its own (an Aurral playlist not in Navidrome yet, D271) of the user's can be deleted from its swipe
+    /// too; another user's item row never offers it. (The user's own flow without a playlist is Your flows' row, with
+    /// round 16's Delete flow.)
     @Test func anItemRowOfYourOwnOffersDeleteAndAnotherUsersNever() async throws {
         aurral.addUser(id: 2, username: "sam", password: "sam-pw")
-        let model = try await signedIn(flows: [.init(id: "flow-dw", name: "Discover Weekly"),
-                                               .init(id: "flow-new", name: "Brand New"),
-                                               .init(id: "flow-sam", name: "Sam's Mix", ownerUserId: 2)])
+        aurral.addSharedPlaylist(id: "shared-new", name: "Brand New", provider: nil,
+                                 songs: [(title: "Halo", artist: "Low", durationMs: 200_000)])
+        aurral.addSharedPlaylist(id: "shared-sam", name: "Sam's Mix", provider: nil, owner: 2,
+                                 songs: [(title: "Old", artist: "Low", durationMs: 300_000)])
+        let model = try await signedIn()
         defer { model.signOut() }
         model.showEveryonesFlows = true
         let rows = try await model.discoverRows()
-        let mine = try #require(rows.first { $0.id == "item:flow-new" })
+        let mine = try #require(rows.first { $0.id == "item:shared-new" }, "\(rows.map(\.id))")
         let item = try #require(model.deletableAurralItem(row: mine))
-        #expect(item.kind == .flow && item.name == "Brand New")
-        let sams = try #require(rows.first { $0.id == "item:flow-sam" })
+        #expect(item.kind == .playlist && item.name == "Brand New")
+        let sams = try #require(rows.first { $0.id == "item:shared-sam" }, "\(rows.map(\.id))")
         #expect(model.deletableAurralItem(row: sams) == nil, "never another user's")
         #expect(try await model.deleteAurralItem(row: mine, confirmed: item) == .removing)
-        #expect(!(try await rowIds(model)).contains("item:flow-new"))
+        #expect(!(try await rowIds(model)).contains("item:shared-new"))
     }
 
     /// A refused delete changes nothing and says why in plain words (and a symbol).

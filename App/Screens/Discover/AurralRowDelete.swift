@@ -26,13 +26,17 @@ extension View {
     }
 }
 
-/// The row's Delete when there is a row to offer it on (a recipe flow's row keeps round 16's own, so passes nil).
-struct OptionalRowDelete: ViewModifier {
-    let row: DiscoverRow?
+/// Delete flow / Delete playlist: asks for the confirmation (never deletes by itself, even on a full swipe).
+struct AurralRowDeleteButton: View {
+    let row: DiscoverRow
+    let item: AurralItemToDelete
     @Binding var pending: AurralRowDeleteTarget?
 
-    func body(content: Content) -> some View {
-        if let row { content.aurralRowDelete(row, pending: $pending) } else { content }
+    var body: some View {
+        Button(AurralDeleteCopy.menuItem(item.kind), systemImage: "trash", role: .destructive) {
+            pending = AurralRowDeleteTarget(row: row, item: item)
+        }
+        .accessibilityIdentifier("discover-swipe-delete")
     }
 }
 
@@ -44,20 +48,11 @@ private struct AurralRowDeleteActions: ViewModifier {
     func body(content: Content) -> some View {
         let item = model.deletableAurralItem(row: row)
         content
-            .swipeActions(edge: .trailing, allowsFullSwipe: false) {   // never a full swipe: it always asks first
-                if let item {
-                    Button(AurralDeleteCopy.menuItem(item.kind), systemImage: "trash", role: .destructive) {
-                        pending = AurralRowDeleteTarget(row: row, item: item)
-                    }
-                    .accessibilityIdentifier("discover-swipe-delete")
-                }
+            .swipeActions {
+                if let item { AurralRowDeleteButton(row: row, item: item, pending: $pending) }
             }
             .contextMenu {
-                if let item {
-                    Button(AurralDeleteCopy.menuItem(item.kind), systemImage: "trash", role: .destructive) {
-                        pending = AurralRowDeleteTarget(row: row, item: item)
-                    }
-                }
+                if let item { AurralRowDeleteButton(row: row, item: item, pending: $pending) }
             }
             .accessibilityActions {   // D15: VoiceOver reaches it from the actions rotor
                 if let item {
@@ -72,10 +67,12 @@ private struct AurralRowDeleteDialog: ViewModifier {
     @Environment(\.scenePhase) private var scenePhase
     @Binding var pending: AurralRowDeleteTarget?
     @State private var sending = false
+    /// The deletes this list sent (Aurral ids), followed until Aurral has run them.
+    @State private var started: Set<String> = []
 
     /// The deletes to follow, and whether the app is in front (the loop pauses in the background, as the page's).
     private var follow: String {
-        "\(model.discover.removing.keys.sorted().joined(separator: ","))|\(scenePhase == .active)"
+        "\(started.intersection(model.discover.removing.keys).sorted().joined(separator: ","))|\(scenePhase == .active)"
     }
 
     func body(content: Content) -> some View {
@@ -92,8 +89,9 @@ private struct AurralRowDeleteDialog: ViewModifier {
             }
             .task(id: follow) {
                 guard scenePhase == .active else { return }
-                while !Task.isCancelled, !model.discover.removing.isEmpty {
-                    for (id, removal) in model.discover.removing {
+                // Only the deletes this list started (a page's ⋯ follows its own, D212).
+                while !Task.isCancelled, model.discover.removing.keys.contains(where: started.contains) {
+                    for (id, removal) in model.discover.removing where started.contains(id) {
                         switch await model.checkAurralRemoval(itemId: id) {
                         case .deleted?: notify(AurralDeleteCopy.deleted(removal.item.name), AurralDeleteCopy.doneSymbol)
                         case .stillRemoving?: notify(AurralDeleteCopy.stillRemoving, "clock")
@@ -112,8 +110,10 @@ private struct AurralRowDeleteDialog: ViewModifier {
         do {
             switch try await model.deleteAurralItem(row: target.row, confirmed: target.item) {
             case .alreadyGone: notify(AurralDeleteCopy.alreadyGone, AurralDeleteCopy.doneSymbol)
-            case .unheard: notify(AurralDeleteCopy.unheard, "questionmark.circle")
-            default: break   // queued: it has left the lists; followed above
+            case .unheard:
+                started.insert(target.item.id)
+                notify(AurralDeleteCopy.unheard, "questionmark.circle")
+            default: started.insert(target.item.id)   // queued: it has left the lists; followed above
             }
         } catch {
             notify(AurralDeleteCopy.message(for: error), AurralDeleteCopy.failedSymbol)

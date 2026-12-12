@@ -475,6 +475,9 @@ struct DiscoverListView: View {
         // Edit flow and Delete flow on a long press or swipe.
         let flow = model.aurralCanManageFlows ? model.recipeFlow(playlistId: playlist.id) : nil
         let download = flow.flatMap(model.recipeFlowDownload)
+        // Round 37 A (D574): any other of the user's own flows and playlists: D212's Delete, on a swipe and a long press.
+        let row = DiscoverRow(link: .playlist(playlist))
+        let deletable = flow == nil ? model.deletableAurralItem(row: row) : nil
         NavigationLink(value: Route.playlist(id: playlist.id)) {
             HStack(spacing: Tokens.Spacing.m) {
                 Artwork(playlist.coverArtId, side: 56) { SleeveArt(image: $0, side: 56) }
@@ -499,16 +502,25 @@ struct DiscoverListView: View {
             if let flow {
                 Button(RecipeFlowCopy.editFlow, systemImage: "slider.horizontal.3") { editingFlow = .edit(flow) }
                 Button(RecipeFlowCopy.deleteFlow, systemImage: "trash", role: .destructive) { deletingFlow = flow }
+            } else if let deletable {
+                AurralRowDeleteButton(row: row, item: deletable, pending: $deletingRow)
             }
         }
-        .swipeActions {
+        .swipeActions {   // a full swipe only asks (the confirmation follows), as round 16's
             if let flow {
                 Button(RecipeFlowCopy.deleteFlow, role: .destructive) { deletingFlow = flow }
                 Button(RecipeFlowCopy.editFlow) { editingFlow = .edit(flow) }.tint(.accentColor)
+            } else if let deletable {
+                AurralRowDeleteButton(row: row, item: deletable, pending: $deletingRow)
             }
         }
-        // Round 37 A (D574): any other of the user's own flows and playlists: D212's Delete, on a swipe and a long press.
-        .modifier(OptionalRowDelete(row: flow == nil ? DiscoverRow(link: .playlist(playlist)) : nil, pending: $deletingRow))
+        .accessibilityActions {
+            if let deletable {
+                Button(AurralDeleteCopy.menuItem(deletable.kind)) {
+                    deletingRow = AurralRowDeleteTarget(row: row, item: deletable)
+                }
+            }
+        }
         .accessibilityIdentifier("discover-row-\(playlist.id)")
     }
 

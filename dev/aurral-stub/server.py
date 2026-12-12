@@ -38,7 +38,8 @@ playlists at `/api/discover/playlists` (`forYou`, `categories`), `/links`, `/dee
 `/deezer/<id>/library`; 2.13's spellings and other providers answer 404. /__stub/ping's source ends "-v3".
 Control (never sent by the app): GET /__stub/ping, GET /__stub/log (the requests seen, newest last, as
 "METHOD /path" without the scenario prefix and without query), GET /__stub/shared (the user's own playlists and their
-songs), POST /__stub/reset.
+songs), POST /__stub/reset, GET /__stub/restore-flows (round 37 A: flows deleted through `DELETE /api/playlists/flows/<id>`,
+which the status lists for one more read, come back).
 """
 import base64
 import hashlib
@@ -639,6 +640,10 @@ class Handler(BaseHTTPRequestHandler):
                                                       for pid, p in STATE["shared"].items() if "deleting" not in p],
                                         "deletedFiles": list(STATE.get("deleted", [])),
                                         "failedCreates": list(STATE.get("failed", []))})
+        if path == "/__stub/restore-flows" and method == "GET":   # round 37 A: the deleted flows come back (UI tests)
+            with LOCK:
+                STATE["deleted_flows"] = {}
+            return self.reply(200, {"ok": True})
         if path == "/__stub/reset" and method == "POST":
             with LOCK:
                 STATE.update(sessions={}, log=[], added={}, images={}, shared={}, deleted=[], failed=[], deleted_flows={})

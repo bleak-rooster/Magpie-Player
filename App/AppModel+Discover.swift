@@ -230,6 +230,7 @@ extension AppModel {
         let jobs = (try? await client.jobs()) ?? nil
         guard navidromeScope == scope, discover.connection?.account == account else { return }   // another account or Aurral
         noteStatus(status)
+        if status.userKnown { await settleAurralRemovals(after: status) }   // Round 37 A (D575)
         autoDownloadNewFlows(status)   // Round 22 R22A (D186): a new flow's songs start by themselves
         // Round 13: only the signed-in user's flows' songs (Aurral shows an admin everyone's).
         // Round 14 A4 (D94, amends D75): Add flow's synced playlists are Discover's too, matched like flows (named
