@@ -189,6 +189,13 @@ struct DiscoverSnapshotFile {
             failure = nil
         } catch {
             failure = error   // round 28 O3 fix round 2 (N1)
+            // Round 37 A (D573, amends D283's quiet failure for this case): the server says the playlist isn't there:
+            // the page says so, even over its saved copy, and it leaves the lists.
+            if NavidromeError.isGone(error) {
+                model.notePlaylistGone(playlistId)
+                state = .failed(PlaylistGoneCopy.message)
+                return
+            }
             state = fresh ? state.failing(error, noticeTo: model) : state.failing(error)
         }
     }

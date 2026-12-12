@@ -30,6 +30,11 @@ public enum TVBrowseCopy {
     public static let unreachableTitle = "Can\u{2019}t reach your music"
     public static let unreachableLine = "Your music server isn\u{2019}t answering right now. Magpie keeps trying."
     public static let tryAgain = "Try Again"
+    /// Round 37 A (owner, 2026-12-13, D573): a page whose playlist the music server says isn't there (deleted
+    /// elsewhere); it has already left Home and Playlists. The phone's words (`PlaylistGoneCopy`).
+    public static let goneTitle = "This isn\u{2019}t there any more"
+    public static let goneLine = "It may have been deleted. It\u{2019}s gone from your lists too."
+    public static let goneSymbol = "questionmark.folder"
     /// Fix round 1 (M6): a long-press Play whose songs couldn't be read.
     public static let couldNotPlay = "Couldn\u{2019}t start that music. Try again in a moment."
 

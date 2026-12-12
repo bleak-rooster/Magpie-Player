@@ -1,3 +1,4 @@
+import NavidromeKit
 import SwiftUI
 import TVCore
 
@@ -49,13 +50,17 @@ struct TVLoaded<Value, Content: View>: View {
     @ViewBuilder let content: (Value) -> Content
     @State private var state: Phase = .loading
 
-    enum Phase { case loading, loaded(Value), failed }
+    /// Round 37 A (D573): `gone`, the music server said it isn't there (deleted elsewhere): said plainly, never "can't
+    /// reach your music".
+    enum Phase { case loading, loaded(Value), failed, gone }
 
     var body: some View {
         Group {
             switch state {
             case .loading: TVLoadingView()
             case .failed: TVUnreachableView { await read() }
+            case .gone: TVEmptyView(title: TVBrowseCopy.goneTitle, line: TVBrowseCopy.goneLine, symbol: TVBrowseCopy.goneSymbol)
+                .accessibilityIdentifier("tv-gone")
             case .loaded(let value): content(value)
             }
         }
@@ -64,6 +69,6 @@ struct TVLoaded<Value, Content: View>: View {
 
     private func read() async {
         state = .loading
-        do { state = .loaded(try await load()) } catch { state = .failed }
+        do { state = .loaded(try await load()) } catch { state = NavidromeError.isGone(error) ? .gone : .failed }
     }
 }

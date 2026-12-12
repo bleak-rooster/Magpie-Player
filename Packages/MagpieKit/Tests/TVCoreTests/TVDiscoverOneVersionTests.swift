@@ -378,11 +378,14 @@ extension TVDiscoverOwnersBugTests {
     }
 
     /// F7: a D75 kept tile is under Yours only when the music server says the signed-in user owns the playlist.
+    /// Round 37 A (D570): each kept playlist still tied by a saved claim to an item Aurral lists (both renamed).
     @Test func aKeptTileIsYoursOnlyWhenYouOwnIt() {
-        let status = AurralStatus(flows: [item("f1", "Monday Flow", owner: 1, "jordan", day: 1)]).scoped(to: jordan)
+        let status = AurralStatus(flows: [item("f1", "Monday Flow", owner: 1, "jordan", day: 1),
+                                          item("o2", "Night Owl", owner: 2, "sam", day: 2)]).scoped(to: jordan)
         let lists = [playlist("p1", "Weekly Flow", owner: "jordan"), playlist("p2", "sam - Late Night", owner: "admin")]
         let split = TVDiscoverSplit(status: status, playlists: lists, keeping: ["p1", "p2"],
-                                    evidence: TVDiscoverEvidence(navidromeUsername: "Jordan"))
+                                    evidence: TVDiscoverEvidence(savedClaims: ["f1": "p1", "o2": "p2"],
+                                                                 navidromeUsername: "Jordan"))
         let all: Set<String> = Set(split.items.compactMap { $0.playlist?.id })
         #expect(all.isSuperset(of: ["p1", "p2"]), "both under All")
         #expect(split.yours.compactMap { $0.playlist?.id } == ["p1"], "only jordan's under Yours")

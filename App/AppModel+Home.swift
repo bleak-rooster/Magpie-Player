@@ -197,6 +197,7 @@ extension AppModel {
                     .prefix(size).map(HomeShelf.Item.playlist)
             }
             let all = try await request { try await $0.playlists() }
+            forgetGoneHomePlays(all)   // Round 37 A (D571)
             return Self.homePlaylists(all, username: session?.username, isDiscover: placementPass().leavesOutOfHomePlaylists)
                 .prefix(size).map(HomeShelf.Item.playlist)
         case .genres:
@@ -214,7 +215,13 @@ extension AppModel {
             }
         case .madeForYou, .greeting, .filterChips: return []
         // Round 14 A6: the quick grid's fallback, the server's recently played albums (`QuickAccess.tiles`).
-        case .quickAccess: return try await albums(.recent)
+        case .quickAccess:
+            // Round 37 A (D571): the grid's playlists checked against the server's list (a failed read checks nothing).
+            if !isOffline, homeFeed.recentPlays.contains(where: { $0.kind == .playlist }),
+               let all = try? await request({ try await $0.playlists() }) {
+                forgetGoneHomePlays(all)
+            }
+            return try await albums(.recent)
         case .recommended, .newThisWeek, .becauseYouLike, .morePlaylists, .closeToHome, .furtherOut, .trending,
              .genreCharts:
             // Round 14 A6 (D109): from the provider, never from Aurral directly; nothing while it doesn't offer it.

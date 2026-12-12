@@ -271,6 +271,9 @@ struct AurralConnectionStore: AurralConnectionStoring {
     var searchAgain: [String: SearchAgainRun] = [:]
     /// Round 24 C (D212): the user's flows and playlists whose delete Aurral queued, by Aurral id, until it has run.
     var removing: [String: AurralRemoval] = [:]
+    /// R37A fix round 1 (I3): when each delete under way was last looked at by its follower (D212's page loop, the
+    /// swipe list): a Discover read leaves those to them.
+    @ObservationIgnored var removalCheckedAt: [String: Date] = [:]
     /// Round 24 C fix round 1 (I5): the songs (Aurral job ids) an Approve, Try another source or Search now is under way for.
     var songsAsking: Set<String> = []
     /// Round 27 D1 (owner, 2026-11-14): every song in Aurral's libraries as last read in full this session (nil until
@@ -355,6 +358,7 @@ struct AurralConnectionStore: AurralConnectionStoring {
         hiddenRead = false
         searchAgain = [:]   // R23F
         removing = [:]   // R24C (D212)
+        removalCheckedAt = [:]   // R37A fix round 1 (I3)
         songsAsking = []   // R24C fix round 1 (I5)
         discoverLibrarySongIds = nil   // Round 27 D1 (D285)
         savedSharedItemIds = []

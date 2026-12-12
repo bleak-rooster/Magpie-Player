@@ -98,11 +98,13 @@ extension AppModel {
     /// albums. `onPhone` nil: every tile, as before.
     func quickAccessTiles(recentAlbums: [Album], onPhone: Set<String>?) -> [RecentPlay] {
         let count = preferences.layout.style(for: .quickAccess).count
+        // R37A fix round 1 (M2, D575): a playlist whose delete is under way isn't shown (kept until it completes).
+        let removing = removingDiscoverPlaylistIds
+        let history = homeFeed.recentPlays.filter { !($0.kind == .playlist && removing.contains($0.itemId)) }
         guard let onPhone else {
-            return QuickAccess.tiles(history: homeFeed.recentPlays, recentAlbums: recentAlbums, count: count)
+            return QuickAccess.tiles(history: history, recentAlbums: recentAlbums, count: count)
         }
-        return QuickAccess.tiles(history: homeFeed.recentPlays.filter { onPhone.contains($0.id) }, recentAlbums: [],
-                                 count: count)
+        return QuickAccess.tiles(history: history.filter { onPhone.contains($0.id) }, recentAlbums: [], count: count)
     }
 
     /// Round 28 O3 (D340): offline, the ids of the quick grid's history that open on the phone; nil online.

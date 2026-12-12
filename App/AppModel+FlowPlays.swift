@@ -61,6 +61,15 @@ extension AppModel {
         flowPlaysSlot = nil
     }
 
+    /// Round 37 A (D571): plays of playlists that are gone are forgotten (saved).
+    func forgetFlowPlays(_ ids: Set<String>) {
+        guard let scope = navidromeScope else { return }
+        let plays = flowPlays.filter { !ids.contains($0.key) }
+        guard plays.count != flowPlays.count else { return }
+        flowPlaysSlot = (scope, plays)
+        FlowPlaysStore(root: dataDirectory, scope: scope).save(plays)
+    }
+
     /// Settings › Home & Library › Order (D298): saved, and Home's Your flows reads again in the new order. Round 30 D
     /// (D414): choosing Random deals a new order.
     func setHomeFlowsOrder(_ order: HomeFlowsOrder) {

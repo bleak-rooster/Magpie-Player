@@ -72,9 +72,14 @@ extension AppModel {
 
     /// What a Discover page's Delete would remove, or nil when it isn't offered (D212).
     func deletableAurralItem(playlistId: String) -> AurralItemToDelete? {
-        guard aurralMayManage,
-              let flow = discover.playlists.first(where: { $0.playlist.id == playlistId })?.flow.nonEmpty,
-              discover.removing[flow.id] == nil, let own = ownAurralItem(id: flow.id),
+        guard let flow = discover.playlists.first(where: { $0.playlist.id == playlistId })?.flow.nonEmpty else { return nil }
+        return deletableAurralItem(itemId: flow.id)
+    }
+
+    /// Round 37 A (D574): the same rule by Aurral's id (an item row of its own, D271, has no playlist): the user's own
+    /// item as Aurral last listed it, never another user's or an ownerless one, not while its delete is under way.
+    func deletableAurralItem(itemId: String) -> AurralItemToDelete? {
+        guard aurralMayManage, discover.removing[itemId] == nil, let own = ownAurralItem(id: itemId),
               own.item.ownerUserId != nil || own.item.ownerUsername != nil else { return nil }   // M8: never ownerless
         return AurralItemToDelete(id: own.item.id, name: own.item.name, kind: own.kind,
                                   songsStayInLibrary: own.kind == .playlist && aurralPlaylistDeleteKeepsSongs)   // D358
@@ -90,14 +95,25 @@ extension AppModel {
     /// through: the record stays and is checked). Throws (nothing marked, nothing changed) when Aurral answered with a
     /// refusal; `notPermitted` when it isn't offered; `AurralDeleteRefusal.changed` when the page now names another item.
     func deleteAurralItem(playlistId: String, confirmed: AurralItemToDelete) async throws -> AurralRemovalState {
+        try await deleteAurralItem(confirmed: confirmed) { $0.deletableAurralItem(playlistId: playlistId) }
+    }
+
+    /// Round 37 A (D574): Delete from a row's swipe (or its menu): the page's delete, by the row's link.
+    func deleteAurralItem(itemId: String, confirmed: AurralItemToDelete) async throws -> AurralRemovalState {
+        try await deleteAurralItem(confirmed: confirmed) { $0.deletableAurralItem(itemId: itemId) }
+    }
+
+    /// The one delete (D212): `offered` says what the link offers now, read before and after the session's contract.
+    private func deleteAurralItem(confirmed: AurralItemToDelete,
+                                  offered: (AppModel) -> AurralItemToDelete?) async throws -> AurralRemovalState {
         guard !isOffline else { throw Self.forcedOfflineError }
-        guard let item = deletableAurralItem(playlistId: playlistId), let client = aurralClient else {
+        guard let item = offered(self), let client = aurralClient else {
             throw AurralError.notPermitted
         }
         // Round 29 A fix round 1 (security L2): exactly what was confirmed, its words included.
         guard item == confirmed else { throw AurralDeleteRefusal.changed }
         // Fix round 2 (m1): the session must spell for the Aurral whose words were confirmed.
-        guard await client.contract == aurralContract, deletableAurralItem(playlistId: playlistId) == confirmed else {
+        guard await client.contract == aurralContract, offered(self) == confirmed else {
             throw AurralDeleteRefusal.changed
         }
         let ids = Set(discover.playlists.filter { $0.flow.id == item.id }.map(\.playlist.id))
@@ -107,9 +123,12 @@ extension AppModel {
             result = item.kind == .flow ? try await client.deleteFlow(item.id) : try await client.deleteSharedPlaylist(item.id)
         } catch {
             guard Self.isDefiniteRefusal(error) else {
+                removalStarted(ids)   // Round 37 A (D575)
                 return .unheard   // no answer, or one that doesn't say no: it may have gone through, so it is checked
             }
             discover.removing[item.id] = nil   // Aurral said no (or nothing was sent): nothing changed
+            discover.rowsRevision += 1   // R37A fix round 1 (M3): every list shows it again at once
+            homeFeedSlot?.sectionsChanged([.discover, .playlists])
             noteAurralError(error)
             await noteAurralChanged(error)   // round 29 A fix round 2 (m1): read the bootstrap again
             throw error
@@ -118,7 +137,35 @@ extension AppModel {
             await forgetRemovedAurralItem(item.id)
             return .alreadyGone
         }
+        removalStarted(ids)   // Round 37 A (D575)
         return .removing
+    }
+
+    /// Round 37 A (owner, 2026-12-13, D575): a delete Aurral took (or may have): its playlists leave every list at once
+    /// (`hiddenDiscoverPlaylistIds` holds them while it is under way; Quick access doesn't show them), and Library ›
+    /// Discover and Home list again. Fix round 1 (M2): Quick access and the flow plays forget them only once the delete
+    /// has completed (`forgetRemovedAurralItem`). A delete that comes back "still removing" lists them again.
+    private func removalStarted(_ playlistIds: Set<String>) {
+        discover.rowsRevision += 1
+        homeFeedSlot?.sectionsChanged([.discover, .playlists])
+    }
+
+    /// Round 37 A (D575): each Discover read settles the deletes under way that nobody is following (a list left): one
+    /// the status no longer lists is done (forgotten, as `checkAurralRemoval`); one past `aurralRemovalLimit` lists again.
+    func settleAurralRemovals(after status: AurralStatus) async {
+        let listed = Set((status.flows + status.sharedPlaylists + status.othersPlaylists).map(\.id))
+        for removal in discover.removing.values {
+            // Fix round 1 (I3): one its follower looked at lately is left to it (its "Deleted" still comes).
+            if let at = discover.removalCheckedAt[removal.item.id],
+               discover.now().timeIntervalSince(at) < Self.aurralRemovalFollowWindow { continue }
+            if !listed.contains(removal.item.id) {
+                await forgetRemovedAurralItem(removal.item.id)
+            } else if discover.now().timeIntervalSince(removal.startedAt) > Self.aurralRemovalLimit,
+                      discover.removing[removal.item.id] == removal {
+                discover.removing[removal.item.id] = nil
+                discover.rowsRevision += 1
+            }
+        }
     }
 
     /// Follow-up m1: an answer that certainly changed nothing: refused before sending, a 401/403/429 or another 4xx.
@@ -137,6 +184,20 @@ extension AppModel {
     /// status no longer lists it. A read that fails changes nothing. Nil: no delete under way for this playlist.
     func checkAurralRemoval(playlistId: String) async -> AurralRemovalState? {
         guard let removal = aurralRemoval(playlistId: playlistId) else { return nil }
+        return await checkAurralRemoval(removal)
+    }
+
+    /// Round 37 A (D575): the same look, by Aurral's id (a swiped row's delete, followed from Library › Discover).
+    func checkAurralRemoval(itemId: String) async -> AurralRemovalState? {
+        guard let removal = discover.removing[itemId] else { return nil }
+        return await checkAurralRemoval(removal)
+    }
+
+    /// R37A fix round 1 (I3): a follower (checking every 5 s) counts as following for this long after its last look.
+    nonisolated static let aurralRemovalFollowWindow: TimeInterval = 15
+
+    private func checkAurralRemoval(_ removal: AurralRemoval) async -> AurralRemovalState? {
+        discover.removalCheckedAt[removal.item.id] = discover.now()   // fix round 1 (I3): followed
         if !isOffline, let client = aurralClient {
             do {
                 let status = try await client.status()
@@ -151,7 +212,11 @@ extension AppModel {
             }
         }
         guard discover.now().timeIntervalSince(removal.startedAt) > Self.aurralRemovalLimit else { return .removing }
-        if discover.removing[removal.item.id] == removal { discover.removing[removal.item.id] = nil }   // Delete again
+        if discover.removing[removal.item.id] == removal {
+            discover.removing[removal.item.id] = nil   // Delete again
+            discover.rowsRevision += 1   // Round 37 A (D575): back in the lists it left
+            homeFeedSlot?.sectionsChanged([.discover, .playlists])
+        }
         return .stillRemoving
     }
 
@@ -167,6 +232,15 @@ extension AppModel {
             if gone.contains(entry.playlist.id) { return nil }
             return DiscoverPlaylist(flow: AurralFlow(id: "", name: entry.playlist.name), playlist: entry.playlist)
         }
+        // Round 37 A (D570, D575): one Navidrome still lists is gone from Aurral: hidden everywhere (out of Playlists
+        // too), saved; and none of them stays in Quick access or the flow plays.
+        if !lingering.isEmpty {
+            discover.hiddenPlaylistIds.formUnion(lingering)
+            if let scope = navidromeScope {
+                appDefaults.set(discover.hiddenPlaylistIds.sorted(), forKey: Self.discoverHiddenPlaylistsKey(scope))
+            }
+        }
+        forgetPlays(removal.playlistIds)
         if let scope = navidromeScope {
             for key in [Self.discoverPlaylistsKey(scope), Self.ownPlaylistsKey(scope), Self.othersPlaylistsKeyPrefix + scope] {
                 if let saved = appDefaults.stringArray(forKey: key) {
@@ -179,6 +253,7 @@ extension AppModel {
         for id in removal.playlistIds { discover.searchAgain[id] = nil }
         discover.refreshing[itemId] = nil
         discover.removing[itemId] = nil
+        discover.removalCheckedAt[itemId] = nil
         libraryEdits.playlistsRevision += 1   // Library › Discover and Playlists read again
         homeFeedSlot?.sectionsChanged([.discover, .playlists])
     }
@@ -209,6 +284,9 @@ enum AurralDeleteCopy {
     static let keep = "Keep it"
     static func deleted(_ name: String) -> String { "Deleted \u{201C}\(name)\u{201D}." }
     static let failed = "Aurral couldn\u{2019}t delete it. Nothing was changed."
+    /// Round 37 A (D576): a delete's words from a list's swipe go out as the app's notice, each with its symbol.
+    static let failedSymbol = "exclamationmark.triangle"
+    static let doneSymbol = "trash"
     static let removing = "Aurral is removing it\u{2026}"
     /// Plan §3 d: a delete Aurral queued but hasn't run.
     static let stillRemoving = "Aurral is still removing it."

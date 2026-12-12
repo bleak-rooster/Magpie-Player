@@ -144,7 +144,18 @@ struct QuickAccessGrid: View {
     /// The long press's Play and Shuffle: the songs, then the queue (it heads the grid again).
     private func start(_ play: RecentPlay, shuffled: Bool) async {
         let collection: CollectionRef = play.kind == .album ? .album(play.itemId) : .playlist(play.itemId)
-        guard let songs = try? await model.songs(of: collection), !songs.isEmpty else {
+        let songs: [Song]
+        do { songs = try await model.songs(of: collection) } catch {
+            // Round 37 A (D573): a playlist the server says isn't there says so, and leaves the grid.
+            if play.kind == .playlist, NavidromeError.isGone(error) {
+                model.notePlaylistGone(play.itemId)
+                model.libraryEdits.notify(PlaylistGoneCopy.message, symbol: PlaylistGoneCopy.symbol)
+            } else {
+                model.libraryEdits.notify(QueueCopy.couldntLoad, symbol: "exclamationmark.triangle")
+            }
+            return
+        }
+        guard !songs.isEmpty else {
             model.libraryEdits.notify(QueueCopy.couldntLoad, symbol: "exclamationmark.triangle")
             return
         }

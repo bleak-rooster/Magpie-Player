@@ -21,6 +21,8 @@ struct DiscoverItemRead {
     /// The playlists named as an item this read.
     var named: Set<String>
     var entries: [String: [Song]]
+    /// Round 37 A (D570): the kept playlists whose item Aurral no longer lists: hidden, as D273's.
+    var gone: Set<String> = []
 }
 
 /// One row of Library › Discover: a Navidrome playlist that is Aurral's (it opens and plays), or an Aurral item (a flow
@@ -74,11 +76,21 @@ extension AppModel {
     /// D273: the playlists never listed: as last read, else as saved for the account (fix round 1, I1: before the
     /// launch's first read, or with Aurral down, the empty playlists stay hidden, as D189's others' do).
     /// Round 29 B (D362): and the old copies of Aurral 3's flows and playlists, as saved (never rows, anywhere).
+    /// R37A fix round 1 (M2): the playlists of a delete under way (D212's, and round 16's recipe flow deletes): hidden,
+    /// but nothing about them is forgotten until the delete has completed.
+    var removingDiscoverPlaylistIds: Set<String> {
+        Set(discover.removing.values.flatMap(\.playlistIds))
+            .union(discover.playlists.filter { discover.deletingFlowIds.contains($0.flow.id) }.map(\.playlist.id))
+    }
+
+    /// Round 37 A (D575): and the playlists of a delete under way (they leave every list at once).
     var hiddenDiscoverPlaylistIds: Set<String> {
         guard aurralSetUp else { return [] }
-        if discover.hiddenRead { return discover.hiddenPlaylistIds.union(discoverLeftoverIds) }
+        let removing = removingDiscoverPlaylistIds
+        if discover.hiddenRead { return discover.hiddenPlaylistIds.union(discoverLeftoverIds).union(removing) }
         guard let scope = navidromeScope else { return [] }
         return Set(appDefaults.stringArray(forKey: Self.discoverHiddenPlaylistsKey(scope)) ?? []).union(discoverLeftoverIds)
+            .union(removing)
     }
 
     /// Hook from `identifyDiscoverPlaylists`, on each read of Aurral: which items are rows of their own and which of
@@ -99,10 +111,11 @@ extension AppModel {
         let mine = Set(read.mine.map(\.id))
         let byId = Dictionary((read.mine + read.others).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         discover.itemRows = rows.items.compactMap { id in byId[id].map { DiscoverItemRow(item: $0, mine: mine.contains(id)) } }
-        discover.hiddenPlaylistIds = rows.hidden
+        let hidden = rows.hidden.union(read.gone)   // Round 37 A (D570): and what Aurral no longer lists
+        discover.hiddenPlaylistIds = hidden
         discover.hiddenRead = true
         if let scope = navidromeScope {   // saved per account beside D189's others' (fix round 1, I1)
-            appDefaults.set(rows.hidden.sorted(), forKey: Self.discoverHiddenPlaylistsKey(scope))
+            appDefaults.set(hidden.sorted(), forKey: Self.discoverHiddenPlaylistsKey(scope))
         }
     }
 

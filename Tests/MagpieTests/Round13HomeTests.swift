@@ -168,24 +168,36 @@ private func ok(_ body: String) -> Data {
 
     // MARK: - Review I1: a status read that doesn't name the flow never removes a known Discover playlist
 
-    /// Aurral answers but lists no flows (Z1's fail-closed status when the user isn't known): nothing changes.
-    @Test func statusWithNoFlowsKeepsDiscover() async throws {
+    /// Round 37 A (owner, 2026-12-13, D570; supersedes review I1's "a status listing no flows keeps Discover" for a known
+    /// user): Aurral answers for the signed-in user with no flows (they were deleted): Discover's shelf empties, and the
+    /// playlists that were Aurral's still stay out of Playlists while the server lists them. (Z1's fail-closed status, with
+    /// no user, still changes nothing: `StatusUserKnownTests`, `TVDiscoverGoneTests`.)
+    private func expectFlowsGoneTwice(_ model: AppModel, _ label: String) async throws {
+        for read in ["first read", "second read"] {
+            let shelves = try await model.homeShelves(for: [.discover, .playlists, .randomAlbums])
+            #expect(ids(shelves, .discover) == nil, "\(label), \(read)")
+            #expect(ids(shelves, .playlists) == ["playlist-pl-mine", "playlist-pl-road"], "\(label), \(read)")
+            model.discover.statusReadAt = nil
+        }
+    }
+
+    @Test func statusWithNoFlowsEmptiesDiscover() async throws {
         let model = try await signedIn()
         defer { model.signOut() }
         relaunched(model)
         aurral.setFlows([])
-        try await expectRightShelvesTwice(model, "no flows")
+        try await expectFlowsGoneTwice(model, "no flows")
     }
 
-    /// No flows AND the jobs cleared by a run AND new songs: still nothing changes.
-    @Test func noFlowsDuringARunKeepsDiscover() async throws {
+    /// No flows AND the jobs cleared by a run AND new songs: the same (Aurral lists none of the user's flows).
+    @Test func noFlowsDuringARunEmptiesDiscover() async throws {
         let model = try await signedIn()
         defer { model.signOut() }
         relaunched(model)
         flowRotated()
         aurral.setJobs([])
         aurral.setFlows([])
-        try await expectRightShelvesTwice(model, "no flows, run under way")
+        try await expectFlowsGoneTwice(model, "no flows, run under way")
     }
 
     /// The flow was renamed in Aurral before its playlist was: the playlist (still the flow's songs) stays Discover's,

@@ -376,6 +376,8 @@ struct DiscoverListView: View {
     @State private var editingFlow: RecipeFlowEditor.Target?
     @State private var deletingFlow: AurralFlow?
     @State private var message: String?
+    /// Round 37 A (D574): the row whose swiped Delete is being confirmed.
+    @State private var deletingRow: AurralRowDeleteTarget?
     private let themed = Themed()
 
     private var playlists: Loadable<[DiscoverRow]> { list.rows }
@@ -423,6 +425,7 @@ struct DiscoverListView: View {
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
         }
+        .aurralRowDeleteDialog($deletingRow)   // Round 37 A (D574)
         .listStyle(.plain)
         .overlay {
             if playlists.value?.isEmpty == true, model.aurralFeeds?.can.editorial != true {
@@ -472,6 +475,9 @@ struct DiscoverListView: View {
         // Edit flow and Delete flow on a long press or swipe.
         let flow = model.aurralCanManageFlows ? model.recipeFlow(playlistId: playlist.id) : nil
         let download = flow.flatMap(model.recipeFlowDownload)
+        // Round 37 A (D574): any other of the user's own flows and playlists: D212's Delete, on a swipe and a long press.
+        let row = DiscoverRow(link: .playlist(playlist))
+        let deletable = flow == nil ? model.deletableAurralItem(row: row) : nil
         NavigationLink(value: Route.playlist(id: playlist.id)) {
             HStack(spacing: Tokens.Spacing.m) {
                 Artwork(playlist.coverArtId, side: 56) { SleeveArt(image: $0, side: 56) }
@@ -496,14 +502,26 @@ struct DiscoverListView: View {
             if let flow {
                 Button(RecipeFlowCopy.editFlow, systemImage: "slider.horizontal.3") { editingFlow = .edit(flow) }
                 Button(RecipeFlowCopy.deleteFlow, systemImage: "trash", role: .destructive) { deletingFlow = flow }
+            } else if let deletable {
+                AurralRowDeleteButton(row: row, item: deletable, pending: $deletingRow)
             }
         }
-        .swipeActions {
+        .swipeActions {   // a full swipe only asks (the confirmation follows), as round 16's
             if let flow {
                 Button(RecipeFlowCopy.deleteFlow, role: .destructive) { deletingFlow = flow }
                 Button(RecipeFlowCopy.editFlow) { editingFlow = .edit(flow) }.tint(.accentColor)
+            } else if let deletable {
+                AurralRowDeleteButton(row: row, item: deletable, pending: $deletingRow)
             }
         }
+        .accessibilityActions {
+            if let deletable {
+                Button(AurralDeleteCopy.menuItem(deletable.kind)) {
+                    deletingRow = AurralRowDeleteTarget(row: row, item: deletable)
+                }
+            }
+        }
+        .accessibilityIdentifier("discover-row-\(playlist.id)")
     }
 
     /// Round 26 L (D271): an Aurral item no Navidrome playlist is known to be. It doesn't open (nothing of it plays
@@ -532,6 +550,7 @@ struct DiscoverListView: View {
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("discover-item-\(item.id)")
         .listRowBackground(Color.clear)
+        .aurralRowDelete(row, pending: $deletingRow)   // Round 37 A (D574): the user's own only
     }
 
     private func load() async {

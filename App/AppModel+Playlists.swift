@@ -175,6 +175,7 @@ extension AppModel {
             try await sendOnce({ [id = fresh.id] in try await $0.deletePlaylist(id: id) }, landed: {
                 try await !self.request { try await $0.playlists() }.contains { $0.id == fresh.id }
             })
+            forgetPlays([fresh.id])   // Round 37 A (D572): out of Quick access too
             playlistsChanged(nil)
         }
     }
@@ -281,6 +282,7 @@ extension AppModel {
 
     func playlistsChanged(_ notice: String?, symbol: String = "checkmark.circle") {
         libraryEdits.playlistsRevision += 1
+        playlistsChangedOnHome()   // Round 37 A (D572): Home's shelves too
         if let notice { libraryEdits.notify(notice, symbol: symbol) }
     }
 }

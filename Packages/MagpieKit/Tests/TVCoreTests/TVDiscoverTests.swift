@@ -66,18 +66,21 @@ private let navidrome = [
         }
     }
 
-    /// Fix round 1 (M3, D75): a playlist an earlier read left out stays out, as a Discover tile under its own name,
-    /// while the server still lists it; one gone from the server, or now another user's, is let go.
+    /// Fix round 1 (M3, D75): a playlist an earlier read left out stays out while the server still lists it; one gone
+    /// from the server, or now another user's, is let go. Round 37 A (D570): it is a Discover tile under its own name
+    /// only while a saved claim ties it to an item Aurral still lists (f1, renamed); "Chill Mix" (s1) is no longer
+    /// listed, so its playlist is no tile, though it stays out of Playlists.
     @Test func whatWasLeftOutStaysOutWhileItIsThere() {
         let renamed = AurralStatus(flows: [AurralFlow(id: "f1", name: "Monday Flow", ownerUserId: 1, ownerUsername: "jordan"),
                                            AurralFlow(id: "f9", name: "Road Trip", ownerUserId: 2, ownerUsername: "sam")])
             .scoped(to: jordan)
-        let split = TVDiscoverSplit(status: renamed, playlists: navidrome, keeping: ["p1", "p2", "p4", "gone"])
+        let split = TVDiscoverSplit(status: renamed, playlists: navidrome, keeping: ["p1", "p2", "p4", "gone"],
+                                    evidence: TVDiscoverEvidence(savedClaims: ["f1": "p1", "s1": "p2"]))
         #expect(split.aurralPlaylistIds == ["p1", "p2", "p4"], "p4 is now named as sam's item; 'gone' isn't on the server")
         #expect(split.items.first { $0.playlist?.id == "p4" }?.owner == "sam", "Round 34 D1: sam's, under All")
         let kept = split.items.filter { $0.id.hasPrefix(TVDiscoverSplit.keptPrefix) }
-        #expect(Set(kept.map { $0.playlist?.id }) == ["p1", "p2"])
-        #expect(kept.first { $0.playlist?.id == "p2" }?.name == "jordan - Chill Mix")
+        #expect(Set(kept.map { $0.playlist?.id }) == ["p1"])
+        #expect(!split.items.contains { $0.playlist?.id == "p2" }, "Round 37 A: s1 is gone from Aurral")
     }
 
     /// Fix round 1 (S-L5): at most `itemCap` of each list is read.

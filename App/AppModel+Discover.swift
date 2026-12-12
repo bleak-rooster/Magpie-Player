@@ -230,6 +230,7 @@ extension AppModel {
         let jobs = (try? await client.jobs()) ?? nil
         guard navidromeScope == scope, discover.connection?.account == account else { return }   // another account or Aurral
         noteStatus(status)
+        if status.userKnown { await settleAurralRemovals(after: status) }   // Round 37 A (D575)
         autoDownloadNewFlows(status)   // Round 22 R22A (D186): a new flow's songs start by themselves
         // Round 13: only the signed-in user's flows' songs (Aurral shows an admin everyone's).
         // Round 14 A4 (D94, amends D75): Add flow's synced playlists are Discover's too, matched like flows (named
@@ -297,6 +298,8 @@ extension AppModel {
         // Round 25 J (D251): with the songs of each item left unproven, read for it.
         // Round 29 B (D361, D362): the old copies are named as nothing (never claimed, never a row), and an item its file
         // copy proves needs no songs read for it.
+        // Round 37 A (owner, 2026-12-13, D570): what Aurral no longer lists for this user is gone from every list.
+        let gone = goneDiscoverPlaylists(&matched, candidates: candidates, status: status)
         let leftovers = noteDiscoverLeftovers(files, kept: matched, scope: scope)
         let fileClaimed = Set(files?.evidence.claims.values.map { $0 } ?? [])
         let named = Set(candidates.map(\.playlist.id)).subtracting(leftovers)
@@ -307,7 +310,8 @@ extension AppModel {
         let identified = identifyDiscoverPlaylists(matched, mine: flows, others: status.othersPlaylists,
                                                    named: named, jobs: jobs ?? [], entries: entries,
                                                    proof: proof, scope: scope,
-                                                   fileClaims: files?.evidence.claims ?? [:], leftovers: leftovers)
+                                                   fileClaims: files?.evidence.claims ?? [:], leftovers: leftovers,
+                                                   userKnown: status.userKnown, gone: gone)   // Round 37 A (D570)
         // Round 29 B end
         matched = identified.playlists
         noteOthersPlaylists(identified.notMine, scope: scope)
@@ -319,6 +323,7 @@ extension AppModel {
             homeFeedSlot?.sectionsChanged([.discover, .playlists])   // Round 13 Z2: and Home's two shelves
         }
         saveDiscoverRows(announced: idsChanged)   // Round 27 D1 (D283, D284): saved, and swapped in where they differ
+        forgetGonePlays(listed: Set(all.map(\.id)), hidden: hiddenDiscoverPlaylistIds)   // Round 37 A (D571)
         if !unknown { await refreshAurralLibrary(entries: aurralSongs) }
     }
 

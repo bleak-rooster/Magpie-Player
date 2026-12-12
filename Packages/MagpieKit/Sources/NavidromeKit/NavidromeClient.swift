@@ -420,7 +420,7 @@ public actor NavidromeClient {
 
     public func playlist(id: String) async throws -> (Playlist, [Song]) {
         let body = try await subsonic("getPlaylist", [URLQueryItem(name: "id", value: id)])
-        guard let playlist = body.playlist else { throw NavidromeError.api(code: 70, message: "playlist missing from response") }
+        guard let playlist = body.playlist else { throw NavidromeError.unexpectedData }   // R37A fix round 1 (I2): never a synthetic "not found"
         guard let fits = kept([Mapping.playlist(playlist)]).first else { throw NavidromeError.unexpectedData }   // Round 29 D (D369)
         return (fits, kept((playlist.entry ?? []).map(Mapping.song)))
     }

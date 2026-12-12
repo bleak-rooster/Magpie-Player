@@ -128,6 +128,12 @@ struct LoadableView<Value, Content: View>: View {
             ProgressView().frame(maxWidth: .infinity, minHeight: 200)
         case .loaded(let value):
             content(value)
+        case .failed(let message) where message == PlaylistGoneCopy.message:
+            // Round 37 A (D573): gone from the server: said plainly with its own symbol, no Try again (it has left
+            // the lists, so there is nothing to retry).
+            ContentUnavailableView(PlaylistGoneCopy.title, systemImage: PlaylistGoneCopy.symbol,
+                                   description: Text(message))
+                .accessibilityIdentifier("playlist-gone")
         case .failed(let message):
             ContentUnavailableView {
                 Label("Couldn't load this", systemImage: "wifi.exclamationmark")
