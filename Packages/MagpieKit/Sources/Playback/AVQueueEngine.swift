@@ -33,7 +33,8 @@ public final class AVQueueEngine: PlaybackEngine {
         var mixApplied = true
     }
 
-    private var player = AVQueuePlayer()
+    /// Read by tests (round 38, D581: the item that played to its end).
+    private(set) var player = AVQueuePlayer()
     private var list: [(id: UUID, url: URL)] = []
     private var enqueued: [ObjectIdentifier: Enqueued] = [:]
     /// The entry the engine considers current (last `.itemChanged`). Failure handling keys off this,
@@ -502,6 +503,11 @@ public final class AVQueueEngine: PlaybackEngine {
         guard let oid, let info = enqueued[oid] else { return }
         if list.last?.id == info.id {
             wantsToPlay = false
+            // Round 38 (owner, 2026-12-13; D581): the finished item is let go. AVQueuePlayer may still hold it as
+            // current when the player answers `.ended` (repeat one, repeat all on one song, Play after the end) with
+            // the same entry on the same URL; `setItems` kept it, and play on an item at its end did nothing: the
+            // pause button showed and the position never moved. With nothing held, the entry loads afresh from 0.
+            clearPlayer()
             continuation.yield(.ended(info.id))
             return
         }

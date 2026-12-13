@@ -200,6 +200,30 @@ import Testing
         #expect(times.contains { $0 >= 19 }, "ticks \(times)")
     }
 
+    /// Round 38 (owner, 2026-12-13; D581): on iOS the last item can still be current after it played to its end. The
+    /// player's repeat one (and repeat all on one song, and Play after the end) sends the same entry on the same URL;
+    /// the engine kept that finished item, so play did nothing: the pause button showed and the position never moved.
+    /// The finished item is let go, so the same entry loads afresh.
+    @Test func sameEntryAfterTheEndLoadsAfresh() async throws {
+        let w = try Self.silentWAV()
+        defer { try? FileManager.default.removeItem(at: w) }
+        let a = UUID()
+        let engine = AVQueueEngine(activateSession: {})
+        var ended = false
+        let collector = Task { @MainActor in
+            for await e in engine.events { if case .ended(a) = e { ended = true } }
+        }
+        defer { collector.cancel() }
+        engine.setItems([(a, w)], startAt: 0)
+        let finished = try #require(engine.player.currentItem)
+        NotificationCenter.default.post(name: AVPlayerItem.didPlayToEndTimeNotification, object: finished)
+        try await Self.waitUntil { ended }
+        engine.setItems([(a, w)], startAt: 0)
+        engine.play()
+        #expect(engine.currentItemIdentity != nil)
+        #expect(engine.currentItemIdentity != ObjectIdentifier(finished), "the finished item was kept")
+    }
+
     @Test func setItemsKeepsEnqueuedNext() async throws {
         let w1 = try Self.silentWAV(), w2 = try Self.silentWAV(), w3 = try Self.silentWAV()
         defer { for w in [w1, w2, w3] { try? FileManager.default.removeItem(at: w) } }
