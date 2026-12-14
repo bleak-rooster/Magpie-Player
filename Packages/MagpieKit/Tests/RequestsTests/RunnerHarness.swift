@@ -276,6 +276,9 @@ final class FakeLidarr: @unchecked Sendable {
         var songFileId = 1
         /// Lidarr's track lists the song file (`GET /track`): off by default, so older tests' flows don't change.
         var songImported = false
+        /// Round 39 (D583): the file id `GET /track` names for the song when set (an import or upgrade landing between
+        /// the track read and the track-file read); `GET /trackfile` still lists `songFileId`.
+        var songTrackFileId: Int?
         /// The song file's path below the artist folder (Y5: a FLAC landing under another name).
         var songFileName = FakeLidarr.songFile
         /// Round 18: the song's track title in `GET /track`.
@@ -539,7 +542,7 @@ final class FakeLidarr: @unchecked Sendable {
                     return row
                 }
                 guard albumId == 50 else { return others }
-                let file = s.songImported && s.artists.contains { $0.recorded != nil } ? s.songFileId : 0
+                let file = s.songImported && s.artists.contains { $0.recorded != nil } ? s.songTrackFileId ?? s.songFileId : 0
                 return [["id": 900, "albumId": 50, "trackFileId": file, "foreignTrackId": s.songTrack, "title": s.songTitle,
                          "foreignRecordingId": recSingleAndAlbum.rawValue] as [String: Any]] + others
             })

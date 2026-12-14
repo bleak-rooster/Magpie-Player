@@ -144,6 +144,37 @@ import MagpieCore
         #expect(Self.trackFileIds(h) == [1])
     }
 
+    /// Round 39 (D583): the track list and the track-file list are read apart and can disagree (an import or upgrade
+    /// landing between them). The song's track naming a file the file list doesn't have would make every file "extra",
+    /// the song's own included: nothing is sent, the trim waits, and once the reads agree it goes as before.
+    @Test func readsThatDisagreeSendNothing() async throws {
+        let h = await Harness(setup: Harness.findsSetup)
+        let id = try await Self.readyWithOthers(h)
+        Self.go(h)
+        h.server.with { $0.songTrackFileId = 9 }   // the tracks name file 9; the files listed are 1, 2 and 3
+        let before = h.server.writes.count
+        await h.runner.tick()
+        await h.runner.tick()
+        #expect(h.server.writes.count == before, "nothing sent while the reads disagree")
+        #expect(Self.trackFileIds(h) == [1, 2, 3])
+        let r = try #require(await h.request(id))
+        #expect(r.trimDone == nil && r.trimTries == nil, "waiting, not failed or given up")
+        h.server.with { $0.songTrackFileId = nil }
+        await h.runner.tick()
+        #expect(Self.trackFileIds(h) == [1], "the reads agree again: only the song's file stays")
+        #expect(await h.request(id)?.trimDone == true)
+    }
+
+    /// Round 39 (D583): the check itself. Every kept file id must be in the file list, and something must stay.
+    @Test func trimExtrasNeedAgreeingReads() {
+        func file(_ id: Int) -> TrackFile { TrackFile(id: id, path: "/f/\(id).mp3", albumId: 50) }
+        #expect(RequestRunner.trimExtras(keep: [9], files: [file(10), file(11)]) == nil, "the kept file isn't listed")
+        #expect(RequestRunner.trimExtras(keep: [], files: [file(10)]) == nil, "nothing kept: never every file")
+        #expect(RequestRunner.trimExtras(keep: [10, 9], files: [file(10), file(11)]) == nil, "one kept file missing")
+        #expect(RequestRunner.trimExtras(keep: [10], files: [file(10), file(11)])?.map(\.id) == [11])
+        #expect(RequestRunner.trimExtras(keep: [10], files: [file(10)])?.isEmpty == true, "just the song: nothing to remove")
+    }
+
     // MARK: - Never trimmed
 
     /// Each case: no file is deleted.

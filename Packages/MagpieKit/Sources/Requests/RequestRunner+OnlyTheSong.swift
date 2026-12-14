@@ -97,8 +97,9 @@ extension RequestRunner {
 
         let wanted = Self.wantedTracks(tracks, for: album)
         guard !wanted.isEmpty else { return await trimDone(id, "the song wasn't matched to a track") }
-        let keepFiles = Set(wanted.compactMap(\.trackFileId))
-        let extras = files.filter { !keepFiles.contains($0.id) }
+        // Round 39 (D583): the reads disagreeing (an import or upgrade between them) would make the song's own file an
+        // extra: wait for a later pass, which reads both again.
+        guard let extras = Self.trimExtras(keep: Set(wanted.compactMap(\.trackFileId)), files: files) else { return }
         let finds = Self.findsGuard(findsRoot: setup.findsRoot, mainRoot: setup.mainRoot, roots: roots)
         let folder = Self.artistGuard(path, setup: setup, roots: roots)
         guard extras.allSatisfy({ finds.isInside($0.path) && folder.isInside($0.path) && ($0.albumId == nil || $0.albumId == albumId) })
@@ -154,6 +155,17 @@ extension RequestRunner {
             $0.trimTries = tries
             if tries >= Self.trimTryLimit { $0.trimDone = true }
         }
+    }
+
+    /// Round 39 (owner, 2026-12-15, D583): the files to remove, the album's files other than `keep`; nil when the track
+    /// list and the track-file list (read apart) disagree: a kept file id missing from `files`, nothing to keep, or
+    /// nothing that would stay. Pure (tests).
+    static func trimExtras(keep: Set<Int>, files: [TrackFile]) -> [TrackFile]? {
+        let listed = Set(files.map(\.id))
+        guard !keep.isEmpty, keep.isSubset(of: listed) else { return nil }
+        let extras = files.filter { !keep.contains($0.id) }
+        guard extras.count < files.count else { return nil }
+        return extras
     }
 
     /// The album's tracks with a file that some request on it wants: by recording (the plan's, or the source's), else by
