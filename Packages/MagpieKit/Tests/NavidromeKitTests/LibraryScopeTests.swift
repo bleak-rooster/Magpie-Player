@@ -120,6 +120,32 @@ private func ok(_ body: String) -> Data {
         #expect(scoped.songs.map(\.id) == ["s-main"] && scoped.albums.map(\.id) == ["al-main"] && scoped.artists.map(\.id) == ["ar-main"])
     }
 
+    /// Round 39 (D582): the keep list's read is every library's favourites, whatever the scope: no `musicFolderId`, no
+    /// native filter; a failed read throws.
+    @Test func favouritesInEveryLibraryIgnoreTheScope() async throws {
+        let t = MockTransport()
+        t.stub(pathSuffix: "/rest/getStarred2", body: ok(#""starred2":{"song":[{"id":"s-lib1"},{"id":"s-lib2"}],"album":[{"id":"al-lib1","name":"M"}]}"#))
+        t.stub(pathSuffix: "/api/song") { _ in MockTransport.Response(status: 200, body: Data(#"[{"id":"s-lib2"}]"#.utf8)) }
+        t.stub(pathSuffix: "/api/album") { _ in MockTransport.Response(status: 200, body: Data("[]".utf8)) }
+        t.stub(pathSuffix: "/api/artist") { _ in MockTransport.Response(status: 200, body: Data("[]".utf8)) }
+        let (client, _) = makeClient(transport: t)
+        client.setLibraryScope(2)
+        #expect(try await client.starred().songs.map(\.id) == ["s-lib2"], "the scoped read: library 2 only")
+        let before = t.requests.count
+        let all = try await client.starredInEveryLibrary()
+        #expect(all.songs.map(\.id) == ["s-lib1", "s-lib2"] && all.albums.map(\.id) == ["al-lib1"])
+        let sent = Array(t.requests.dropFirst(before))
+        let read = try #require(sent.first)
+        #expect(sent.count == 1 && queryValue(read, "musicFolderId") == nil, "one unscoped read")
+        #expect(client.libraryScope == [2], "the scope is left as it was")
+
+        let failing = MockTransport()
+        failing.stub(pathSuffix: "/rest/getStarred2", status: 500)
+        let (broken, _) = makeClient(transport: failing)
+        broken.setLibraryScope(2)
+        await #expect(throws: (any Error).self) { _ = try await broken.starredInEveryLibrary() }
+    }
+
     /// Several libraries: each is named (Navidrome reads them as "any of").
     @Test func severalLibrariesAreEachNamed() async throws {
         let (client, t) = makeClient()
