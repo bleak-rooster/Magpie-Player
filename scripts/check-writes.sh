@@ -2004,7 +2004,7 @@ Packages/MagpieKit/Sources/MagpieTestSupport/SharedLoginTransport.swift|if let s
 Packages/MagpieKit/Sources/MagpieTestSupport/SharedLoginTransport.swift|let kept = try? Data(contentsOf: file) {
 Packages/MagpieKit/Sources/Playback/AVQueueEngine.swift|let item = AVPlayerItem(url: entry.url)
 Packages/MagpieKit/Sources/Playback/AVQueueEngine.swift|player = AVQueuePlayer()
-Packages/MagpieKit/Sources/Playback/AVQueueEngine.swift|private var player = AVQueuePlayer()
+Packages/MagpieKit/Sources/Playback/AVQueueEngine.swift|private(set) var player = AVQueuePlayer()
 Packages/MagpieKit/Sources/Playback/Preview/AVPreviewEngine.swift|let player = try AVAudioPlayer(data: data)
 Packages/MagpieKit/Sources/Playback/ScrobbleQueue.swift|return try Data(contentsOf: url)
 Packages/MagpieKit/Sources/Playback/Storage/AudioStore.swift|read: { try Data(contentsOf: $0) })
