@@ -55,9 +55,11 @@ extension AppModel {
     /// What the owner keeps, read fresh (D242): his favourite songs and albums, every playlist he can see, and what's on
     /// the phone; and the favourites alone (to say why a song stays). Throws when the server can't be read, or there are
     /// more playlists than can be read on a tap: nothing is deleted then (when in doubt, keep).
+    /// Round 39 (owner, 2026-12-15, D582): favourites are read in every library, not only the ones the player is scoped
+    /// to, so a favourite in another library still keeps its song.
     func monitoringKeepLists(artist: String) async throws -> (all: MonitoringKeepList, favourites: MonitoringKeepList) {
         try requireNotForcedOffline()
-        let starred = try await request { try await $0.starred() }
+        let starred = try await request { try await $0.starredInEveryLibrary() }
         let playlists = try await request { try await $0.playlists() }
         guard playlists.count <= Self.monitoringPlaylistLimit else { throw MonitoringChangeError.unavailable }
         var saved: [Song] = []

@@ -367,6 +367,16 @@ public actor NavidromeClient {
         return starred
     }
 
+    /// Round 39 (owner, 2026-12-15, D582): everything starred in every library, whatever the scope. For the keep list
+    /// read before a delete: a favourite in a library the player isn't scoped to still keeps its song. Throws when it
+    /// can't be read (the delete then doesn't happen).
+    public func starredInEveryLibrary() async throws -> Starred {
+        let body = try await subsonic("getStarred2")
+        return Starred(songs: kept((body.starred2?.song ?? []).map(Mapping.song)),
+                       albums: kept((body.starred2?.album ?? []).map { Mapping.album($0) }),
+                       artists: kept((body.starred2?.artist ?? []).map(Mapping.artist)))
+    }
+
     private struct IdRow: Decodable { let id: String }
 
     /// The ids the native API lists as starred in the scoped library (at most 5,000).

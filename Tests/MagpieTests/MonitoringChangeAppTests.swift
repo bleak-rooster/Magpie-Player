@@ -2,6 +2,7 @@ import Foundation
 @testable import LidarrKit
 import MagpieCore
 import MagpieTestSupport
+import os
 import Requests
 import Testing
 @testable import Magpie
@@ -168,6 +169,50 @@ private let lidarrScope = LidarrClient(base: lidarrBase, apiKey: "key", transpor
             return now.sending != nil || now.step != .saved
         })
         AppModel.MonitoringSwitch.shared.sceneActive = false
+    }
+
+    /// Round 39 (owner, 2026-12-15, D582): the keep list before a delete reads favourites in every library, not only
+    /// the libraries the player is scoped to. Scoped to library 2, a favourite in library 1 still keeps its song; a
+    /// favourites read that fails throws, so nothing is deleted.
+    @Test func theKeepListReadsFavouritesInEveryLibrary() async throws {
+        let t = transport.inner
+        let starredFails = OSAllocatedUnfairLock(initialState: false)
+        t.stub(pathSuffix: "/rest/getStarred2") { _ in
+            if starredFails.withLock({ $0 }) { return MockTransport.Response(status: 500) }
+            return MockTransport.Response(status: 200, body: Data(#"""
+            {"subsonic-response":{"status":"ok","version":"1.16.1","starred2":{"song":[{"id":"s-lib1","title":"Kept In Another Library","artist":"Jordan","musicBrainzId":"99999999-9999-4999-8999-999999999999"}],"album":[{"id":"al-lib1","name":"Another Library Album","artist":"Jordan"}]}}}
+            """#.utf8))
+        }
+        t.stub(pathSuffix: "/rest/getPlaylists", body: Data(#"{"subsonic-response":{"status":"ok","version":"1.16.1","playlists":{"playlist":[]}}}"#.utf8))
+        // The native API lists nothing starred in library 2 (the favourite is in library 1).
+        t.stub(pathSuffix: "/api/album", body: Data("[]".utf8), headers: ["X-Total-Count": "0"])
+        t.stub(pathSuffix: "/api/artist", body: Data("[]".utf8), headers: ["X-Total-Count": "0"])
+        let model = AppModel(store: store, lidarrStore: lidarrStore, tokenStore: MemoryTokenStore(), matchIndexDirectory: nil,
+                             dataDirectory: data, gateDefaultsSuite: gateSuite, transport: transport, probeTransport: transport,
+                             engine: FakeEngine(), defaults: defaults, systemNowPlaying: false, notifications: false)
+        defer {
+            model.signOut()
+            UserDefaults(suiteName: gateSuite)?.removePersistentDomain(forName: gateSuite)
+            try? FileManager.default.removeItem(at: data)
+        }
+        try await model.signIn(urls: [home], username: "jordan", password: "pw")
+        let client = try #require(model.session?.client)
+        client.setLibraryScope(2)
+        let keep = try await model.monitoringKeepLists(artist: "Jordan")
+        for list in [keep.all, keep.favourites] {
+            #expect(list.keeps(recording: "99999999-9999-4999-8999-999999999999", title: nil, album: nil))
+            #expect(list.keeps(recording: nil, title: "Kept In Another Library", album: nil))
+            #expect(list.keeps(recording: nil, title: nil, album: "Another Library Album"))
+        }
+        let starredReads = t.requests.filter { $0.url?.path.hasSuffix("/rest/getStarred2") == true }
+        #expect(starredReads.allSatisfy { r in
+            URLComponents(url: r.url!, resolvingAgainstBaseURL: false)?.queryItems?.contains { $0.name == "musicFolderId" } != true
+        }, "read in every library")
+        #expect(client.libraryScope == [2], "the player's scope is left as it was")
+
+        // The favourites can't be read: the keep list throws (nothing is deleted).
+        starredFails.withLock { $0 = true }
+        await #expect(throws: (any Error).self) { _ = try await model.monitoringKeepLists(artist: "Jordan") }
     }
 
     @Test func theSwitchIsOffByDefaultForEachLidarr() async throws {
