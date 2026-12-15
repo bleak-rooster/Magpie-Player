@@ -57,6 +57,10 @@
 #       (`POST /api/library/downloads/track`), a song's stop and try again (`POST /api/playlists/jobs/:id/cancel`,
 #       `/retry`) and an album's stop (`POST /api/library/albums/:id/cancel`), each once on the owner's tap (stop and try
 #       again only on the user's own requests), sent only from AurralKit/AurralClient+Requests.swift. Pinned below.
+#   Packages/MagpieKit/Sources/AurralKit/AurralClient.swift  G1 allowlist: aurral live charts
+#       Round 40 A1 (D586): Update now on a live chart Aurral keeps, `POST /api/playlists/static-playlists/:id/sync`
+#       (Aurral 3 only, no body, once on the owner's tap), sent only from AurralKit/AurralClient+LiveCharts.swift.
+#       Pinned below.
 #   Packages/MagpieKit/Tests/RequestsTests/FindsIT.swift  G1 allowlist: devLidarr
 #       Raw requests to the dev Lidarr for IT set-up and clean-up (manual import, removing the test artist), after
 #       TryDevStack verified the host is local and the dev marker matches (G0). Never product code.
@@ -117,6 +121,7 @@ allow=(
   "Packages/MagpieKit/Sources/AurralKit/AurralClient.swift|G1 allowlist: aurral held songs"
   "Packages/MagpieKit/Sources/MagpieTestSupport/StubAurral.swift|G1 allowlist: stub aurral held songs"
   "Packages/MagpieKit/Sources/AurralKit/AurralClient.swift|G1 allowlist: aurral requests"
+  "Packages/MagpieKit/Sources/AurralKit/AurralClient.swift|G1 allowlist: aurral live charts"
   "Tests/MagpieUITests/ChartFlowUITests.swift|G1 allowlist: stub reset"
   "Packages/MagpieKit/Tests/MagpieCoreTests/HTTPTransportTests.swift|RedirectStub"
   "Packages/MagpieKit/Tests/MagpieCoreTests/SharedLoginTransportTests.swift|auth/login"
@@ -781,7 +786,46 @@ if [ -z "${G1_SRC:-}" ]; then
     grep -qF -- "$want" "$aurral" || { echo "G1: $aurral: the Aurral allow-list changed (missing: $want)" >&2; bad=1; }
   done
   # Round 29 A (D354): 46 routes (round 24's 37 and Aurral 3's nine spellings). Round 29 E4 (D393): and E4's seven, 53.
-  [ "$(grep -cE 'case [0-9] where' "$aurral")" = 53 ] || { echo "G1: $aurral: the Aurral allow-list isn't exactly 53 routes" >&2; bad=1; }
+  # Round 40 A1 (D586): and Update now, 54.
+  [ "$(grep -cE 'case [0-9] where' "$aurral")" = 54 ] || { echo "G1: $aurral: the Aurral allow-list isn't exactly 54 routes" >&2; bad=1; }
+  # Round 40 A1 (owner, 2026-12-15, Q3; D586): Update now on a live chart Aurral keeps. Its case line and verb exactly;
+  # sent once, from exactly its line in AurralClient+LiveCharts.swift (the path from AurralSpelling, no body, the one
+  # call there); asked for outside AurralKit only from App/AppModel+LiveCharts.swift, at most once (A2's Update now).
+  aurral_live="Packages/MagpieKit/Sources/AurralKit/AurralClient+LiveCharts.swift"
+  live_app="App/AppModel+LiveCharts.swift"
+  for want in 'case 4 where rest[0] == "playlists" && rest[1] == "static-playlists" && isPlainId(rest[2]) && rest[3] == "sync": .staticPlaylistSync' \
+              'static let staticPlaylistSyncMethod = "POST"'; do
+    grep -qF -- "$want" "$aurral" || { echo "G1: $aurral: the live chart sync route changed (missing: $want)" >&2; bad=1; }
+  done
+  sends=$(grep -rnF --include='*.swift' 'AurralRoute.staticPlaylistSyncMethod' "${product[@]}" | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' || true)
+  { [ "$(printf '%s\n' "$sends" | grep -c .)" = 1 ] && [ "${sends%%:*}" = "$aurral_live" ]; } ||
+    { echo "G1: the Aurral live chart sync isn't exactly one send in $aurral_live" >&2; bad=1; }
+  for want in '_ = try await ok(method: AurralRoute.staticPlaylistSyncMethod, path: path)' \
+              'guard let path = AurralSpelling.staticPlaylistSync(id: playlistId, contract: contract) else {'; do
+    grep -qxF -- "            $want" "$aurral_live" || grep -qxF -- "        $want" "$aurral_live" ||
+      { echo "G1: $aurral_live: the live chart sync changed (missing: $want)" >&2; bad=1; }
+  done
+  [ "$(grep -cE 'await ok\(' "$aurral_live")" = 1 ] || { echo "G1: $aurral_live: not exactly the one sync call" >&2; bad=1; }
+  if grep -nE 'body:|query:|"api/|"/sync' "$aurral_live" | grep -vE '^[0-9]+:[[:space:]]*//' | grep -q .; then
+    echo "G1: $aurral_live: the live chart sync carries a body or query, or spells a path itself" >&2; bad=1
+  fi
+  live_callers=$(grep -rnE --include='*.swift' 'syncLiveChart[[:space:]]*\(' "${product[@]}" | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' |
+                 grep -vF "$aurral_live:" || true)
+  { [ "$(grep -cE 'syncLiveChart[[:space:]]*\(' "$aurral_live")" = 1 ] &&
+    grep -qxF '    func syncLiveChart(playlistId: String) async throws {' "$aurral_live"; } ||
+    { echo "G1: $aurral_live: the live chart sync is named other than by its one definition" >&2; bad=1; }
+  while IFS= read -r c; do
+    [ -n "$c" ] || continue
+    [ "${c%%:*}" = "$live_app" ] || { echo "G1: Aurral's live chart sync asked for outside $live_app: ${c%%:*}" >&2; bad=1; }
+  done <<< "$live_callers"
+  [ "$(printf '%s\n' "$live_callers" | grep -c .)" -le 1 ] || { echo "G1: Aurral's live chart sync is asked for more than once" >&2; bad=1; }
+  for f in $(grep -rlwE --include='*.swift' 'staticPlaylistSync' "${product[@]}" | sort -u || true); do
+    case "$f" in
+      "$aurral"|"$aurral_live"|Packages/MagpieKit/Sources/AurralKit/AurralSpelling.swift) ;;
+      *) grep -nwE 'staticPlaylistSync' "$f" | grep -vE '^[0-9]+:[[:space:]]*//' | grep -q . &&
+           { echo "G1: Aurral's live chart sync route named outside the Aurral client: $f" >&2; bad=1; } ;;
+    esac
+  done
   # Round 29 E4 (owner, 2026-11-23, Q10; D392, D393): getting music through Aurral 3, in Aurral only. The seven case
   # lines and the five write verbs exactly; each write sent once, from exactly its line in AurralClient+Requests.swift,
   # with exactly its body; the album and song requests asked only from AppModel+AurralRequests.swift; a song's stop and
@@ -902,6 +946,7 @@ if [ -z "${G1_SRC:-}" ]; then
         case .aurralJobCancel: Self.jobCancelMethod
         case .aurralJobRetry: Self.jobRetryMethod
         case .aurralAlbumCancel: Self.albumCancelMethod
+        case .staticPlaylistSync: Self.staticPlaylistSyncMethod   // Round 40 A1 (D586)
         }'
   want_authorised='        switch self {
         case .health, .login, .deezerPreview, .imageProxyFile: false
@@ -926,6 +971,7 @@ if [ -z "${G1_SRC:-}" ]; then
              .staticTrackResearch, .browseShelf, .browseDetail, .browseAdd, .browseLinks: .v2_3x
         case .aurralAlbumRequest, .aurralTrackRequest, .aurralAlbumStatus, .aurralRequests, .aurralJobCancel,
              .aurralJobRetry, .aurralAlbumCancel: .v2_3x   // Round 29 E4 (D393): Aurral 3 only
+        case .staticPlaylistSync: .v2_3x   // Round 40 A1 (D586): Aurral 3 only
         default: nil
         }'
   want_contract_check='        guard let spelling = route(method: method, path: path)?.spelling else { return isAllowed(method: method, path: path) }
@@ -966,6 +1012,11 @@ if [ -z "${G1_SRC:-}" ]; then
     public static func browseAdd(provider: String, id: String, contract: AurralContract) -> String? {
         guard provider == "deezer" else { return nil }
         return browseDetail(provider: provider, id: id, contract: contract).map { $0 + "/library" }
+    }
+
+    public static func staticPlaylistSync(id: String, contract: AurralContract) -> String? {
+        guard contract == .v2_3x, AurralRoute.isPlainId(Substring(id)) else { return nil }
+        return playlists(contract: contract) + "/" + id + "/sync"
     }
 
     static func isBrowseId(provider: String, id: String) -> Bool {

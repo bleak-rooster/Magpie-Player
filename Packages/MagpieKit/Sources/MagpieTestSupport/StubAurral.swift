@@ -119,11 +119,19 @@ public final class StubAurral: HTTPTransport, @unchecked Sendable {
         var loginStatus: Int?
         var bootstrapStatus: Int?
         var expireAfterNotFound = false
+        /// Round 40 A1 (D584, D586): the chart each synced import follows (`importSource.externalId`, served on contract 2
+        /// only, as 2.13's status doesn't send it), when each playlist's songs last changed (`updatedAt`), and each
+        /// Update now Aurral took (`POST …/:id/sync`), in order.
+        var syncedExternalIds: [String: String] = [:]
+        var syncedUpdatedAt: [String: String] = [:]
+        var liveSyncs: [String] = []
     }
 
     struct PendingSynced {
         var flow: Flow
         var provider: String?
+        /// Round 40 A1: the Deezer playlist an Add flow imports.
+        var externalId: String? = nil
         var songs: [(title: String, artist: String, durationMs: Int)]
         var readsLeft: Int
         /// Round 15 C2: every song done once made (a chart flow), rather than `syncedJobStatuses`.
@@ -135,13 +143,21 @@ public final class StubAurral: HTTPTransport, @unchecked Sendable {
 
     /// Fix round 1 (I2): a static playlist made another way (`provider` "spotify-playlist", "youtube-playlist", or nil
     /// for one made by hand), with every song done, as Aurral 2.13 lists it too.
-    public func addSharedPlaylist(id: String, name: String, provider: String?, owner: Int = 1,
+    /// Round 40 A1: `externalId`, the chart it imports (a live chart Aurral keeps).
+    public func addSharedPlaylist(id: String, name: String, provider: String?, externalId: String? = nil, owner: Int = 1,
                                   songs: [(title: String, artist: String, durationMs: Int)]) {
         state.withLock { s in
             Self.create(&s, flow: Flow(id: id, name: name, size: songs.count, ownerUserId: owner), provider: provider,
                         songs: songs, statuses: songs.map { _ in "done" })
+            if let externalId { s.syncedExternalIds[id] = externalId }
         }
     }
+
+    /// Round 40 A1 (D584): when the playlist's songs last changed, as its status says (ISO 8601).
+    public func setUpdatedAt(_ id: String, _ iso: String) { state.withLock { $0.syncedUpdatedAt[id] = iso } }
+
+    /// Round 40 A1 (D586): each Update now Aurral took (the playlist ids), in order.
+    public var liveChartSyncs: [String] { state.withLock { $0.liveSyncs } }
 
     /// Round 37 A (D570): the user deleted a static playlist in Aurral itself (not through Magpie): it is no longer
     /// listed, at once.
@@ -178,7 +194,8 @@ public final class StubAurral: HTTPTransport, @unchecked Sendable {
         let isAppend = method == verbs.post && parts.count == 5 && parts[4] == "tracks"
         let isRemoval = method == verbs.post && parts.count == 5 && parts[4] == "track-removals"
         let isDelete = method == verbs.delete && parts.count == 4
-        guard isCreate || isAppend || isRemoval || isDelete else { return nil }
+        let isSync = method == verbs.post && parts.count == 5 && parts[4] == "sync"   // round 40 A1 (D586)
+        guard isCreate || isAppend || isRemoval || isDelete || isSync else { return nil }
         guard user.role == "admin" || user.permissions?["accessFlow"] == true else {
             return (403, ["error": "Forbidden", "message": "Missing permission: accessFlow"])
         }
@@ -221,6 +238,14 @@ public final class StubAurral: HTTPTransport, @unchecked Sendable {
             guard let index = s.synced.firstIndex(where: { $0.id == id && (user.role == "admin" || $0.ownerUserId == user.id) })
             else { return (404, nil, "Playlist not found", []) }
             func key(_ artist: String, _ title: String) -> String { "\(artist.lowercased())|\(title.lowercased())" }
+            if isSync {
+                // Round 40 A1 (D586): Aurral 3.0.1 re-reads the import source now (the owner only); a playlist made
+                // another way has none to read.
+                guard s.syncedProviders[id] != nil else { return (400, nil, "Playlist has no import source", []) }
+                s.liveSyncs.append(id)
+                s.syncedUpdatedAt[id] = "2026-12-15T09:00:00.000Z"
+                return (200, id, nil, [])
+            }
             if isDelete {
                 // 2.13 queues `shared-playlist-delete`: the worker deletes the files, then the playlist; until then the
                 // status still lists it (one more read here).
@@ -394,6 +419,7 @@ public final class StubAurral: HTTPTransport, @unchecked Sendable {
                 if p.readsLeft <= 0 {
                     Self.create(&s, flow: p.flow, provider: p.provider, songs: p.songs,
                                 statuses: p.allDone ? p.songs.map { _ in "done" } : s.syncedJobStatuses)
+                    if let externalId = p.externalId { s.syncedExternalIds[p.flow.id] = externalId }   // round 40 A1
                 } else {
                     p.readsLeft -= 1
                     waiting.append(p)
@@ -406,6 +432,7 @@ public final class StubAurral: HTTPTransport, @unchecked Sendable {
                 s.synced.removeAll { $0.id == id }
                 s.flows.removeAll { $0.id == id }   // round 16: a recipe flow's queued delete
                 s.syncedProviders[id] = nil
+                s.syncedExternalIds[id] = nil   // round 40 A1
                 for i in s.jobs.indices where s.jobs[i].flowId == id { s.jobs[i].flowId = "" }
             }
         }
@@ -501,16 +528,19 @@ public final class StubAurral: HTTPTransport, @unchecked Sendable {
 
     /// Round 14 A4: Add flow made a synced playlist `id` named `name` for `owner`: Aurral queues every song (its jobs).
     /// Fix round 1: queued as 2.13 does; created after `creationDelayReads` status reads (at once with 0).
-    func addSynced(id: String, name: String, owner: Int, songs: [(title: String, artist: String, durationMs: Int)]) {
+    /// Round 40 A1: `externalId`, the Deezer playlist it imports (named in Aurral 3's status).
+    func addSynced(id: String, name: String, owner: Int, externalId: String? = nil,
+                   songs: [(title: String, artist: String, durationMs: Int)]) {
         state.withLock { s in
             guard !s.synced.contains(where: { $0.id == id }), !s.pendingSynced.contains(where: { $0.flow.id == id })
             else { return }
             let flow = Flow(id: id, name: name, size: songs.count, ownerUserId: owner)
             if s.creationDelayReads == 0 {
                 Self.create(&s, flow: flow, provider: "deezer-playlist", songs: songs, statuses: s.syncedJobStatuses)
+                if let externalId { s.syncedExternalIds[id] = externalId }
             } else {
-                s.pendingSynced.append(PendingSynced(flow: flow, provider: "deezer-playlist", songs: songs,
-                                                     readsLeft: s.creationDelayReads))
+                s.pendingSynced.append(PendingSynced(flow: flow, provider: "deezer-playlist", externalId: externalId,
+                                                     songs: songs, readsLeft: s.creationDelayReads))
             }
         }
     }
@@ -928,9 +958,14 @@ public final class StubAurral: HTTPTransport, @unchecked Sendable {
                  "ownerUsername": (s.users.first { $0.id == p.ownerUserId }?.username).map { $0 as Any } ?? NSNull(),
                  "trackCount": s.jobs.filter { $0.flowId == p.id }.count, "sourceName": (s.syncedSourceNames[p.id] ?? (s.syncedProviders[p.id] == "deezer-playlist" ? "Deezer" : nil)).map { $0 as Any } ?? NSNull(), "sourceFlowId": NSNull(),
                  "importedAt": "2026-11-04T00:00:00.000Z", "createdAt": "2026-11-04T00:00:00.000Z",
+                 "updatedAt": s.syncedUpdatedAt[p.id] ?? "2026-11-04T00:00:00.000Z",   // round 40 A1 (D584)
                  "recordHistory": false, "showTrackAvailability": true, "artworkRevision": 1,
                  "importSource": s.syncedProviders[p.id].map { provider -> Any in
-                     ["provider": provider, "syncEnabled": true, "syncIntervalHours": 24, "keepRemovedTracks": true]
+                     var source: [String: Any] = ["provider": provider, "syncEnabled": true, "syncIntervalHours": 24,
+                                                  "keepRemovedTracks": true]
+                     // Round 40 A1 (D584): Aurral 3 names the chart it imports; 2.13 doesn't.
+                     if s.contract == 2, let externalId = s.syncedExternalIds[p.id] { source["externalId"] = externalId }
+                     return source
                  } ?? NSNull()] as [String: Any]
             },
             "operationQueue": ["processing": busy, "pending": 0, "currentLabel": busy ? "Generating flow" : NSNull()],

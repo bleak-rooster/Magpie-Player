@@ -59,6 +59,8 @@ import Testing
         ("GET", "api/library/albums/7/status", .aurralAlbumStatus), ("GET", "api/requests", .aurralRequests),
         ("POST", "api/playlists/jobs/job-1/cancel", .aurralJobCancel), ("POST", "api/playlists/jobs/job-1/retry", .aurralJobRetry),
         ("POST", "api/library/albums/7/cancel", .aurralAlbumCancel),
+        // Round 40 A1 (D586): Update now on a live chart Aurral keeps (contract 2 only).
+        ("POST", "api/playlists/static-playlists/pl-1/sync", .staticPlaylistSync),
     ]
 
     @Test func theExactAllowedCalls() {
@@ -89,7 +91,9 @@ import Testing
                                 .staticPlaylistDelete, .staticTrackResearch, .browseAdd,
                                 // Round 29 E4 (D393): Get this album and song, a song's stop and try again, an album's
                                 // stop (29 in all).
-                                .aurralAlbumRequest, .aurralTrackRequest, .aurralJobCancel, .aurralJobRetry, .aurralAlbumCancel])
+                                .aurralAlbumRequest, .aurralTrackRequest, .aurralJobCancel, .aurralJobRetry, .aurralAlbumCancel,
+                                // Round 40 A1 (D586): Update now (30 in all).
+                                .staticPlaylistSync])
     }
 
     @Test func bannedAndTwistedCallsAreRefused() async throws {

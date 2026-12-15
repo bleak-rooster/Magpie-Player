@@ -111,8 +111,8 @@ import Testing
             }
         }
         let writes = AurralRoute.allCases.filter { $0.method != "GET" }
-        #expect(writes.count == 29, "round 16's sixteen writes plus approve and deny, round 29 A's six v3 spellings and E4's five")
-        #expect(AurralRoute.allCases.count == 53)
+        #expect(writes.count == 30, "round 16's sixteen writes plus approve and deny, round 29 A's six v3 spellings, E4's five and R40 A1's Update now")
+        #expect(AurralRoute.allCases.count == 54)
     }
 
     // MARK: - Delete (D208)
