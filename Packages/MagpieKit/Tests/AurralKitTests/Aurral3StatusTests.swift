@@ -74,4 +74,32 @@ import Testing
             """#.utf8))
         #expect(login.user.canAddFlow)
     }
+    /// Round 40 A1 (owner, 2026-12-15, D584): a synced import names the chart it follows (`importSource.externalId`,
+    /// Aurral 3.0.1 `playlistStatusSnapshot.ts`), whether Aurral keeps it in sync (`syncEnabled`, a JSON `true` only)
+    /// and when its songs last changed (`updatedAt`, ms or ISO 8601). Anything odd reads as not said.
+    @Test func decodesExternalIdAndUpdatedAt() throws {
+        let json = #"""
+            {"flows":[],"staticPlaylists":[
+              {"id":"s1","name":"Top Australia","ownerUserId":1,"updatedAt":"2026-12-14T08:30:00.000Z",
+               "importSource":{"provider":"deezer-playlist","externalId":"1313616925","syncEnabled":true,"syncIntervalHours":24}},
+              {"id":"s2","name":"Top Worldwide","ownerUserId":1,"updatedAt":1797000000000,
+               "importSource":{"provider":"deezer-playlist","externalId":3155776842,"syncEnabled":1}},
+              {"id":"s3","name":"Odd","ownerUserId":1,"updatedAt":true,
+               "importSource":{"provider":"deezer-playlist","externalId":"12a4","syncEnabled":"true"}},
+              {"id":"s4","name":"Long","ownerUserId":1,"updatedAt":"later",
+               "importSource":{"provider":"deezer-playlist","externalId":"123456789012345678901","syncEnabled":false}},
+              {"id":"s5","name":"Top Rap","ownerUserId":1,"sourceName":"Charts","importSource":null}]}
+            """#
+        let lists = try AurralStatus.decode(Data(json.utf8)).sharedPlaylists
+        try #require(lists.map(\.id) == ["s1", "s2", "s3", "s4", "s5"])
+        #expect(lists[0].importExternalId == "1313616925" && lists[0].syncEnabled)
+        #expect(lists[0].updatedAt == ISO8601DateFormatter().date(from: "2026-12-14T08:30:00Z"))
+        #expect(lists[1].importExternalId == "3155776842", "a whole number reads as its digits")
+        #expect(!lists[1].syncEnabled, "only a JSON true")
+        #expect(lists[1].updatedAt == Date(timeIntervalSince1970: 1_797_000_000))
+        #expect(lists[2].importExternalId == nil && !lists[2].syncEnabled && lists[2].updatedAt == nil)
+        #expect(lists[3].importExternalId == nil, "more than 20 digits is no chart")
+        #expect(!lists[3].syncEnabled && lists[3].updatedAt == nil)
+        #expect(lists[4].importExternalId == nil && !lists[4].syncEnabled && lists[4].importProvider == nil)
+    }
 }
