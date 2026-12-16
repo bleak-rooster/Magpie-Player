@@ -131,6 +131,11 @@ planted=(
   'client.syncLiveChart(playlistId: "pl-1")'
   'client.syncLiveChart (playlistId: id)'
   'AurralRoute.route(method: m, path: p) == .staticPlaylistSync'
+  # Round 40 A2 (D588–D593): Add flow, the chart flow songs or Update now asked for from a new file.
+  'client.addEditorialPlaylist("3155776842")'
+  'model.addFlow(deezerPlaylistId: "3155776842")'
+  'client.appendChartFlowSongs(playlistId: id, tracks: tracks)'
+  'client.removeChartFlowSongs(playlistId: id, jobIds: ids)'
 )
 failed=0
 for p in "${planted[@]}"; do
@@ -164,6 +169,11 @@ placed=(
   "Packages/MagpieKit/Sources/AurralKit/AurralClient+LiveCharts.swift|_ = try await ok(method: AurralRoute.staticPlaylistSyncMethod, path: path)"
   "App/AppModel+LiveCharts.swift|try await client.syncLiveChart(playlistId: a); try await client.syncLiveChart(playlistId: b)"
   "Packages/MagpieKit/Sources/AurralKit/AurralClient+Discover.swift|_ = try await ok(method: AurralRoute.discoverWriteMethod, path: \"api/playlists/static-playlists/\" + id + \"/sync\")"
+  # Round 40 A2 (D588–D593): a second Add flow from the migration, a second keep-up append from A2's file, a second
+  # Add flow ask in Discover's model.
+  "App/AppModel+LiveChartMigration.swift|_ = try await addFlow(deezerPlaylistId: id)"
+  "App/AppModel+LiveCharts.swift|_ = try await client.appendChartFlowSongs(playlistId: id, tracks: tracks)"
+  "App/AppModel+DiscoverPlaylists.swift|_ = try await client.addEditorialPlaylist(id)"
   # R24H fix round 3 N1: a confined send split across lines (V1), a gate kept under another name (V2), `gate` and
   # `.send(` on two lines (V4); H-M2: the reviewer's probe writing the book beside the ledger.
   $'Packages/MagpieKit/Sources/Requests/RequestRunner+Trial.swift|_ = try await gate.send("DELETE", "trackfile/bulk", body: TrackFileIdsBody(trackFileIds: other), confinedAs\n        : .trialDelete)'
@@ -490,6 +500,29 @@ for w in "${manage_weakened[@]}"; do
 done
 cp "$manage_src.orig" "$manage_src"; rm -f "$manage_src.orig"
 weakened+=("${manage_weakened[@]}")
+
+# Round 40 A2 (D589, D592): a live send's mark moved after its send (M6), and the TV naming a live chart write.
+a2_weak=(
+  "App/AppModel+LiveCharts.swift|s/        guard aurralFeeds.markLiveChartLooked(id, at: now) else { return .couldnt }   \/\/ M6: not saved, nothing sent//"
+  "App/AppModel+LiveChartMigration.swift|/case .remove(let playlistId):/,/case .add/s/                guard noteLiveChartMigration(LiveChartMigration.mark(entry, for: action, at: now)) else { continue }   \/\/ M6//"
+  "App/AppModel+LiveChartMigration.swift|/case .add(let deezerPlaylistId):/,/case .finish/s/                guard noteLiveChartMigration(LiveChartMigration.mark(entry, for: action, at: now)) else { continue }   \/\/ M6//"
+)
+for w in "${a2_weak[@]}"; do
+  f="$work/${w%%|*}"
+  cp "$f" "$f.orig"
+  sed -i '' "${w#*|}" "$f"
+  if cmp -s "$f.orig" "$f"; then echo "selftest: the weakening didn't apply: $w" >&2; failed=1
+  elif out=$("$work/scripts/check-writes.sh" 2>&1); then echo "selftest: NOT caught: $w" >&2; failed=1
+  elif ! grep -qE 'G1:' <<< "$out"; then echo "selftest: failed without a G1 reason: $w" >&2; failed=1; fi
+  cp "$f.orig" "$f"; rm -f "$f.orig"
+done
+if [ -d "$work/TV" ]; then
+  printf 'func plantedTVLive(_ m: AnyObject) {\n    _ = LiveChartMigration.resendAfter\n}\n' > "$work/TV/PlantedLive.swift"
+  if out=$("$work/scripts/check-writes.sh" 2>&1); then echo "selftest: NOT caught: a live chart write named on the TV" >&2; failed=1
+  elif ! grep -qE 'G1:' <<< "$out"; then echo "selftest: failed without a G1 reason: the TV's live chart" >&2; failed=1; fi
+  rm -f "$work/TV/PlantedLive.swift"
+fi
+weakened+=("${a2_weak[@]}")
 
 # Round 40 A1 (D586): the live chart sync weakened: a body or a query added, the spelling's check bypassed with a path
 # of its own, the path built for any contract.

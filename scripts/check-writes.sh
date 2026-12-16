@@ -826,6 +826,44 @@ if [ -z "${G1_SRC:-}" ]; then
            { echo "G1: Aurral's live chart sync route named outside the Aurral client: $f" >&2; bad=1; } ;;
     esac
   done
+  # Round 40 A2 (owner, 2026-12-15; D588–D593): who asks for Aurral's Add flow and the chart flow song sends, counted
+  # per file (outside AurralKit, comments dropped, however spelt: spaced, backticked, taken as a value). Add flow's
+  # client call only in the model's one Add flow (AppModel+DiscoverPlaylists.swift), whose callers are the page's tap,
+  # Make a live playlist and the migration's add (one each); the songs' append and removal only in the chart flow's
+  # send and the live keep-up (one each). And in each live send, its mark is saved before it goes (M6).
+  # Each name is a regex; each allowance is "file=count", looked up literally.
+  for spec in 'addEditorialPlaylist[[:space:]]*\(|App/AppModel+DiscoverPlaylists.swift=1' \
+              'addFlow[[:space:]]*\([[:space:]]*deezerPlaylistId|App/AppModel+DiscoverPlaylists.swift=1 App/Screens/Discover/EditorialViews.swift=1 App/AppModel+LiveCharts.swift=1 App/AppModel+LiveChartMigration.swift=1' \
+              'appendChartFlowSongs|App/AppModel+ChartFlows.swift=1 App/AppModel+LiveCharts.swift=1' \
+              'removeChartFlowSongs|App/AppModel+ChartFlows.swift=1 App/AppModel+LiveCharts.swift=1' \
+              'syncLiveChart|App/AppModel+LiveCharts.swift=1'; do
+    name="${spec%%|*}" allowed="${spec#*|}"
+    for f in $(grep -rlE --include='*.swift' "$name" "${product[@]}" | grep -v '^Packages/MagpieKit/Sources/AurralKit/' || true); do
+      n=$(grep -vE '^[[:space:]]*//' "$f" | grep -oE "$name" | grep -c . || true)
+      want=$(tr ' ' '\n' <<< "$allowed" | awk -F= -v f="$f" '$1 == f { print $2 }')
+      [ "$n" = "${want:-0}" ] || { echo "G1: ${name%%\[*} named $n times in $f (allowed ${want:-0}) (D588–D593)" >&2; bad=1; }
+    done
+  done
+  for pair in "$live_app|private func sendLiveChart(|guard aurralFeeds.markLiveChartLooked(id, at: now) else { return .couldnt }|client.appendChartFlowSongs(playlistId: id, tracks: tracks)" \
+              "App/AppModel+LiveChartMigration.swift|func runLiveChartMigrations(|case .remove(let playlistId):|_ = try await deleteAurralItem(itemId: playlistId, confirmed: item)" \
+              "App/AppModel+LiveChartMigration.swift|func runLiveChartMigrations(|case .add(let deezerPlaylistId):|_ = try await addFlow(deezerPlaylistId: deezerPlaylistId)"; do
+    IFS='|' read -r f fn mark send <<< "$pair"
+    body=$(awk -v fn="$fn" 'index($0, fn) { on = 1 } on { print } on && /^    }$/ { exit }' "$f" 2>/dev/null || true)
+    at_mark=$(grep -nF -- "$mark" <<< "$body" | head -1 | cut -d: -f1 || true)
+    at_send=$(grep -nF -- "$send" <<< "$body" | head -1 | cut -d: -f1 || true)
+    if [ "$f" = "App/AppModel+LiveChartMigration.swift" ]; then
+      save=$(awk -v m="$mark" 'index($0, m) { on = 1; next } on && /noteLiveChartMigration\(LiveChartMigration\.mark\(entry, for: action, at: now\)\)/ { print NR; exit }' <<< "$body" || true)
+      { [ -n "$at_mark" ] && [ -n "$save" ] && [ -n "$at_send" ] && [ "$save" -lt "$at_send" ]; } ||
+        { echo "G1: $f: the migration's step isn't saved before its send ($send) (M6, D592)" >&2; bad=1; }
+    else
+      { [ -n "$at_mark" ] && [ -n "$at_send" ] && [ "$at_mark" -lt "$at_send" ]; } ||
+        { echo "G1: $f: the live keep-up's mark isn't saved before its send (M6, D589)" >&2; bad=1; }
+    fi
+  done
+  # PD10 (D454): the TV never keeps up, migrates or makes a live chart.
+  if [ -d TV ] && grep -rnwE --include='*.swift' 'LiveChartKeepUpPlan|LiveChartMigration|keepLiveChartsUp|makeLive|updateLiveChart' TV | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' | grep -q .; then
+    echo "G1: the TV names a live chart write (PD10, D589)" >&2; bad=1
+  fi
   # Round 29 E4 (owner, 2026-11-23, Q10; D392, D393): getting music through Aurral 3, in Aurral only. The seven case
   # lines and the five write verbs exactly; each write sent once, from exactly its line in AurralClient+Requests.swift,
   # with exactly its body; the album and song requests asked only from AppModel+AurralRequests.swift; a song's stop and
