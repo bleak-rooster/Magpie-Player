@@ -34,9 +34,9 @@ extension AppModel {
 
     /// The sheet to show on the first Trending or Discover visit (A3), or nil: asked already on this device, nothing to
     /// offer, or nothing may be written (no Aurral, offline, no playlist permission). Read from the last status, which
-    /// must be the user's whole list.
+    /// must be the user's whole list (`isWholeList`).
     var liveChartMigrationOffer: LiveChartMigrationOffer? {
-        guard liveChartConsent == nil, canMakeLiveCharts, let status = discover.status, status.userKnown else { return nil }
+        guard liveChartConsent == nil, canMakeLiveCharts, let status = discover.status, isWholeList(status) else { return nil }
         let user = discover.bootstrap?.user, contract = aurralContract, table = liveChartTable
         let migrating = aurralFeeds.liveChartBook.migration
         var items = LiveChartMigration.offer(status: status, user: user, contract: contract, table: table)
@@ -53,13 +53,15 @@ extension AppModel {
         return items.isEmpty ? nil : LiveChartMigrationOffer(items: items)
     }
 
-    /// "Make them live": the answer saved, each old chart flow offered given its entry (saved), then a fresh status read
-    /// and its first steps.
+    /// "Make them live": each old chart flow offered given its entry (saved), then the answer saved, then a fresh status
+    /// read and the first steps. Fix round 1 (M1, D594): in that order, so entries that couldn't be saved leave the
+    /// question unanswered and the old playlists are offered again.
     func acceptLiveChartMigration() async {
         guard let offer = liveChartMigrationOffer else { return }
-        setLiveChartConsent(.accepted)
         let entries = offer.items.filter(\.replaced).map { LiveChartMigration.Entry(chartKey: $0.chartKey, oldId: $0.playlistId) }
-        guard beginLiveChartMigration(entries), let client = aurralClient, !isOffline else { return }
+        guard beginLiveChartMigration(entries) else { return }
+        setLiveChartConsent(.accepted)
+        guard let client = aurralClient, !isOffline else { return }
         let status: AurralStatus
         do { status = try await client.status() } catch {
             noteAurralError(error)
@@ -85,27 +87,44 @@ extension AppModel {
         return book == aurralFeeds.liveChartBook || aurralFeeds.setLiveChartBook(book)
     }
 
-    /// D592: each unfinished entry's next step from `status` (a fresh read, the user's whole list), one entry after
-    /// another; each step saved before its send.
-    func runLiveChartMigrations(_ status: AurralStatus) async {
-        let entries = aurralFeeds.liveChartBook.migration.values.filter { $0.step != .done }.sorted { $0.oldId < $1.oldId }
-        guard !entries.isEmpty, liveChartsMayWrite, aurralContract == .v2_3x else { return }
-        let user = discover.bootstrap?.user, contract = aurralContract, table = liveChartTable
+    /// Fix round 1 (D594): the chart's unfinished entry whose old playlist `status` no longer lists: Make a live playlist
+    /// carries on with it rather than adding the chart beside it.
+    func liveChartMigrationLeft(_ chartKey: String, status: AurralStatus) -> String? {
+        let listed = Set((status.sharedPlaylists + status.flows + status.othersPlaylists).map(\.id))
+        return aurralFeeds.liveChartBook.migration.values
+            .filter { $0.chartKey == chartKey && $0.step != .done && !listed.contains($0.oldId) }.map(\.oldId).min()
+    }
+
+    /// D592: each unfinished entry's next step from `status` (read at `readAt`, the user's whole list), one entry after
+    /// another; each step saved before its send. Fix round 1 (I2, D594): called only from the live charts' one line of
+    /// runs; each entry is taken from the book when its turn comes (never a copy from before a send), one sent after
+    /// `status` was read waits for a newer one, and its old flow is held in D319's one send guard (`chartFlowsSending`):
+    /// one a Refresh now is sending waits for the next read, nothing marked. An account change stops the run.
+    func runLiveChartMigrations(_ status: AurralStatus, readAt: Date? = nil) async {
+        let readAt = readAt ?? aurralFeeds.now(), scope = aurralFeedsScope
         let othersIds = Set(status.othersPlaylists.map(\.id))
-        for entry in entries {
-            guard liveChartsMayWrite, !othersIds.contains(entry.oldId) else { continue }   // never another user's (D212)
+        for id in aurralFeeds.liveChartBook.migration.filter({ $0.value.step != .done }).keys.sorted() {
+            guard aurralFeedsScope == scope, liveChartsMayWrite, aurralContract == .v2_3x else { return }
+            guard !othersIds.contains(id) else { continue }   // never another user's (D212)
+            guard let entry = aurralFeeds.liveChartBook.migration[id], entry.sentAt.map({ $0 <= readAt }) ?? true else { continue }
+            guard !chartFlowsSending.contains(id) else { continue }
+            chartFlowsSending.insert(id)
+            defer { chartFlowsSending.remove(id) }
             let now = aurralFeeds.now()
-            let action = LiveChartMigration.next(entry, status: status, user: user, contract: contract, table: table, now: now)
+            let action = LiveChartMigration.next(entry, status: status, user: discover.bootstrap?.user,
+                                                 contract: aurralContract, table: liveChartTable, now: now)
             switch action {
             case .remove(let playlistId):
                 // D212's rule on the latest read: the user's own, owner named, no delete of it under way.
                 guard let item = deletableAurralItem(itemId: playlistId), item.kind == .playlist else { continue }
                 guard noteLiveChartMigration(LiveChartMigration.mark(entry, for: action, at: now)) else { continue }   // M6
+                aurralFeeds.liveActivity.makeFailed.remove(entry.chartKey)   // tried again: "Making it live…"
                 do { _ = try await deleteAurralItem(itemId: playlistId, confirmed: item) } catch {
                     aurralFeeds.liveActivity.makeFailed.insert(entry.chartKey)
                 }
             case .add(let deezerPlaylistId):
                 guard noteLiveChartMigration(LiveChartMigration.mark(entry, for: action, at: now)) else { continue }   // M6
+                aurralFeeds.liveActivity.makeFailed.remove(entry.chartKey)
                 do { _ = try await addFlow(deezerPlaylistId: deezerPlaylistId) } catch {
                     aurralFeeds.liveActivity.makeFailed.insert(entry.chartKey)
                     noteAurralError(error)

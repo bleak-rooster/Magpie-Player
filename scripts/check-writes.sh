@@ -864,6 +864,33 @@ if [ -z "${G1_SRC:-}" ]; then
   if [ -d TV ] && grep -rnwE --include='*.swift' 'LiveChartKeepUpPlan|LiveChartMigration|keepLiveChartsUp|makeLive|updateLiveChart' TV | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' | grep -q .; then
     echo "G1: the TV names a live chart write (PD10, D589)" >&2; bad=1
   fi
+  # Round 40 A2 fix round 1 (D594). I2: the migration runs only from the live charts' one line of runs (its definition,
+  # and one call each from the status read's run and the tap's); each entry is taken fresh from the book, and its old
+  # flow checked, held and let go in the one send guard, before its step is decided. I1: Make a live playlist checks the
+  # status is the user's whole list before anything it sends. M1: the entries are saved before the owner's answer.
+  live_mig="App/AppModel+LiveChartMigration.swift"
+  for f in $(grep -rlE --include='*.swift' 'runLiveChartMigrations' "${product[@]}" | sort -u || true); do
+    n=$(grep -vE '^[[:space:]]*//' "$f" | grep -oE 'runLiveChartMigrations' | grep -c . || true)
+    case "$f" in "$live_app") want=2 ;; "$live_mig") want=1 ;; *) want=0 ;; esac
+    [ "$n" = "$want" ] || { echo "G1: the live charts' migration is named $n times in $f (allowed $want) (D594)" >&2; bad=1; }
+  done
+  # Each line: file|function|the lines (exact, comments after them aside) that must come in this order in its body.
+  while IFS='|' read -r f fn rest; do
+    body=$(awk -v fn="$fn" 'index($0, fn) { on = 1 } on { print } on && /^    }$/ { exit }' "$f" 2>/dev/null || true)
+    last=0
+    while IFS= read -r want; do
+      at=$(awk -v w="$want" '{ t = $0; sub(/^[[:space:]]+/, "", t) } index(t, w) == 1 { print NR; exit }' <<< "$body" || true)
+      if [ -z "$at" ] || [ "$at" -le "$last" ]; then
+        echo "G1: $f: $fn: missing or out of order: $want (D594)" >&2; bad=1; break
+      fi
+      last="$at"
+    done <<< "$(tr '|' '\n' <<< "$rest")"
+  done <<'PINS'
+App/AppModel+LiveChartMigration.swift|func runLiveChartMigrations(|for id in |guard let entry = aurralFeeds.liveChartBook.migration[id], |guard !chartFlowsSending.contains(id) else { continue }|chartFlowsSending.insert(id)|defer { chartFlowsSending.remove(id) }|let action = LiveChartMigration.next(entry, |case .remove(let playlistId):|case .add(let deezerPlaylistId):
+App/AppModel+LiveChartMigration.swift|func acceptLiveChartMigration(|guard beginLiveChartMigration(entries) else { return }|setLiveChartConsent(.accepted)
+App/AppModel+LiveCharts.swift|func makeLive(|let status = try await client.status()|guard isWholeList(status) else { throw AurralError.decoding }|guard beginLiveChartMigration(|let added = try await addFlow(deezerPlaylistId: deezerId)|let flow = try await createChartFlow(
+App/AppModel+LiveCharts.swift|func isWholeList(|status.userKnown && status.listsComplete && discover.bootstrap?.user != nil
+PINS
   # Round 29 E4 (owner, 2026-11-23, Q10; D392, D393): getting music through Aurral 3, in Aurral only. The seven case
   # lines and the five write verbs exactly; each write sent once, from exactly its line in AurralClient+Requests.swift,
   # with exactly its body; the album and song requests asked only from AppModel+AurralRequests.swift; a song's stop and

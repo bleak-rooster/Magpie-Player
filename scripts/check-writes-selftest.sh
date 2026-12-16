@@ -174,6 +174,9 @@ placed=(
   "App/AppModel+LiveChartMigration.swift|_ = try await addFlow(deezerPlaylistId: id)"
   "App/AppModel+LiveCharts.swift|_ = try await client.appendChartFlowSongs(playlistId: id, tracks: tracks)"
   "App/AppModel+DiscoverPlaylists.swift|_ = try await client.addEditorialPlaylist(id)"
+  # Round 40 A2 fix round 1 (D594): the migration run outside its one line of runs.
+  "App/AppModel+LiveCharts.swift|await runLiveChartMigrations(status)"
+  "App/AppModel+Discover.swift|await runLiveChartMigrations(status)"
   # R24H fix round 3 N1: a confined send split across lines (V1), a gate kept under another name (V2), `gate` and
   # `.send(` on two lines (V4); H-M2: the reviewer's probe writing the book beside the ledger.
   $'Packages/MagpieKit/Sources/Requests/RequestRunner+Trial.swift|_ = try await gate.send("DELETE", "trackfile/bulk", body: TrackFileIdsBody(trackFileIds: other), confinedAs\n        : .trialDelete)'
@@ -502,10 +505,18 @@ cp "$manage_src.orig" "$manage_src"; rm -f "$manage_src.orig"
 weakened+=("${manage_weakened[@]}")
 
 # Round 40 A2 (D589, D592): a live send's mark moved after its send (M6), and the TV naming a live chart write.
+# Fix round 1 (D594): the migration's send guard unchecked or never let go, its entries a copy from before the sends, Make
+# a live playlist on any status, a whole list that isn't, and the owner's answer saved before the entries.
 a2_weak=(
   "App/AppModel+LiveCharts.swift|s/        guard aurralFeeds.markLiveChartLooked(id, at: now) else { return .couldnt }   \/\/ M6: not saved, nothing sent//"
   "App/AppModel+LiveChartMigration.swift|/case .remove(let playlistId):/,/case .add/s/                guard noteLiveChartMigration(LiveChartMigration.mark(entry, for: action, at: now)) else { continue }   \/\/ M6//"
   "App/AppModel+LiveChartMigration.swift|/case .add(let deezerPlaylistId):/,/case .finish/s/                guard noteLiveChartMigration(LiveChartMigration.mark(entry, for: action, at: now)) else { continue }   \/\/ M6//"
+  "App/AppModel+LiveChartMigration.swift|s/            guard !chartFlowsSending.contains(id) else { continue }//"
+  "App/AppModel+LiveChartMigration.swift|s/            defer { chartFlowsSending.remove(id) }//"
+  "App/AppModel+LiveChartMigration.swift|s/guard let entry = aurralFeeds.liveChartBook.migration\[id\], /guard let entry = entries[id], /"
+  "App/AppModel+LiveCharts.swift|s/            guard isWholeList(status) else { throw AurralError.decoding }//"
+  "App/AppModel+LiveCharts.swift|s/status.userKnown && status.listsComplete && discover.bootstrap?.user != nil/true/"
+  "App/AppModel+LiveChartMigration.swift|s/        guard beginLiveChartMigration(entries) else { return }/        setLiveChartConsent(.accepted); _ = beginLiveChartMigration(entries)/"
 )
 for w in "${a2_weak[@]}"; do
   f="$work/${w%%|*}"

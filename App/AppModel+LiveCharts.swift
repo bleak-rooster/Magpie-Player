@@ -97,14 +97,24 @@ extension AppModel {
     }
 
     /// D588: making it live is under way ("Making it live…"), or its last try failed ("Couldn't make it live just
-    /// now…"); nil otherwise.
+    /// now…"); nil otherwise. Fix round 1 (I3, D594): under way only once something went: a migration step marked as
+    /// sent, or an add or create Aurral took that no status lists yet. Never for a tap still asking or an entry only
+    /// waiting, and never for longer than a set-up may take (`addFlowSetUpLimit`).
     func liveChartProgress(for chart: TrendingChart) -> LiveChartProgress? {
-        let activity = aurralFeeds.liveActivity
-        if activity.making.contains(chart.key)
-            || aurralFeeds.liveChartBook.migration.values.contains(where: { $0.chartKey == chart.key && $0.step != .done }) {
-            return activity.makeFailed.contains(chart.key) ? .failed : .making
+        let activity = aurralFeeds.liveActivity, key = chart.key, now = aurralFeeds.now()
+        if activity.makeFailed.contains(key) { return .failed }
+        func underWay(_ since: Date?) -> Bool { since.map { abs(now.timeIntervalSince($0)) < Self.addFlowSetUpLimit } ?? false }
+        let step = aurralFeeds.liveChartBook.migration.values.contains {
+            $0.chartKey == key && $0.step != .done && underWay($0.sentAt)
         }
-        return activity.makeFailed.contains(chart.key) ? .failed : nil
+        if step || (underWay(activity.accepted[key]) && liveChart(for: chart) == nil) { return .making }
+        return nil
+    }
+
+    /// Fix round 1 (I1, D594): `status` is the known user's whole list, so a chart playlist it doesn't name isn't there
+    /// (D570). Anything less proves nothing: no playlist is made and no answer saved on it.
+    func isWholeList(_ status: AurralStatus) -> Bool {
+        status.userKnown && status.listsComplete && discover.bootstrap?.user != nil
     }
 
     /// Make a live playlist, Update now and the migration may show: Aurral set up, online, its charts there and the
@@ -113,9 +123,10 @@ extension AppModel {
         liveChartsMayWrite && aurralContract != .none && aurralCapabilities.trending
     }
 
-    /// Make a live playlist on `chart`: it has none, and none is being made.
+    /// Make a live playlist on `chart`: it has none, none is being made, and no tap on it is still asking.
     func canMakeLive(_ chart: TrendingChart) -> Bool {
-        guard canMakeLiveCharts, liveChart(for: chart) == nil, liveChartProgress(for: chart) != .making else { return false }
+        guard canMakeLiveCharts, liveChart(for: chart) == nil, liveChartProgress(for: chart) != .making,
+              !aurralFeeds.liveActivity.asking.contains(chart.key) else { return false }
         if aurralContract == .v2_3x, Self.isImportable(chart) {
             return liveChartTable.deezerPlaylistId(forChartKey: chart.key) != nil
         }
@@ -136,32 +147,43 @@ extension AppModel {
     ///   (`addFlow`, D94), followed with A4's phases;
     /// - a genre chart, or any chart on 2.13: its chart flow follows the whole chart here from now on; with none, a new
     ///   one of the whole chart (up to 100, `createChartFlow`).
-    /// "Making it live…" meanwhile; a failure says "Couldn't make it live just now…" and throws.
+    /// "Making it live…" once something went (`liveChartProgress`); a failure says "Couldn't make it live just now…" and
+    /// throws. Fix round 1 (D594): a status that isn't the user's whole list sends and saves nothing (I1); a chart still
+    /// being made, or a tap still asking, refuses another (`runActive`); the migration runs in its turn (I2) and is
+    /// `.migrating` only when a step of it went (I3).
     @discardableResult
     func makeLive(_ page: ChartPage) async throws -> LiveChartMade {
         guard !isOffline else { throw Self.forcedOfflineError }
         guard canMakeLiveCharts, let client = aurralClient else { throw AurralError.notPermitted }
         let chart = page.chart, key = chart.key
         if let live = liveChart(for: chart) { return .alreadyLive(playlistId: live.playlistId) }
-        guard !aurralFeeds.liveActivity.making.contains(key) else { throw AurralError.runActive }
-        aurralFeeds.liveActivity.making.insert(key)
+        guard !aurralFeeds.liveActivity.asking.contains(key), liveChartProgress(for: chart) != .making else {
+            throw AurralError.runActive
+        }
+        aurralFeeds.liveActivity.asking.insert(key)
         aurralFeeds.liveActivity.makeFailed.remove(key)
-        defer { aurralFeeds.liveActivity.making.remove(key) }
+        defer { aurralFeeds.liveActivity.asking.remove(key) }
         do {
             let status = try await client.status()   // when in doubt, read: never a second playlist for the chart
+            guard isWholeList(status) else { throw AurralError.decoding }   // I1: "none found" would prove nothing
             noteStatus(status)
             let found = liveChartRoles(status).filter { $0.role.chartKey == key }
             if let live = found.first(where: followsItsChart) { return .alreadyLive(playlistId: live.item.id) }
             if aurralContract == .v2_3x, Self.isImportable(chart) {
-                if let old = found.first(where: { if case .oldChartFlow = $0.role { true } else { false } }) {
-                    guard beginLiveChartMigration([LiveChartMigration.Entry(chartKey: key, oldId: old.item.id)]) else {
+                let old = found.first { if case .oldChartFlow = $0.role { true } else { false } }?.item.id
+                if let oldId = old ?? liveChartMigrationLeft(key, status: status) {
+                    guard beginLiveChartMigration([LiveChartMigration.Entry(chartKey: key, oldId: oldId)]) else {
                         throw AurralError.runActive   // M6: not saved, so nothing is sent
                     }
-                    await runLiveChartMigrations(status)
+                    guard await migrateLiveChartInTurn(oldId, status: status) else {
+                        throw AurralError.runActive   // saved, but nothing went (its flow is being sent, or Aurral refused)
+                    }
                     return .migrating
                 }
                 guard let deezerId = liveChartTable.deezerPlaylistId(forChartKey: key) else { throw AurralError.notFound }
-                return .adding(playlistId: try await addFlow(deezerPlaylistId: deezerId).playlistId)
+                let added = try await addFlow(deezerPlaylistId: deezerId)
+                aurralFeeds.liveActivity.accepted[key] = aurralFeeds.now()
+                return .adding(playlistId: added.playlistId)
             }
             if let flow = found.first(where: { if case .clientKept = $0.role { true } else { false } }) {
                 noteLiveChartMadeHere(flow.item.id)
@@ -169,6 +191,7 @@ extension AppModel {
             }
             let flow = try await createChartFlow(page, count: Self.newChartFlowCount(chartLength: page.songs.count))
             noteLiveChartMadeHere(flow.playlistId)
+            aurralFeeds.liveActivity.accepted[key] = aurralFeeds.now()
             return .created(playlistId: flow.playlistId)
         } catch {
             aurralFeeds.liveActivity.makeFailed.insert(key)
@@ -204,16 +227,38 @@ extension AppModel {
     @discardableResult
     func afterLiveChartStatusRead(_ status: AurralStatus) -> Task<Void, Never>? {
         guard liveChartsMayWrite, let feeds = aurralFeeds else { return nil }
+        if !feeds.liveActivity.accepted.isEmpty {   // listed now: no longer being made (I3)
+            let listed = Set(liveCharts.map(\.chart.key))
+            feeds.liveActivity.accepted = feeds.liveActivity.accepted.filter { !listed.contains($0.key) }
+        }
         feeds.liveChartsGeneration += 1
-        let generation = feeds.liveChartsGeneration, previous = feeds.liveChartsRun
+        let generation = feeds.liveChartsGeneration, previous = feeds.liveChartsRun, readAt = feeds.now()
         let task = Task { [weak self] in
             await previous?.value
             guard let self, self.aurralFeeds.liveChartsGeneration == generation else { return }
-            await self.runLiveChartMigrations(status)
+            await self.runLiveChartMigrations(status, readAt: readAt)
             _ = await self.keepLiveChartsUp(status)
         }
         feeds.liveChartsRun = task
         return task
+    }
+
+    /// Fix round 1 (I2, D594): Make a live playlist's migration, in the live charts' one line of runs (behind one under
+    /// way, ahead of any later one), so two never send at once. Answers whether a step of `oldId`'s entry went meanwhile
+    /// (this run's or the one before it), and didn't fail.
+    private func migrateLiveChartInTurn(_ oldId: String, status: AurralStatus) async -> Bool {
+        guard let feeds = aurralFeeds else { return false }
+        let before = feeds.liveChartBook.migration[oldId], scope = aurralFeedsScope
+        let previous = feeds.liveChartsRun, readAt = feeds.now()
+        let task = Task { [weak self] in
+            await previous?.value
+            guard let self, self.aurralFeedsScope == scope else { return }
+            await self.runLiveChartMigrations(status, readAt: readAt)
+        }
+        feeds.liveChartsRun = task
+        await task.value
+        guard aurralFeedsScope == scope, let after = feeds.liveChartBook.migration[oldId] else { return false }
+        return after != before && !feeds.liveActivity.makeFailed.contains(after.chartKey)
     }
 
     /// The live charts' latest run (tests wait for it).
@@ -362,6 +407,7 @@ extension AppModel {
     /// chart's flow is forgotten here (never taken back) and Make a live playlist shows again.
     func deleteLiveChart(_ live: LiveChart, confirmed: AurralItemToDelete) async throws -> AurralRemovalState {
         let state = try await deleteAurralItem(itemId: live.playlistId, confirmed: confirmed)
+        aurralFeeds.liveActivity.accepted[live.chart.key] = nil
         if state != .unheard, aurralFeeds.chartFlows.flow(for: live.chart.key)?.playlistId == live.playlistId {
             aurralFeeds.forgetChartFlow(live.chart.key, removed: true)
         }
@@ -400,8 +446,10 @@ struct LiveChartBook: Codable, Equatable, Sendable {
 
 /// Round 40 A2: what is under way or failed this session (memory only).
 struct LiveChartActivity: Equatable, Sendable {
-    /// Charts (keys) being made live.
-    var making: Set<String> = []
+    /// Charts (keys) whose Make a live playlist tap is still asking (one tap at a time; not yet "Making it live…").
+    var asking: Set<String> = []
+    /// Charts (keys) whose add or create Aurral took, and when, until a status lists them (fix round 1 I3).
+    var accepted: [String: Date] = [:]
     /// Charts (keys) whose making live failed.
     var makeFailed: Set<String> = []
     /// Live charts (Aurral ids) sending now (a keep-up or Update now).

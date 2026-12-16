@@ -18,6 +18,7 @@ final class LiveChartRouting: HTTPTransport, @unchecked Sendable {
     private var failing: Set<String> = []
     private var losing: Set<String> = []
     private var holding = false
+    private var partial = false
     private var held: [CheckedContinuation<Void, Never>] = []
 
     init(dataDirectory: URL) { self.dataDirectory = dataDirectory }
@@ -26,6 +27,8 @@ final class LiveChartRouting: HTTPTransport, @unchecked Sendable {
     func fail(_ suffixes: Set<String>) { lock.withLock { failing = suffixes } }
     /// Writes whose "METHOD path" ends with one of these are done by Aurral, but the answer never arrives.
     func lose(_ suffixes: Set<String>) { lock.withLock { losing = suffixes } }
+    /// Fix round 1 (I1): status reads answer 200 with no lists (`{}`), so they prove nothing (D570).
+    func partialStatus(_ on: Bool) { lock.withLock { partial = on } }
     /// Aurral writes wait (until released) once they arrive.
     func holdWrites(_ on: Bool) {
         let waiting: [CheckedContinuation<Void, Never>] = lock.withLock {
@@ -45,6 +48,9 @@ final class LiveChartRouting: HTTPTransport, @unchecked Sendable {
         guard request.url?.host == aurral.host else { return try await navidrome.send(request) }
         let method = request.httpMethod ?? "GET"
         let what = "\(method) \(request.url?.path ?? "")"
+        if what == "GET /api/playlists/status", lock.withLock({ partial }), let url = request.url {
+            return (Data("{}".utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
         guard method != "GET" else { return try await aurral.send(request) }
         let walker = FileManager.default.enumerator(at: dataDirectory, includingPropertiesForKeys: nil)
         let file = (walker?.allObjects as? [URL] ?? []).filter { $0.pathExtension == "json" }
