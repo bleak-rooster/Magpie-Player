@@ -229,10 +229,6 @@ extension AppModel {
         model.aurralFeeds.now = { start.addingTimeInterval(LiveChartKeepUpPlan.interval + 60) }
         let status = try #require(model.discover.status)
         let before = flowWrites
-        model.updatePreferences { $0.downloads.offlineMode = .on }
-        #expect(await model.keepLiveChartsUp(status).isEmpty)
-        #expect(!model.canMakeLiveCharts)
-        model.updatePreferences { $0.downloads.offlineMode = .off }
         aurral.setRole("user", for: StubAurral.defaultUsername)
         aurral.setPermissions(.init(accessFlow: false, addArtist: true, addAlbum: true), for: StubAurral.defaultUsername)
         await model.refreshAurralCapabilities(force: true)
@@ -240,6 +236,9 @@ extension AppModel {
         #expect(await model.keepLiveChartsUp(status).isEmpty)
         #expect(model.liveChart(for: .worldwide)?.playlistId == live.playlistId, "still Live, read only")
         await #expect(throws: AurralError.notPermitted) { _ = try await model.updateLiveChart(live) }
+        model.updatePreferences { $0.downloads.offlineMode = .on }
+        #expect(await model.keepLiveChartsUp(status).isEmpty)
+        #expect(!model.canMakeLiveCharts && model.liveChartMigrationOffer == nil)
         #expect(flowWrites == before)
     }
 
@@ -279,6 +278,9 @@ extension AppModel {
         #expect(model.liveChart(for: .worldwide)?.busy == true)
         #expect(await model.keepLiveChartsUp(status).isEmpty)
         await #expect(throws: AurralError.runActive) { _ = try await model.updateLiveChart(live) }
+        await #expect(throws: AurralError.runActive, "the hand Refresh now shares the one guard (D319)") {
+            _ = try await model.refreshChartFlow(.worldwide)
+        }
         transport.holdWrites(false)
         #expect(await first.value == [live.playlistId])
         let base = "/api/playlists/shared-playlists/\(live.playlistId)"

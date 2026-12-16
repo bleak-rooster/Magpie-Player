@@ -47,6 +47,13 @@ import UIKit
     private(set) var chartPages: [String: ChartPage] = [:]
     /// Fix round I1: per new chart flow, the status reads with the server's queue idle that didn't list it yet.
     @ObservationIgnored var unlistedIdleReads: [String: Int] = [:]
+    /// Round 40 A2 (D589, D592): the live charts' keep-up marks and migration steps, saved with the copies (each before
+    /// its send, M6); and what is under way or failed this session (memory only).
+    private(set) var liveChartBook = LiveChartBook()
+    var liveActivity = LiveChartActivity()
+    /// Round 40 A2 (D589): the live charts' run after the latest status read (one at a time; a newer read supersedes).
+    @ObservationIgnored var liveChartsRun: Task<Void, Never>?
+    @ObservationIgnored var liveChartsGeneration = 0
     private(set) var known = Known()
     /// The feeds whose last read failed (the page keeps its copy and says so quietly).
     private(set) var failed: Set<Feed> = []
@@ -111,6 +118,7 @@ import UIKit
         var added: [String: String]
         var addedAt: [String: Date]?
         var chartFlows: ChartFlowBook?
+        var liveCharts: LiveChartBook?   // Round 40 A2 (D592)
     }
 
     nonisolated static let maxBytes = 2 * 1024 * 1024
@@ -137,12 +145,16 @@ import UIKit
         added = file.added
         addedAt = file.addedAt ?? [:]
         chartFlows = file.chartFlows ?? ChartFlowBook()
+        liveChartBook = file.liveCharts ?? LiveChartBook()
     }
 
-    private func save() {
-        guard let url = fileURL else { return }
+    /// Round 40 A2 (M6): whether the copy reached the disk (a live chart's mark is sent only when it did).
+    @discardableResult
+    private func save() -> Bool {
+        guard let url = fileURL else { return false }
         let file = File(known: known, trending: trending, recommended: recommended, editorial: editorial,
-                        genreCharts: genreCharts, hidden: hidden, added: added, addedAt: addedAt, chartFlows: chartFlows)
+                        genreCharts: genreCharts, hidden: hidden, added: added, addedAt: addedAt, chartFlows: chartFlows,
+                        liveCharts: liveChartBook)
         do {
             try AtomicFile.write(file, to: url)
             var values = URLResourceValues()
@@ -150,8 +162,10 @@ import UIKit
             var saved = url, directory = url.deletingLastPathComponent()
             try saved.setResourceValues(values)
             try directory.setResourceValues(values)
+            return true
         } catch {
             Log.logger("discover").error("cannot save Discover's feeds: \(Log.category(of: error), privacy: .public)")
+            return false
         }
     }
 
@@ -163,6 +177,7 @@ import UIKit
         trending = nil; recommended = nil; editorial = nil
         genreCharts = [:]; notReadyGenres = []; hidden = []; added = [:]; addedAt = [:]; known = Known()
         chartFlows = ChartFlowBook(); chartPages = [:]; unlistedIdleReads = [:]
+        liveChartBook = LiveChartBook(); liveActivity = LiveChartActivity(); liveChartsRun = nil; liveChartsGeneration += 1
         failed = []; reading = []
     }
 
@@ -311,8 +326,34 @@ import UIKit
     /// A chart picked on Trending, as just read.
     func noteChartPage(_ page: ChartPage, for chart: TrendingChart) { chartPages[chart.key] = page }
 
-    private(set) var liveChartBook = LiveChartBook()
-    func setLiveChartBook(_ book: LiveChartBook) -> Bool { false }
+    // MARK: - Live charts (round 40 A2)
+
+    /// The book is `book` from now on, saved at once. False, and the book as it was, when it couldn't be saved (M6:
+    /// nothing is then sent).
+    @discardableResult
+    func setLiveChartBook(_ book: LiveChartBook) -> Bool {
+        let before = liveChartBook
+        liveChartBook = book
+        guard save() else { liveChartBook = before; return false }
+        return true
+    }
+
+    /// D589: this device looked at the client-kept chart `playlistId` now (and may send its keep-up): saved before
+    /// anything goes, with D319's mark on the chart's flow when this device made it. False (nothing changed) when it
+    /// couldn't be saved.
+    func markLiveChartLooked(_ playlistId: String, at date: Date) -> Bool {
+        let before = (liveChartBook, chartFlows)
+        var book = liveChartBook
+        book.keptUpAt[playlistId] = date
+        book.keptUpAt = book.keptUpAt.filter { date.timeIntervalSince($0.value) < LiveChartBook.forgetMarksAfter }
+        liveChartBook = book
+        if var flow = chartFlows.flows.first(where: { $0.playlistId == playlistId }) {
+            flow.refreshedAt = date
+            chartFlows.set(flow)
+        }
+        guard save() else { (liveChartBook, chartFlows) = before; return false }
+        return true
+    }
 
     #if DEBUG
     /// Tests: a recommendations read as if it had just come in.

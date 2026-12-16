@@ -63,6 +63,16 @@ import Testing
         let offer = try #require(model.liveChartMigrationOffer)
         #expect(offer.items.map(\.playlistId) == [old] && offer.items.first?.name == "Top Worldwide")
         #expect(model.liveChart(for: .worldwide) == nil, "not live yet")
+        // A status that isn't the user's whole list offers nothing, and an answer then saves nothing.
+        let whole = try #require(model.discover.status)
+        var partial = whole
+        partial.userKnown = false
+        model.noteStatus(partial)
+        #expect(model.liveChartMigrationOffer == nil)
+        await model.acceptLiveChartMigration()
+        model.declineLiveChartMigration()
+        #expect(model.liveChartConsent == nil, "nothing saved: asked again")
+        model.noteStatus(whole)
         await model.acceptLiveChartMigration()
         #expect(model.liveChartMigrationOffer == nil)
         await settle(model)
