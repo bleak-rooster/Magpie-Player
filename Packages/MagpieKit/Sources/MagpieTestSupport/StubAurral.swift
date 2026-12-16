@@ -143,13 +143,15 @@ public final class StubAurral: HTTPTransport, @unchecked Sendable {
 
     /// Fix round 1 (I2): a static playlist made another way (`provider` "spotify-playlist", "youtube-playlist", or nil
     /// for one made by hand), with every song done, as Aurral 2.13 lists it too.
-    /// Round 40 A1: `externalId`, the chart it imports (a live chart Aurral keeps).
+    /// Round 40 A1: `externalId`, the chart it imports (a live chart Aurral keeps). Round 40 A2: `sourceName`, a chart
+    /// flow's "Charts" (one another user made, say).
     public func addSharedPlaylist(id: String, name: String, provider: String?, externalId: String? = nil, owner: Int = 1,
-                                  songs: [(title: String, artist: String, durationMs: Int)]) {
+                                  sourceName: String? = nil, songs: [(title: String, artist: String, durationMs: Int)]) {
         state.withLock { s in
             Self.create(&s, flow: Flow(id: id, name: name, size: songs.count, ownerUserId: owner), provider: provider,
                         songs: songs, statuses: songs.map { _ in "done" })
             if let externalId { s.syncedExternalIds[id] = externalId }
+            if let sourceName { s.syncedSourceNames[id] = sourceName }
         }
     }
 

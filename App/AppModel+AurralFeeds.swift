@@ -311,6 +311,9 @@ import UIKit
     /// A chart picked on Trending, as just read.
     func noteChartPage(_ page: ChartPage, for chart: TrendingChart) { chartPages[chart.key] = page }
 
+    private(set) var liveChartBook = LiveChartBook()
+    func setLiveChartBook(_ book: LiveChartBook) -> Bool { false }
+
     #if DEBUG
     /// Tests: a recommendations read as if it had just come in.
     func setRecommendedForTesting(_ recommendations: AurralRecommendations) { recommended = RecommendedSnapshot(recommendations) }
