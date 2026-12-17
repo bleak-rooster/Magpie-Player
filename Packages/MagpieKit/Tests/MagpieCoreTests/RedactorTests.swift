@@ -40,6 +40,16 @@ import Testing
         #expect(!out.values.contains { $0.contains("tok-secret") })
     }
 
+    /// Round 41 A1 (D600): AudioMuse-AI's session is a cookie, and the web player's header for it is masked alike.
+    @Test func masksCookies() {
+        let names = ["Cookie", "Set-Cookie", "X-Magpie-AM-Session"]
+        let out = Redactor.sanitize(headers: Dictionary(uniqueKeysWithValues: names.map { ($0, "audiomuse_jwt=head.body.sig") }))
+        for name in names { #expect(out[name] == "•••") }
+        var request = URLRequest(url: URL(string: "https://music.example/api/similar_tracks")!)
+        request.setValue("audiomuse_jwt=head.body.sig", forHTTPHeaderField: "Cookie")
+        #expect(!Log.describe(request).contains("head.body.sig"))
+    }
+
     @Test func redactsHeadersCaseInsensitively() {
         #expect(Redactor.sanitize(headers: ["authorization": "x"])["authorization"] == "•••")
     }

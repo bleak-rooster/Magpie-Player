@@ -1,0 +1,3163 @@
+{
+  "about": "Songs under a playlist (plan 3.1, 7-11). n is asked for each seed.",
+  "seeds": [
+    {
+      "name": "one to five songs: all of them",
+      "songs": [
+        {
+          "id": "p1",
+          "title": "Title p1",
+          "artist": "Artist p1"
+        },
+        {
+          "id": "p2",
+          "title": "Title p2",
+          "artist": "Artist p2"
+        },
+        {
+          "id": "p3",
+          "title": "Title p3",
+          "artist": "Artist p3"
+        },
+        {
+          "id": "p4",
+          "title": "Title p4",
+          "artist": "Artist p4"
+        },
+        {
+          "id": "p5",
+          "title": "Title p5",
+          "artist": "Artist p5"
+        }
+      ],
+      "seed": 1,
+      "used": [],
+      "expect": ["p1", "p2", "p3", "p4", "p5"]
+    },
+    {
+      "name": "one song",
+      "songs": [
+        {
+          "id": "p1",
+          "title": "Title p1",
+          "artist": "Artist p1"
+        }
+      ],
+      "seed": 1,
+      "used": [],
+      "expect": ["p1"]
+    },
+    {
+      "name": "an empty playlist has none",
+      "songs": [],
+      "seed": 1,
+      "used": [],
+      "expect": []
+    },
+    {
+      "name": "finds and Aurral copies never seed, and a song twice in the playlist seeds once",
+      "songs": [
+        {
+          "id": "p1",
+          "title": "Title p1",
+          "artist": "Artist p1"
+        },
+        {
+          "id": "p2",
+          "title": "Title p2",
+          "artist": "Artist p2",
+          "barred": true
+        },
+        {
+          "id": "p3",
+          "title": "Title p3",
+          "artist": "Artist p3"
+        },
+        {
+          "id": "p1",
+          "title": "Title p1",
+          "artist": "Artist p1"
+        },
+        {
+          "id": "p4",
+          "title": "Title p4",
+          "artist": "Artist p4",
+          "barred": true
+        }
+      ],
+      "seed": 1,
+      "used": [],
+      "expect": ["p1", "p3"]
+    },
+    {
+      "name": "more than five: one from each third of the rest, then the last two (seed 1)",
+      "songs": [
+        {
+          "id": "p1",
+          "title": "Title p1",
+          "artist": "Artist p1"
+        },
+        {
+          "id": "p2",
+          "title": "Title p2",
+          "artist": "Artist p2"
+        },
+        {
+          "id": "p3",
+          "title": "Title p3",
+          "artist": "Artist p3"
+        },
+        {
+          "id": "p4",
+          "title": "Title p4",
+          "artist": "Artist p4"
+        },
+        {
+          "id": "p5",
+          "title": "Title p5",
+          "artist": "Artist p5"
+        },
+        {
+          "id": "p6",
+          "title": "Title p6",
+          "artist": "Artist p6"
+        },
+        {
+          "id": "p7",
+          "title": "Title p7",
+          "artist": "Artist p7"
+        },
+        {
+          "id": "p8",
+          "title": "Title p8",
+          "artist": "Artist p8"
+        },
+        {
+          "id": "p9",
+          "title": "Title p9",
+          "artist": "Artist p9"
+        },
+        {
+          "id": "p10",
+          "title": "Title p10",
+          "artist": "Artist p10"
+        },
+        {
+          "id": "p11",
+          "title": "Title p11",
+          "artist": "Artist p11"
+        },
+        {
+          "id": "p12",
+          "title": "Title p12",
+          "artist": "Artist p12"
+        },
+        {
+          "id": "p13",
+          "title": "Title p13",
+          "artist": "Artist p13"
+        },
+        {
+          "id": "p14",
+          "title": "Title p14",
+          "artist": "Artist p14"
+        },
+        {
+          "id": "p15",
+          "title": "Title p15",
+          "artist": "Artist p15"
+        },
+        {
+          "id": "p16",
+          "title": "Title p16",
+          "artist": "Artist p16"
+        },
+        {
+          "id": "p17",
+          "title": "Title p17",
+          "artist": "Artist p17"
+        },
+        {
+          "id": "p18",
+          "title": "Title p18",
+          "artist": "Artist p18"
+        },
+        {
+          "id": "p19",
+          "title": "Title p19",
+          "artist": "Artist p19"
+        },
+        {
+          "id": "p20",
+          "title": "Title p20",
+          "artist": "Artist p20"
+        }
+      ],
+      "seed": 1,
+      "used": [],
+      "expect": ["p2", "p10", "p18", "p19", "p20"]
+    },
+    {
+      "name": "more than five: one from each third of the rest, then the last two (seed 2)",
+      "songs": [
+        {
+          "id": "p1",
+          "title": "Title p1",
+          "artist": "Artist p1"
+        },
+        {
+          "id": "p2",
+          "title": "Title p2",
+          "artist": "Artist p2"
+        },
+        {
+          "id": "p3",
+          "title": "Title p3",
+          "artist": "Artist p3"
+        },
+        {
+          "id": "p4",
+          "title": "Title p4",
+          "artist": "Artist p4"
+        },
+        {
+          "id": "p5",
+          "title": "Title p5",
+          "artist": "Artist p5"
+        },
+        {
+          "id": "p6",
+          "title": "Title p6",
+          "artist": "Artist p6"
+        },
+        {
+          "id": "p7",
+          "title": "Title p7",
+          "artist": "Artist p7"
+        },
+        {
+          "id": "p8",
+          "title": "Title p8",
+          "artist": "Artist p8"
+        },
+        {
+          "id": "p9",
+          "title": "Title p9",
+          "artist": "Artist p9"
+        },
+        {
+          "id": "p10",
+          "title": "Title p10",
+          "artist": "Artist p10"
+        },
+        {
+          "id": "p11",
+          "title": "Title p11",
+          "artist": "Artist p11"
+        },
+        {
+          "id": "p12",
+          "title": "Title p12",
+          "artist": "Artist p12"
+        },
+        {
+          "id": "p13",
+          "title": "Title p13",
+          "artist": "Artist p13"
+        },
+        {
+          "id": "p14",
+          "title": "Title p14",
+          "artist": "Artist p14"
+        },
+        {
+          "id": "p15",
+          "title": "Title p15",
+          "artist": "Artist p15"
+        },
+        {
+          "id": "p16",
+          "title": "Title p16",
+          "artist": "Artist p16"
+        },
+        {
+          "id": "p17",
+          "title": "Title p17",
+          "artist": "Artist p17"
+        },
+        {
+          "id": "p18",
+          "title": "Title p18",
+          "artist": "Artist p18"
+        },
+        {
+          "id": "p19",
+          "title": "Title p19",
+          "artist": "Artist p19"
+        },
+        {
+          "id": "p20",
+          "title": "Title p20",
+          "artist": "Artist p20"
+        }
+      ],
+      "seed": 2,
+      "used": [],
+      "expect": ["p6", "p11", "p14", "p19", "p20"]
+    },
+    {
+      "name": "more than five: one from each third of the rest, then the last two (seed 4294967295)",
+      "songs": [
+        {
+          "id": "p1",
+          "title": "Title p1",
+          "artist": "Artist p1"
+        },
+        {
+          "id": "p2",
+          "title": "Title p2",
+          "artist": "Artist p2"
+        },
+        {
+          "id": "p3",
+          "title": "Title p3",
+          "artist": "Artist p3"
+        },
+        {
+          "id": "p4",
+          "title": "Title p4",
+          "artist": "Artist p4"
+        },
+        {
+          "id": "p5",
+          "title": "Title p5",
+          "artist": "Artist p5"
+        },
+        {
+          "id": "p6",
+          "title": "Title p6",
+          "artist": "Artist p6"
+        },
+        {
+          "id": "p7",
+          "title": "Title p7",
+          "artist": "Artist p7"
+        },
+        {
+          "id": "p8",
+          "title": "Title p8",
+          "artist": "Artist p8"
+        },
+        {
+          "id": "p9",
+          "title": "Title p9",
+          "artist": "Artist p9"
+        },
+        {
+          "id": "p10",
+          "title": "Title p10",
+          "artist": "Artist p10"
+        },
+        {
+          "id": "p11",
+          "title": "Title p11",
+          "artist": "Artist p11"
+        },
+        {
+          "id": "p12",
+          "title": "Title p12",
+          "artist": "Artist p12"
+        },
+        {
+          "id": "p13",
+          "title": "Title p13",
+          "artist": "Artist p13"
+        },
+        {
+          "id": "p14",
+          "title": "Title p14",
+          "artist": "Artist p14"
+        },
+        {
+          "id": "p15",
+          "title": "Title p15",
+          "artist": "Artist p15"
+        },
+        {
+          "id": "p16",
+          "title": "Title p16",
+          "artist": "Artist p16"
+        },
+        {
+          "id": "p17",
+          "title": "Title p17",
+          "artist": "Artist p17"
+        },
+        {
+          "id": "p18",
+          "title": "Title p18",
+          "artist": "Artist p18"
+        },
+        {
+          "id": "p19",
+          "title": "Title p19",
+          "artist": "Artist p19"
+        },
+        {
+          "id": "p20",
+          "title": "Title p20",
+          "artist": "Artist p20"
+        }
+      ],
+      "seed": 4294967295,
+      "used": [],
+      "expect": ["p6", "p9", "p15", "p19", "p20"]
+    },
+    {
+      "name": "six songs: the thirds of four",
+      "songs": [
+        {
+          "id": "p1",
+          "title": "Title p1",
+          "artist": "Artist p1"
+        },
+        {
+          "id": "p2",
+          "title": "Title p2",
+          "artist": "Artist p2"
+        },
+        {
+          "id": "p3",
+          "title": "Title p3",
+          "artist": "Artist p3"
+        },
+        {
+          "id": "p4",
+          "title": "Title p4",
+          "artist": "Artist p4"
+        },
+        {
+          "id": "p5",
+          "title": "Title p5",
+          "artist": "Artist p5"
+        },
+        {
+          "id": "p6",
+          "title": "Title p6",
+          "artist": "Artist p6"
+        }
+      ],
+      "seed": 3,
+      "used": [],
+      "expect": ["p1", "p2", "p3", "p5", "p6"]
+    },
+    {
+      "name": "the second round asks five others",
+      "songs": [
+        {
+          "id": "p1",
+          "title": "Title p1",
+          "artist": "Artist p1"
+        },
+        {
+          "id": "p2",
+          "title": "Title p2",
+          "artist": "Artist p2"
+        },
+        {
+          "id": "p3",
+          "title": "Title p3",
+          "artist": "Artist p3"
+        },
+        {
+          "id": "p4",
+          "title": "Title p4",
+          "artist": "Artist p4"
+        },
+        {
+          "id": "p5",
+          "title": "Title p5",
+          "artist": "Artist p5"
+        },
+        {
+          "id": "p6",
+          "title": "Title p6",
+          "artist": "Artist p6"
+        },
+        {
+          "id": "p7",
+          "title": "Title p7",
+          "artist": "Artist p7"
+        },
+        {
+          "id": "p8",
+          "title": "Title p8",
+          "artist": "Artist p8"
+        },
+        {
+          "id": "p9",
+          "title": "Title p9",
+          "artist": "Artist p9"
+        },
+        {
+          "id": "p10",
+          "title": "Title p10",
+          "artist": "Artist p10"
+        },
+        {
+          "id": "p11",
+          "title": "Title p11",
+          "artist": "Artist p11"
+        },
+        {
+          "id": "p12",
+          "title": "Title p12",
+          "artist": "Artist p12"
+        },
+        {
+          "id": "p13",
+          "title": "Title p13",
+          "artist": "Artist p13"
+        },
+        {
+          "id": "p14",
+          "title": "Title p14",
+          "artist": "Artist p14"
+        },
+        {
+          "id": "p15",
+          "title": "Title p15",
+          "artist": "Artist p15"
+        },
+        {
+          "id": "p16",
+          "title": "Title p16",
+          "artist": "Artist p16"
+        },
+        {
+          "id": "p17",
+          "title": "Title p17",
+          "artist": "Artist p17"
+        },
+        {
+          "id": "p18",
+          "title": "Title p18",
+          "artist": "Artist p18"
+        },
+        {
+          "id": "p19",
+          "title": "Title p19",
+          "artist": "Artist p19"
+        },
+        {
+          "id": "p20",
+          "title": "Title p20",
+          "artist": "Artist p20"
+        }
+      ],
+      "seed": 9,
+      "used": ["p20", "p19", "p1", "p8", "p14"],
+      "expect": ["p2", "p6", "p13", "p17", "p18"]
+    },
+    {
+      "name": "no others are left for a second round",
+      "songs": [
+        {
+          "id": "p1",
+          "title": "Title p1",
+          "artist": "Artist p1"
+        },
+        {
+          "id": "p2",
+          "title": "Title p2",
+          "artist": "Artist p2"
+        },
+        {
+          "id": "p3",
+          "title": "Title p3",
+          "artist": "Artist p3"
+        },
+        {
+          "id": "p4",
+          "title": "Title p4",
+          "artist": "Artist p4"
+        },
+        {
+          "id": "p5",
+          "title": "Title p5",
+          "artist": "Artist p5"
+        }
+      ],
+      "seed": 9,
+      "used": ["p1", "p2", "p3", "p4", "p5"],
+      "expect": []
+    }
+  ],
+  "perSeed": [
+    {
+      "seeds": 1,
+      "n": 120
+    },
+    {
+      "seeds": 2,
+      "n": 60
+    },
+    {
+      "seeds": 3,
+      "n": 40
+    },
+    {
+      "seeds": 4,
+      "n": 30
+    },
+    {
+      "seeds": 5,
+      "n": 24
+    },
+    {
+      "seeds": 6,
+      "n": 24
+    }
+  ],
+  "sets": [
+    {
+      "name": "four sets of eight and a reserve, highest first",
+      "playlist": [
+        {
+          "id": "p1",
+          "title": "Title p1",
+          "artist": "Artist p1"
+        },
+        {
+          "id": "p2",
+          "title": "Title p2",
+          "artist": "Artist p2"
+        },
+        {
+          "id": "p3",
+          "title": "Title p3",
+          "artist": "Artist p3"
+        }
+      ],
+      "answers": [
+        [
+          {
+            "id": "a1",
+            "title": "Title a1",
+            "artist": "Artist a1"
+          },
+          {
+            "id": "a2",
+            "title": "Title a2",
+            "artist": "Artist a2"
+          },
+          {
+            "id": "a3",
+            "title": "Title a3",
+            "artist": "Artist a3"
+          },
+          {
+            "id": "a4",
+            "title": "Title a4",
+            "artist": "Artist a4"
+          },
+          {
+            "id": "a5",
+            "title": "Title a5",
+            "artist": "Artist a5"
+          },
+          {
+            "id": "a6",
+            "title": "Title a6",
+            "artist": "Artist a6"
+          },
+          {
+            "id": "a7",
+            "title": "Title a7",
+            "artist": "Artist a7"
+          },
+          {
+            "id": "a8",
+            "title": "Title a8",
+            "artist": "Artist a8"
+          },
+          {
+            "id": "a9",
+            "title": "Title a9",
+            "artist": "Artist a9"
+          },
+          {
+            "id": "a10",
+            "title": "Title a10",
+            "artist": "Artist a10"
+          },
+          {
+            "id": "a11",
+            "title": "Title a11",
+            "artist": "Artist a11"
+          },
+          {
+            "id": "a12",
+            "title": "Title a12",
+            "artist": "Artist a12"
+          },
+          {
+            "id": "a13",
+            "title": "Title a13",
+            "artist": "Artist a13"
+          },
+          {
+            "id": "a14",
+            "title": "Title a14",
+            "artist": "Artist a14"
+          },
+          {
+            "id": "a15",
+            "title": "Title a15",
+            "artist": "Artist a15"
+          },
+          {
+            "id": "a16",
+            "title": "Title a16",
+            "artist": "Artist a16"
+          },
+          {
+            "id": "a17",
+            "title": "Title a17",
+            "artist": "Artist a17"
+          },
+          {
+            "id": "a18",
+            "title": "Title a18",
+            "artist": "Artist a18"
+          },
+          {
+            "id": "a19",
+            "title": "Title a19",
+            "artist": "Artist a19"
+          },
+          {
+            "id": "a20",
+            "title": "Title a20",
+            "artist": "Artist a20"
+          },
+          {
+            "id": "a21",
+            "title": "Title a21",
+            "artist": "Artist a21"
+          },
+          {
+            "id": "a22",
+            "title": "Title a22",
+            "artist": "Artist a22"
+          },
+          {
+            "id": "a23",
+            "title": "Title a23",
+            "artist": "Artist a23"
+          },
+          {
+            "id": "a24",
+            "title": "Title a24",
+            "artist": "Artist a24"
+          },
+          {
+            "id": "a25",
+            "title": "Title a25",
+            "artist": "Artist a25"
+          },
+          {
+            "id": "a26",
+            "title": "Title a26",
+            "artist": "Artist a26"
+          },
+          {
+            "id": "a27",
+            "title": "Title a27",
+            "artist": "Artist a27"
+          },
+          {
+            "id": "a28",
+            "title": "Title a28",
+            "artist": "Artist a28"
+          },
+          {
+            "id": "a29",
+            "title": "Title a29",
+            "artist": "Artist a29"
+          },
+          {
+            "id": "a30",
+            "title": "Title a30",
+            "artist": "Artist a30"
+          },
+          {
+            "id": "a31",
+            "title": "Title a31",
+            "artist": "Artist a31"
+          },
+          {
+            "id": "a32",
+            "title": "Title a32",
+            "artist": "Artist a32"
+          },
+          {
+            "id": "a33",
+            "title": "Title a33",
+            "artist": "Artist a33"
+          },
+          {
+            "id": "a34",
+            "title": "Title a34",
+            "artist": "Artist a34"
+          },
+          {
+            "id": "a35",
+            "title": "Title a35",
+            "artist": "Artist a35"
+          },
+          {
+            "id": "a36",
+            "title": "Title a36",
+            "artist": "Artist a36"
+          },
+          {
+            "id": "a37",
+            "title": "Title a37",
+            "artist": "Artist a37"
+          },
+          {
+            "id": "a38",
+            "title": "Title a38",
+            "artist": "Artist a38"
+          },
+          {
+            "id": "a39",
+            "title": "Title a39",
+            "artist": "Artist a39"
+          },
+          {
+            "id": "a40",
+            "title": "Title a40",
+            "artist": "Artist a40"
+          }
+        ]
+      ],
+      "barred": [],
+      "expect": {
+        "sets": [
+          ["a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8"],
+          ["a9", "a10", "a11", "a12", "a13", "a14", "a15", "a16"],
+          ["a17", "a18", "a19", "a20", "a21", "a22", "a23", "a24"],
+          ["a25", "a26", "a27", "a28", "a29", "a30", "a31", "a32"]
+        ],
+        "reserve": ["a33", "a34", "a35", "a36", "a37", "a38", "a39", "a40"],
+        "wantsMore": false
+      }
+    },
+    {
+      "name": "twenty songs make three sets",
+      "playlist": [
+        {
+          "id": "p1",
+          "title": "Title p1",
+          "artist": "Artist p1"
+        },
+        {
+          "id": "p2",
+          "title": "Title p2",
+          "artist": "Artist p2"
+        },
+        {
+          "id": "p3",
+          "title": "Title p3",
+          "artist": "Artist p3"
+        }
+      ],
+      "answers": [
+        [
+          {
+            "id": "a1",
+            "title": "Title a1",
+            "artist": "Artist a1"
+          },
+          {
+            "id": "a2",
+            "title": "Title a2",
+            "artist": "Artist a2"
+          },
+          {
+            "id": "a3",
+            "title": "Title a3",
+            "artist": "Artist a3"
+          },
+          {
+            "id": "a4",
+            "title": "Title a4",
+            "artist": "Artist a4"
+          },
+          {
+            "id": "a5",
+            "title": "Title a5",
+            "artist": "Artist a5"
+          },
+          {
+            "id": "a6",
+            "title": "Title a6",
+            "artist": "Artist a6"
+          },
+          {
+            "id": "a7",
+            "title": "Title a7",
+            "artist": "Artist a7"
+          },
+          {
+            "id": "a8",
+            "title": "Title a8",
+            "artist": "Artist a8"
+          },
+          {
+            "id": "a9",
+            "title": "Title a9",
+            "artist": "Artist a9"
+          },
+          {
+            "id": "a10",
+            "title": "Title a10",
+            "artist": "Artist a10"
+          },
+          {
+            "id": "a11",
+            "title": "Title a11",
+            "artist": "Artist a11"
+          },
+          {
+            "id": "a12",
+            "title": "Title a12",
+            "artist": "Artist a12"
+          },
+          {
+            "id": "a13",
+            "title": "Title a13",
+            "artist": "Artist a13"
+          },
+          {
+            "id": "a14",
+            "title": "Title a14",
+            "artist": "Artist a14"
+          },
+          {
+            "id": "a15",
+            "title": "Title a15",
+            "artist": "Artist a15"
+          },
+          {
+            "id": "a16",
+            "title": "Title a16",
+            "artist": "Artist a16"
+          },
+          {
+            "id": "a17",
+            "title": "Title a17",
+            "artist": "Artist a17"
+          },
+          {
+            "id": "a18",
+            "title": "Title a18",
+            "artist": "Artist a18"
+          },
+          {
+            "id": "a19",
+            "title": "Title a19",
+            "artist": "Artist a19"
+          },
+          {
+            "id": "a20",
+            "title": "Title a20",
+            "artist": "Artist a20"
+          }
+        ]
+      ],
+      "barred": [],
+      "expect": {
+        "sets": [
+          ["a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8"],
+          ["a9", "a10", "a11", "a12", "a13", "a14", "a15", "a16"],
+          ["a17", "a18", "a19", "a20"]
+        ],
+        "reserve": [],
+        "wantsMore": true
+      }
+    },
+    {
+      "name": "eight songs make one set",
+      "playlist": [
+        {
+          "id": "p1",
+          "title": "Title p1",
+          "artist": "Artist p1"
+        },
+        {
+          "id": "p2",
+          "title": "Title p2",
+          "artist": "Artist p2"
+        },
+        {
+          "id": "p3",
+          "title": "Title p3",
+          "artist": "Artist p3"
+        }
+      ],
+      "answers": [
+        [
+          {
+            "id": "a1",
+            "title": "Title a1",
+            "artist": "Artist a1"
+          },
+          {
+            "id": "a2",
+            "title": "Title a2",
+            "artist": "Artist a2"
+          },
+          {
+            "id": "a3",
+            "title": "Title a3",
+            "artist": "Artist a3"
+          },
+          {
+            "id": "a4",
+            "title": "Title a4",
+            "artist": "Artist a4"
+          },
+          {
+            "id": "a5",
+            "title": "Title a5",
+            "artist": "Artist a5"
+          },
+          {
+            "id": "a6",
+            "title": "Title a6",
+            "artist": "Artist a6"
+          },
+          {
+            "id": "a7",
+            "title": "Title a7",
+            "artist": "Artist a7"
+          },
+          {
+            "id": "a8",
+            "title": "Title a8",
+            "artist": "Artist a8"
+          }
+        ]
+      ],
+      "barred": [],
+      "expect": {
+        "sets": [["a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8"]],
+        "reserve": [],
+        "wantsMore": true
+      }
+    },
+    {
+      "name": "nothing found makes none",
+      "playlist": [
+        {
+          "id": "p1",
+          "title": "Title p1",
+          "artist": "Artist p1"
+        },
+        {
+          "id": "p2",
+          "title": "Title p2",
+          "artist": "Artist p2"
+        },
+        {
+          "id": "p3",
+          "title": "Title p3",
+          "artist": "Artist p3"
+        }
+      ],
+      "answers": [[], []],
+      "barred": [],
+      "expect": {
+        "sets": [],
+        "reserve": [],
+        "wantsMore": true
+      }
+    },
+    {
+      "name": "scores add up over the seeds, and a tie goes to the song that came first",
+      "playlist": [
+        {
+          "id": "p1",
+          "title": "Title p1",
+          "artist": "Artist p1"
+        },
+        {
+          "id": "p2",
+          "title": "Title p2",
+          "artist": "Artist p2"
+        },
+        {
+          "id": "p3",
+          "title": "Title p3",
+          "artist": "Artist p3"
+        }
+      ],
+      "answers": [
+        [
+          {
+            "id": "a",
+            "title": "Title a",
+            "artist": "Artist a"
+          },
+          {
+            "id": "b",
+            "title": "Title b",
+            "artist": "Artist b"
+          },
+          {
+            "id": "c",
+            "title": "Title c",
+            "artist": "Artist c"
+          }
+        ],
+        [
+          {
+            "id": "c",
+            "title": "Title c",
+            "artist": "Artist c"
+          },
+          {
+            "id": "d",
+            "title": "Title d",
+            "artist": "Artist d"
+          },
+          {
+            "id": "a",
+            "title": "Title a",
+            "artist": "Artist a"
+          }
+        ]
+      ],
+      "barred": [],
+      "expect": {
+        "sets": [["a", "c", "b", "d"]],
+        "reserve": [],
+        "wantsMore": true
+      }
+    },
+    {
+      "name": "two middling places beat one first place",
+      "playlist": [
+        {
+          "id": "p1",
+          "title": "Title p1",
+          "artist": "Artist p1"
+        },
+        {
+          "id": "p2",
+          "title": "Title p2",
+          "artist": "Artist p2"
+        },
+        {
+          "id": "p3",
+          "title": "Title p3",
+          "artist": "Artist p3"
+        }
+      ],
+      "answers": [
+        [
+          {
+            "id": "a",
+            "title": "Title a",
+            "artist": "Artist a"
+          },
+          {
+            "id": "b",
+            "title": "Title b",
+            "artist": "Artist b"
+          }
+        ],
+        [
+          {
+            "id": "c",
+            "title": "Title c",
+            "artist": "Artist c"
+          },
+          {
+            "id": "b",
+            "title": "Title b",
+            "artist": "Artist b"
+          }
+        ]
+      ],
+      "barred": [],
+      "expect": {
+        "sets": [["b", "a", "c"]],
+        "reserve": [],
+        "wantsMore": true
+      }
+    },
+    {
+      "name": "a repeat inside one answer counts once, at its first place",
+      "playlist": [
+        {
+          "id": "p1",
+          "title": "Title p1",
+          "artist": "Artist p1"
+        },
+        {
+          "id": "p2",
+          "title": "Title p2",
+          "artist": "Artist p2"
+        },
+        {
+          "id": "p3",
+          "title": "Title p3",
+          "artist": "Artist p3"
+        }
+      ],
+      "answers": [
+        [
+          {
+            "id": "a",
+            "title": "Title a",
+            "artist": "Artist a"
+          },
+          {
+            "id": "b",
+            "title": "Title b",
+            "artist": "Artist b"
+          },
+          {
+            "id": "b",
+            "title": "Title b",
+            "artist": "Artist b"
+          },
+          {
+            "id": "b",
+            "title": "Title b",
+            "artist": "Artist b"
+          }
+        ]
+      ],
+      "barred": [],
+      "expect": {
+        "sets": [["a", "b"]],
+        "reserve": [],
+        "wantsMore": true
+      }
+    },
+    {
+      "name": "leaves out the playlist's songs, finds and Aurral copies; their places still count",
+      "playlist": [
+        {
+          "id": "p1",
+          "title": "Title p1",
+          "artist": "Artist p1"
+        },
+        {
+          "id": "p2",
+          "title": "Title p2",
+          "artist": "Artist p2"
+        },
+        {
+          "id": "p3",
+          "title": "Title p3",
+          "artist": "Artist p3"
+        }
+      ],
+      "answers": [
+        [
+          {
+            "id": "p2",
+            "title": "Title p2",
+            "artist": "Artist p2"
+          },
+          {
+            "id": "a",
+            "title": "Title a",
+            "artist": "Artist a"
+          },
+          {
+            "id": "f1",
+            "title": "Title f1",
+            "artist": "Artist f1"
+          },
+          {
+            "id": "b",
+            "title": "Title b",
+            "artist": "Artist b"
+          }
+        ],
+        [
+          {
+            "id": "b",
+            "title": "Title b",
+            "artist": "Artist b"
+          }
+        ]
+      ],
+      "barred": ["f1"],
+      "expect": {
+        "sets": [["b", "a"]],
+        "reserve": [],
+        "wantsMore": true
+      }
+    },
+    {
+      "name": "leaves out second copies of the playlist's songs and of each other",
+      "playlist": [
+        {
+          "id": "p1",
+          "title": "Harbour Lights (Remastered 2011)",
+          "artist": "Juniper Static"
+        }
+      ],
+      "answers": [
+        [
+          {
+            "id": "c1",
+            "title": "Harbour Lights",
+            "artist": "juniper static"
+          },
+          {
+            "id": "c2",
+            "title": "Harbour Lights (Live)",
+            "artist": "Juniper Static"
+          },
+          {
+            "id": "c3",
+            "title": "Harbour Lights",
+            "artist": "Moth & Meridian"
+          },
+          {
+            "id": "c4",
+            "title": "Ember",
+            "artist": "Sigur Lünd"
+          },
+          {
+            "id": "c5",
+            "title": "Ember - 2015 Remaster",
+            "artist": "Sigur Lund"
+          },
+          {
+            "id": "c6",
+            "title": "Tides",
+            "artist": "Tides, The"
+          },
+          {
+            "id": "c7",
+            "title": "Tides",
+            "artist": "The Tides"
+          }
+        ]
+      ],
+      "barred": [],
+      "expect": {
+        "sets": [["c2", "c3", "c4", "c6"]],
+        "reserve": [],
+        "wantsMore": true
+      }
+    },
+    {
+      "name": "a find in the playlist keeps out the library's copy of it",
+      "playlist": [
+        {
+          "id": "find1",
+          "title": "Song X",
+          "artist": "Ann",
+          "barred": true
+        }
+      ],
+      "answers": [
+        [
+          {
+            "id": "lib1",
+            "title": "Song X",
+            "artist": "Ann"
+          },
+          {
+            "id": "a1",
+            "title": "Title a1",
+            "artist": "Artist a1"
+          }
+        ]
+      ],
+      "barred": ["find1"],
+      "expect": {
+        "sets": [["a1"]],
+        "reserve": [],
+        "wantsMore": true
+      }
+    },
+    {
+      "name": "the second of two copies in the playlist is known by its id, whatever artist the answer gives it",
+      "playlist": [
+        {
+          "id": "a",
+          "title": "Song X",
+          "artist": "Ann"
+        },
+        {
+          "id": "b",
+          "title": "Song X",
+          "artist": "Ann"
+        }
+      ],
+      "answers": [
+        [
+          {
+            "id": "b",
+            "title": "Song X",
+            "artist": "Ann & Friends"
+          },
+          {
+            "id": "c",
+            "title": "Title c",
+            "artist": "Artist c"
+          }
+        ],
+        [
+          {
+            "id": "b",
+            "title": "Song X",
+            "artist": ""
+          }
+        ]
+      ],
+      "barred": [],
+      "expect": {
+        "sets": [["c"]],
+        "reserve": [],
+        "wantsMore": true
+      }
+    },
+    {
+      "name": "songs without a title or an artist are told apart by id alone",
+      "playlist": [
+        {
+          "id": "p1",
+          "title": "Title p1",
+          "artist": "Artist p1"
+        },
+        {
+          "id": "p2",
+          "title": "Title p2",
+          "artist": "Artist p2"
+        },
+        {
+          "id": "p3",
+          "title": "Title p3",
+          "artist": "Artist p3"
+        }
+      ],
+      "answers": [
+        [
+          {
+            "id": "a",
+            "title": "",
+            "artist": "Sam"
+          },
+          {
+            "id": "b",
+            "title": "",
+            "artist": "Sam"
+          },
+          {
+            "id": "c",
+            "title": "Echo",
+            "artist": ""
+          },
+          {
+            "id": "d",
+            "title": "Echo",
+            "artist": ""
+          }
+        ]
+      ],
+      "barred": [],
+      "expect": {
+        "sets": [["a", "b", "c", "d"]],
+        "reserve": [],
+        "wantsMore": true
+      }
+    },
+    {
+      "name": "two songs of an artist in a set, more only when it can't be filled",
+      "playlist": [
+        {
+          "id": "p1",
+          "title": "Title p1",
+          "artist": "Artist p1"
+        },
+        {
+          "id": "p2",
+          "title": "Title p2",
+          "artist": "Artist p2"
+        },
+        {
+          "id": "p3",
+          "title": "Title p3",
+          "artist": "Artist p3"
+        }
+      ],
+      "answers": [
+        [
+          {
+            "id": "x1",
+            "title": "Title x1",
+            "artist": "The Xylophones"
+          },
+          {
+            "id": "x2",
+            "title": "Title x2",
+            "artist": "The Xylophones"
+          },
+          {
+            "id": "x3",
+            "title": "Title x3",
+            "artist": "The Xylophones"
+          },
+          {
+            "id": "x4",
+            "title": "Title x4",
+            "artist": "The Xylophones"
+          },
+          {
+            "id": "x5",
+            "title": "Title x5",
+            "artist": "The Xylophones"
+          },
+          {
+            "id": "a1",
+            "title": "Title a1",
+            "artist": "Artist a1"
+          },
+          {
+            "id": "a2",
+            "title": "Title a2",
+            "artist": "Artist a2"
+          },
+          {
+            "id": "a3",
+            "title": "Title a3",
+            "artist": "Artist a3"
+          },
+          {
+            "id": "a4",
+            "title": "Title a4",
+            "artist": "Artist a4"
+          },
+          {
+            "id": "a5",
+            "title": "Title a5",
+            "artist": "Artist a5"
+          },
+          {
+            "id": "a6",
+            "title": "Title a6",
+            "artist": "Artist a6"
+          },
+          {
+            "id": "a7",
+            "title": "Title a7",
+            "artist": "Artist a7"
+          },
+          {
+            "id": "a8",
+            "title": "Title a8",
+            "artist": "Artist a8"
+          },
+          {
+            "id": "a9",
+            "title": "Title a9",
+            "artist": "Artist a9"
+          },
+          {
+            "id": "a10",
+            "title": "Title a10",
+            "artist": "Artist a10"
+          }
+        ]
+      ],
+      "barred": [],
+      "expect": {
+        "sets": [
+          ["x1", "x2", "a1", "a2", "a3", "a4", "a5", "a6"],
+          ["x3", "x4", "x5", "a7", "a8", "a9", "a10"]
+        ],
+        "reserve": [],
+        "wantsMore": true
+      }
+    },
+    {
+      "name": "one artist only: the cap gives way",
+      "playlist": [
+        {
+          "id": "p1",
+          "title": "Title p1",
+          "artist": "Artist p1"
+        },
+        {
+          "id": "p2",
+          "title": "Title p2",
+          "artist": "Artist p2"
+        },
+        {
+          "id": "p3",
+          "title": "Title p3",
+          "artist": "Artist p3"
+        }
+      ],
+      "answers": [
+        [
+          {
+            "id": "x1",
+            "title": "Title x1",
+            "artist": "The Xylophones"
+          },
+          {
+            "id": "x2",
+            "title": "Title x2",
+            "artist": "The Xylophones"
+          },
+          {
+            "id": "x3",
+            "title": "Title x3",
+            "artist": "The Xylophones"
+          },
+          {
+            "id": "x4",
+            "title": "Title x4",
+            "artist": "The Xylophones"
+          },
+          {
+            "id": "x5",
+            "title": "Title x5",
+            "artist": "The Xylophones"
+          },
+          {
+            "id": "x6",
+            "title": "Title x6",
+            "artist": "The Xylophones"
+          },
+          {
+            "id": "x7",
+            "title": "Title x7",
+            "artist": "The Xylophones"
+          },
+          {
+            "id": "x8",
+            "title": "Title x8",
+            "artist": "The Xylophones"
+          },
+          {
+            "id": "x9",
+            "title": "Title x9",
+            "artist": "The Xylophones"
+          },
+          {
+            "id": "x10",
+            "title": "Title x10",
+            "artist": "The Xylophones"
+          }
+        ]
+      ],
+      "barred": [],
+      "expect": {
+        "sets": [
+          ["x1", "x2", "x3", "x4", "x5", "x6", "x7", "x8"],
+          ["x9", "x10"]
+        ],
+        "reserve": [],
+        "wantsMore": true
+      }
+    }
+  ],
+  "cycle": [
+    {
+      "name": "three refreshes show three more sets",
+      "songs": [
+        {
+          "id": "a1",
+          "title": "Title a1",
+          "artist": "Artist a1"
+        },
+        {
+          "id": "a2",
+          "title": "Title a2",
+          "artist": "Artist a2"
+        },
+        {
+          "id": "a3",
+          "title": "Title a3",
+          "artist": "Artist a3"
+        },
+        {
+          "id": "a4",
+          "title": "Title a4",
+          "artist": "Artist a4"
+        },
+        {
+          "id": "a5",
+          "title": "Title a5",
+          "artist": "Artist a5"
+        },
+        {
+          "id": "a6",
+          "title": "Title a6",
+          "artist": "Artist a6"
+        },
+        {
+          "id": "a7",
+          "title": "Title a7",
+          "artist": "Artist a7"
+        },
+        {
+          "id": "a8",
+          "title": "Title a8",
+          "artist": "Artist a8"
+        },
+        {
+          "id": "a9",
+          "title": "Title a9",
+          "artist": "Artist a9"
+        },
+        {
+          "id": "a10",
+          "title": "Title a10",
+          "artist": "Artist a10"
+        },
+        {
+          "id": "a11",
+          "title": "Title a11",
+          "artist": "Artist a11"
+        },
+        {
+          "id": "a12",
+          "title": "Title a12",
+          "artist": "Artist a12"
+        },
+        {
+          "id": "a13",
+          "title": "Title a13",
+          "artist": "Artist a13"
+        },
+        {
+          "id": "a14",
+          "title": "Title a14",
+          "artist": "Artist a14"
+        },
+        {
+          "id": "a15",
+          "title": "Title a15",
+          "artist": "Artist a15"
+        },
+        {
+          "id": "a16",
+          "title": "Title a16",
+          "artist": "Artist a16"
+        },
+        {
+          "id": "a17",
+          "title": "Title a17",
+          "artist": "Artist a17"
+        },
+        {
+          "id": "a18",
+          "title": "Title a18",
+          "artist": "Artist a18"
+        },
+        {
+          "id": "a19",
+          "title": "Title a19",
+          "artist": "Artist a19"
+        },
+        {
+          "id": "a20",
+          "title": "Title a20",
+          "artist": "Artist a20"
+        },
+        {
+          "id": "a21",
+          "title": "Title a21",
+          "artist": "Artist a21"
+        },
+        {
+          "id": "a22",
+          "title": "Title a22",
+          "artist": "Artist a22"
+        },
+        {
+          "id": "a23",
+          "title": "Title a23",
+          "artist": "Artist a23"
+        },
+        {
+          "id": "a24",
+          "title": "Title a24",
+          "artist": "Artist a24"
+        },
+        {
+          "id": "a25",
+          "title": "Title a25",
+          "artist": "Artist a25"
+        },
+        {
+          "id": "a26",
+          "title": "Title a26",
+          "artist": "Artist a26"
+        },
+        {
+          "id": "a27",
+          "title": "Title a27",
+          "artist": "Artist a27"
+        },
+        {
+          "id": "a28",
+          "title": "Title a28",
+          "artist": "Artist a28"
+        },
+        {
+          "id": "a29",
+          "title": "Title a29",
+          "artist": "Artist a29"
+        },
+        {
+          "id": "a30",
+          "title": "Title a30",
+          "artist": "Artist a30"
+        },
+        {
+          "id": "a31",
+          "title": "Title a31",
+          "artist": "Artist a31"
+        },
+        {
+          "id": "a32",
+          "title": "Title a32",
+          "artist": "Artist a32"
+        },
+        {
+          "id": "a33",
+          "title": "Title a33",
+          "artist": "Artist a33"
+        },
+        {
+          "id": "a34",
+          "title": "Title a34",
+          "artist": "Artist a34"
+        },
+        {
+          "id": "a35",
+          "title": "Title a35",
+          "artist": "Artist a35"
+        },
+        {
+          "id": "a36",
+          "title": "Title a36",
+          "artist": "Artist a36"
+        },
+        {
+          "id": "a37",
+          "title": "Title a37",
+          "artist": "Artist a37"
+        },
+        {
+          "id": "a38",
+          "title": "Title a38",
+          "artist": "Artist a38"
+        },
+        {
+          "id": "a39",
+          "title": "Title a39",
+          "artist": "Artist a39"
+        },
+        {
+          "id": "a40",
+          "title": "Title a40",
+          "artist": "Artist a40"
+        }
+      ],
+      "steps": ["next", "next", "next"],
+      "expect": {
+        "shown": 3,
+        "sets": [
+          ["a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8"],
+          ["a9", "a10", "a11", "a12", "a13", "a14", "a15", "a16"],
+          ["a17", "a18", "a19", "a20", "a21", "a22", "a23", "a24"],
+          ["a25", "a26", "a27", "a28", "a29", "a30", "a31", "a32"]
+        ],
+        "reserve": ["a33", "a34", "a35", "a36", "a37", "a38", "a39", "a40"]
+      }
+    },
+    {
+      "name": "the fourth refresh returns to the first",
+      "songs": [
+        {
+          "id": "a1",
+          "title": "Title a1",
+          "artist": "Artist a1"
+        },
+        {
+          "id": "a2",
+          "title": "Title a2",
+          "artist": "Artist a2"
+        },
+        {
+          "id": "a3",
+          "title": "Title a3",
+          "artist": "Artist a3"
+        },
+        {
+          "id": "a4",
+          "title": "Title a4",
+          "artist": "Artist a4"
+        },
+        {
+          "id": "a5",
+          "title": "Title a5",
+          "artist": "Artist a5"
+        },
+        {
+          "id": "a6",
+          "title": "Title a6",
+          "artist": "Artist a6"
+        },
+        {
+          "id": "a7",
+          "title": "Title a7",
+          "artist": "Artist a7"
+        },
+        {
+          "id": "a8",
+          "title": "Title a8",
+          "artist": "Artist a8"
+        },
+        {
+          "id": "a9",
+          "title": "Title a9",
+          "artist": "Artist a9"
+        },
+        {
+          "id": "a10",
+          "title": "Title a10",
+          "artist": "Artist a10"
+        },
+        {
+          "id": "a11",
+          "title": "Title a11",
+          "artist": "Artist a11"
+        },
+        {
+          "id": "a12",
+          "title": "Title a12",
+          "artist": "Artist a12"
+        },
+        {
+          "id": "a13",
+          "title": "Title a13",
+          "artist": "Artist a13"
+        },
+        {
+          "id": "a14",
+          "title": "Title a14",
+          "artist": "Artist a14"
+        },
+        {
+          "id": "a15",
+          "title": "Title a15",
+          "artist": "Artist a15"
+        },
+        {
+          "id": "a16",
+          "title": "Title a16",
+          "artist": "Artist a16"
+        },
+        {
+          "id": "a17",
+          "title": "Title a17",
+          "artist": "Artist a17"
+        },
+        {
+          "id": "a18",
+          "title": "Title a18",
+          "artist": "Artist a18"
+        },
+        {
+          "id": "a19",
+          "title": "Title a19",
+          "artist": "Artist a19"
+        },
+        {
+          "id": "a20",
+          "title": "Title a20",
+          "artist": "Artist a20"
+        },
+        {
+          "id": "a21",
+          "title": "Title a21",
+          "artist": "Artist a21"
+        },
+        {
+          "id": "a22",
+          "title": "Title a22",
+          "artist": "Artist a22"
+        },
+        {
+          "id": "a23",
+          "title": "Title a23",
+          "artist": "Artist a23"
+        },
+        {
+          "id": "a24",
+          "title": "Title a24",
+          "artist": "Artist a24"
+        },
+        {
+          "id": "a25",
+          "title": "Title a25",
+          "artist": "Artist a25"
+        },
+        {
+          "id": "a26",
+          "title": "Title a26",
+          "artist": "Artist a26"
+        },
+        {
+          "id": "a27",
+          "title": "Title a27",
+          "artist": "Artist a27"
+        },
+        {
+          "id": "a28",
+          "title": "Title a28",
+          "artist": "Artist a28"
+        },
+        {
+          "id": "a29",
+          "title": "Title a29",
+          "artist": "Artist a29"
+        },
+        {
+          "id": "a30",
+          "title": "Title a30",
+          "artist": "Artist a30"
+        },
+        {
+          "id": "a31",
+          "title": "Title a31",
+          "artist": "Artist a31"
+        },
+        {
+          "id": "a32",
+          "title": "Title a32",
+          "artist": "Artist a32"
+        },
+        {
+          "id": "a33",
+          "title": "Title a33",
+          "artist": "Artist a33"
+        },
+        {
+          "id": "a34",
+          "title": "Title a34",
+          "artist": "Artist a34"
+        },
+        {
+          "id": "a35",
+          "title": "Title a35",
+          "artist": "Artist a35"
+        },
+        {
+          "id": "a36",
+          "title": "Title a36",
+          "artist": "Artist a36"
+        },
+        {
+          "id": "a37",
+          "title": "Title a37",
+          "artist": "Artist a37"
+        },
+        {
+          "id": "a38",
+          "title": "Title a38",
+          "artist": "Artist a38"
+        },
+        {
+          "id": "a39",
+          "title": "Title a39",
+          "artist": "Artist a39"
+        },
+        {
+          "id": "a40",
+          "title": "Title a40",
+          "artist": "Artist a40"
+        }
+      ],
+      "steps": ["next", "next", "next", "next"],
+      "expect": {
+        "shown": 0,
+        "sets": [
+          ["a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8"],
+          ["a9", "a10", "a11", "a12", "a13", "a14", "a15", "a16"],
+          ["a17", "a18", "a19", "a20", "a21", "a22", "a23", "a24"],
+          ["a25", "a26", "a27", "a28", "a29", "a30", "a31", "a32"]
+        ],
+        "reserve": ["a33", "a34", "a35", "a36", "a37", "a38", "a39", "a40"]
+      }
+    },
+    {
+      "name": "a part-filled last set: the third refresh returns to the first",
+      "songs": [
+        {
+          "id": "a1",
+          "title": "Title a1",
+          "artist": "Artist a1"
+        },
+        {
+          "id": "a2",
+          "title": "Title a2",
+          "artist": "Artist a2"
+        },
+        {
+          "id": "a3",
+          "title": "Title a3",
+          "artist": "Artist a3"
+        },
+        {
+          "id": "a4",
+          "title": "Title a4",
+          "artist": "Artist a4"
+        },
+        {
+          "id": "a5",
+          "title": "Title a5",
+          "artist": "Artist a5"
+        },
+        {
+          "id": "a6",
+          "title": "Title a6",
+          "artist": "Artist a6"
+        },
+        {
+          "id": "a7",
+          "title": "Title a7",
+          "artist": "Artist a7"
+        },
+        {
+          "id": "a8",
+          "title": "Title a8",
+          "artist": "Artist a8"
+        },
+        {
+          "id": "a9",
+          "title": "Title a9",
+          "artist": "Artist a9"
+        },
+        {
+          "id": "a10",
+          "title": "Title a10",
+          "artist": "Artist a10"
+        },
+        {
+          "id": "a11",
+          "title": "Title a11",
+          "artist": "Artist a11"
+        },
+        {
+          "id": "a12",
+          "title": "Title a12",
+          "artist": "Artist a12"
+        },
+        {
+          "id": "a13",
+          "title": "Title a13",
+          "artist": "Artist a13"
+        },
+        {
+          "id": "a14",
+          "title": "Title a14",
+          "artist": "Artist a14"
+        },
+        {
+          "id": "a15",
+          "title": "Title a15",
+          "artist": "Artist a15"
+        },
+        {
+          "id": "a16",
+          "title": "Title a16",
+          "artist": "Artist a16"
+        },
+        {
+          "id": "a17",
+          "title": "Title a17",
+          "artist": "Artist a17"
+        },
+        {
+          "id": "a18",
+          "title": "Title a18",
+          "artist": "Artist a18"
+        },
+        {
+          "id": "a19",
+          "title": "Title a19",
+          "artist": "Artist a19"
+        },
+        {
+          "id": "a20",
+          "title": "Title a20",
+          "artist": "Artist a20"
+        }
+      ],
+      "steps": ["next", "next", "next"],
+      "expect": {
+        "shown": 0,
+        "sets": [
+          ["a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8"],
+          ["a9", "a10", "a11", "a12", "a13", "a14", "a15", "a16"],
+          ["a17", "a18", "a19", "a20"]
+        ],
+        "reserve": []
+      }
+    },
+    {
+      "name": "one set only: nothing to refresh",
+      "songs": [
+        {
+          "id": "a1",
+          "title": "Title a1",
+          "artist": "Artist a1"
+        },
+        {
+          "id": "a2",
+          "title": "Title a2",
+          "artist": "Artist a2"
+        },
+        {
+          "id": "a3",
+          "title": "Title a3",
+          "artist": "Artist a3"
+        },
+        {
+          "id": "a4",
+          "title": "Title a4",
+          "artist": "Artist a4"
+        },
+        {
+          "id": "a5",
+          "title": "Title a5",
+          "artist": "Artist a5"
+        },
+        {
+          "id": "a6",
+          "title": "Title a6",
+          "artist": "Artist a6"
+        },
+        {
+          "id": "a7",
+          "title": "Title a7",
+          "artist": "Artist a7"
+        },
+        {
+          "id": "a8",
+          "title": "Title a8",
+          "artist": "Artist a8"
+        }
+      ],
+      "steps": ["next"],
+      "expect": {
+        "shown": 0,
+        "sets": [["a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8"]],
+        "reserve": []
+      }
+    },
+    {
+      "name": "after an add the next unused song takes its place; other sets stay",
+      "songs": [
+        {
+          "id": "a1",
+          "title": "Title a1",
+          "artist": "Artist a1"
+        },
+        {
+          "id": "a2",
+          "title": "Title a2",
+          "artist": "Artist a2"
+        },
+        {
+          "id": "a3",
+          "title": "Title a3",
+          "artist": "Artist a3"
+        },
+        {
+          "id": "a4",
+          "title": "Title a4",
+          "artist": "Artist a4"
+        },
+        {
+          "id": "a5",
+          "title": "Title a5",
+          "artist": "Artist a5"
+        },
+        {
+          "id": "a6",
+          "title": "Title a6",
+          "artist": "Artist a6"
+        },
+        {
+          "id": "a7",
+          "title": "Title a7",
+          "artist": "Artist a7"
+        },
+        {
+          "id": "a8",
+          "title": "Title a8",
+          "artist": "Artist a8"
+        },
+        {
+          "id": "a9",
+          "title": "Title a9",
+          "artist": "Artist a9"
+        },
+        {
+          "id": "a10",
+          "title": "Title a10",
+          "artist": "Artist a10"
+        },
+        {
+          "id": "a11",
+          "title": "Title a11",
+          "artist": "Artist a11"
+        },
+        {
+          "id": "a12",
+          "title": "Title a12",
+          "artist": "Artist a12"
+        },
+        {
+          "id": "a13",
+          "title": "Title a13",
+          "artist": "Artist a13"
+        },
+        {
+          "id": "a14",
+          "title": "Title a14",
+          "artist": "Artist a14"
+        },
+        {
+          "id": "a15",
+          "title": "Title a15",
+          "artist": "Artist a15"
+        },
+        {
+          "id": "a16",
+          "title": "Title a16",
+          "artist": "Artist a16"
+        },
+        {
+          "id": "a17",
+          "title": "Title a17",
+          "artist": "Artist a17"
+        },
+        {
+          "id": "a18",
+          "title": "Title a18",
+          "artist": "Artist a18"
+        },
+        {
+          "id": "a19",
+          "title": "Title a19",
+          "artist": "Artist a19"
+        },
+        {
+          "id": "a20",
+          "title": "Title a20",
+          "artist": "Artist a20"
+        },
+        {
+          "id": "a21",
+          "title": "Title a21",
+          "artist": "Artist a21"
+        },
+        {
+          "id": "a22",
+          "title": "Title a22",
+          "artist": "Artist a22"
+        },
+        {
+          "id": "a23",
+          "title": "Title a23",
+          "artist": "Artist a23"
+        },
+        {
+          "id": "a24",
+          "title": "Title a24",
+          "artist": "Artist a24"
+        },
+        {
+          "id": "a25",
+          "title": "Title a25",
+          "artist": "Artist a25"
+        },
+        {
+          "id": "a26",
+          "title": "Title a26",
+          "artist": "Artist a26"
+        },
+        {
+          "id": "a27",
+          "title": "Title a27",
+          "artist": "Artist a27"
+        },
+        {
+          "id": "a28",
+          "title": "Title a28",
+          "artist": "Artist a28"
+        },
+        {
+          "id": "a29",
+          "title": "Title a29",
+          "artist": "Artist a29"
+        },
+        {
+          "id": "a30",
+          "title": "Title a30",
+          "artist": "Artist a30"
+        },
+        {
+          "id": "a31",
+          "title": "Title a31",
+          "artist": "Artist a31"
+        },
+        {
+          "id": "a32",
+          "title": "Title a32",
+          "artist": "Artist a32"
+        },
+        {
+          "id": "a33",
+          "title": "Title a33",
+          "artist": "Artist a33"
+        },
+        {
+          "id": "a34",
+          "title": "Title a34",
+          "artist": "Artist a34"
+        },
+        {
+          "id": "a35",
+          "title": "Title a35",
+          "artist": "Artist a35"
+        },
+        {
+          "id": "a36",
+          "title": "Title a36",
+          "artist": "Artist a36"
+        },
+        {
+          "id": "a37",
+          "title": "Title a37",
+          "artist": "Artist a37"
+        },
+        {
+          "id": "a38",
+          "title": "Title a38",
+          "artist": "Artist a38"
+        },
+        {
+          "id": "a39",
+          "title": "Title a39",
+          "artist": "Artist a39"
+        },
+        {
+          "id": "a40",
+          "title": "Title a40",
+          "artist": "Artist a40"
+        }
+      ],
+      "steps": [
+        "next",
+        {
+          "takeOut": "a11"
+        }
+      ],
+      "expect": {
+        "shown": 1,
+        "sets": [
+          ["a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8"],
+          ["a9", "a10", "a33", "a12", "a13", "a14", "a15", "a16"],
+          ["a17", "a18", "a19", "a20", "a21", "a22", "a23", "a24"],
+          ["a25", "a26", "a27", "a28", "a29", "a30", "a31", "a32"]
+        ],
+        "reserve": ["a34", "a35", "a36", "a37", "a38", "a39", "a40"]
+      }
+    },
+    {
+      "name": "a song from the reserve, or one it doesn't hold, changes no set",
+      "songs": [
+        {
+          "id": "a1",
+          "title": "Title a1",
+          "artist": "Artist a1"
+        },
+        {
+          "id": "a2",
+          "title": "Title a2",
+          "artist": "Artist a2"
+        },
+        {
+          "id": "a3",
+          "title": "Title a3",
+          "artist": "Artist a3"
+        },
+        {
+          "id": "a4",
+          "title": "Title a4",
+          "artist": "Artist a4"
+        },
+        {
+          "id": "a5",
+          "title": "Title a5",
+          "artist": "Artist a5"
+        },
+        {
+          "id": "a6",
+          "title": "Title a6",
+          "artist": "Artist a6"
+        },
+        {
+          "id": "a7",
+          "title": "Title a7",
+          "artist": "Artist a7"
+        },
+        {
+          "id": "a8",
+          "title": "Title a8",
+          "artist": "Artist a8"
+        },
+        {
+          "id": "a9",
+          "title": "Title a9",
+          "artist": "Artist a9"
+        },
+        {
+          "id": "a10",
+          "title": "Title a10",
+          "artist": "Artist a10"
+        },
+        {
+          "id": "a11",
+          "title": "Title a11",
+          "artist": "Artist a11"
+        },
+        {
+          "id": "a12",
+          "title": "Title a12",
+          "artist": "Artist a12"
+        },
+        {
+          "id": "a13",
+          "title": "Title a13",
+          "artist": "Artist a13"
+        },
+        {
+          "id": "a14",
+          "title": "Title a14",
+          "artist": "Artist a14"
+        },
+        {
+          "id": "a15",
+          "title": "Title a15",
+          "artist": "Artist a15"
+        },
+        {
+          "id": "a16",
+          "title": "Title a16",
+          "artist": "Artist a16"
+        },
+        {
+          "id": "a17",
+          "title": "Title a17",
+          "artist": "Artist a17"
+        },
+        {
+          "id": "a18",
+          "title": "Title a18",
+          "artist": "Artist a18"
+        },
+        {
+          "id": "a19",
+          "title": "Title a19",
+          "artist": "Artist a19"
+        },
+        {
+          "id": "a20",
+          "title": "Title a20",
+          "artist": "Artist a20"
+        },
+        {
+          "id": "a21",
+          "title": "Title a21",
+          "artist": "Artist a21"
+        },
+        {
+          "id": "a22",
+          "title": "Title a22",
+          "artist": "Artist a22"
+        },
+        {
+          "id": "a23",
+          "title": "Title a23",
+          "artist": "Artist a23"
+        },
+        {
+          "id": "a24",
+          "title": "Title a24",
+          "artist": "Artist a24"
+        },
+        {
+          "id": "a25",
+          "title": "Title a25",
+          "artist": "Artist a25"
+        },
+        {
+          "id": "a26",
+          "title": "Title a26",
+          "artist": "Artist a26"
+        },
+        {
+          "id": "a27",
+          "title": "Title a27",
+          "artist": "Artist a27"
+        },
+        {
+          "id": "a28",
+          "title": "Title a28",
+          "artist": "Artist a28"
+        },
+        {
+          "id": "a29",
+          "title": "Title a29",
+          "artist": "Artist a29"
+        },
+        {
+          "id": "a30",
+          "title": "Title a30",
+          "artist": "Artist a30"
+        },
+        {
+          "id": "a31",
+          "title": "Title a31",
+          "artist": "Artist a31"
+        },
+        {
+          "id": "a32",
+          "title": "Title a32",
+          "artist": "Artist a32"
+        },
+        {
+          "id": "a33",
+          "title": "Title a33",
+          "artist": "Artist a33"
+        },
+        {
+          "id": "a34",
+          "title": "Title a34",
+          "artist": "Artist a34"
+        },
+        {
+          "id": "a35",
+          "title": "Title a35",
+          "artist": "Artist a35"
+        },
+        {
+          "id": "a36",
+          "title": "Title a36",
+          "artist": "Artist a36"
+        },
+        {
+          "id": "a37",
+          "title": "Title a37",
+          "artist": "Artist a37"
+        },
+        {
+          "id": "a38",
+          "title": "Title a38",
+          "artist": "Artist a38"
+        },
+        {
+          "id": "a39",
+          "title": "Title a39",
+          "artist": "Artist a39"
+        },
+        {
+          "id": "a40",
+          "title": "Title a40",
+          "artist": "Artist a40"
+        }
+      ],
+      "steps": [
+        {
+          "takeOut": "a33"
+        },
+        {
+          "takeOut": "zz"
+        }
+      ],
+      "expect": {
+        "shown": 0,
+        "sets": [
+          ["a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8"],
+          ["a9", "a10", "a11", "a12", "a13", "a14", "a15", "a16"],
+          ["a17", "a18", "a19", "a20", "a21", "a22", "a23", "a24"],
+          ["a25", "a26", "a27", "a28", "a29", "a30", "a31", "a32"]
+        ],
+        "reserve": ["a34", "a35", "a36", "a37", "a38", "a39", "a40"]
+      }
+    },
+    {
+      "name": "no reserve left: the set is shorter",
+      "songs": [
+        {
+          "id": "a1",
+          "title": "Title a1",
+          "artist": "Artist a1"
+        },
+        {
+          "id": "a2",
+          "title": "Title a2",
+          "artist": "Artist a2"
+        },
+        {
+          "id": "a3",
+          "title": "Title a3",
+          "artist": "Artist a3"
+        },
+        {
+          "id": "a4",
+          "title": "Title a4",
+          "artist": "Artist a4"
+        },
+        {
+          "id": "a5",
+          "title": "Title a5",
+          "artist": "Artist a5"
+        },
+        {
+          "id": "a6",
+          "title": "Title a6",
+          "artist": "Artist a6"
+        },
+        {
+          "id": "a7",
+          "title": "Title a7",
+          "artist": "Artist a7"
+        },
+        {
+          "id": "a8",
+          "title": "Title a8",
+          "artist": "Artist a8"
+        },
+        {
+          "id": "a9",
+          "title": "Title a9",
+          "artist": "Artist a9"
+        },
+        {
+          "id": "a10",
+          "title": "Title a10",
+          "artist": "Artist a10"
+        }
+      ],
+      "steps": [
+        {
+          "takeOut": "a2"
+        }
+      ],
+      "expect": {
+        "shown": 0,
+        "sets": [
+          ["a1", "a3", "a4", "a5", "a6", "a7", "a8"],
+          ["a9", "a10"]
+        ],
+        "reserve": []
+      }
+    },
+    {
+      "name": "an emptied set goes, and the one before it stays shown",
+      "songs": [
+        {
+          "id": "a1",
+          "title": "Title a1",
+          "artist": "Artist a1"
+        },
+        {
+          "id": "a2",
+          "title": "Title a2",
+          "artist": "Artist a2"
+        },
+        {
+          "id": "a3",
+          "title": "Title a3",
+          "artist": "Artist a3"
+        },
+        {
+          "id": "a4",
+          "title": "Title a4",
+          "artist": "Artist a4"
+        },
+        {
+          "id": "a5",
+          "title": "Title a5",
+          "artist": "Artist a5"
+        },
+        {
+          "id": "a6",
+          "title": "Title a6",
+          "artist": "Artist a6"
+        },
+        {
+          "id": "a7",
+          "title": "Title a7",
+          "artist": "Artist a7"
+        },
+        {
+          "id": "a8",
+          "title": "Title a8",
+          "artist": "Artist a8"
+        },
+        {
+          "id": "a9",
+          "title": "Title a9",
+          "artist": "Artist a9"
+        }
+      ],
+      "steps": [
+        "next",
+        {
+          "takeOut": "a9"
+        }
+      ],
+      "expect": {
+        "shown": 0,
+        "sets": [["a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8"]],
+        "reserve": []
+      }
+    },
+    {
+      "name": "an emptied set before the shown one keeps the shown one",
+      "songs": [
+        {
+          "id": "a1",
+          "title": "Title a1",
+          "artist": "Artist a1"
+        },
+        {
+          "id": "a2",
+          "title": "Title a2",
+          "artist": "Artist a2"
+        },
+        {
+          "id": "a3",
+          "title": "Title a3",
+          "artist": "Artist a3"
+        },
+        {
+          "id": "a4",
+          "title": "Title a4",
+          "artist": "Artist a4"
+        },
+        {
+          "id": "a5",
+          "title": "Title a5",
+          "artist": "Artist a5"
+        },
+        {
+          "id": "a6",
+          "title": "Title a6",
+          "artist": "Artist a6"
+        },
+        {
+          "id": "a7",
+          "title": "Title a7",
+          "artist": "Artist a7"
+        },
+        {
+          "id": "a8",
+          "title": "Title a8",
+          "artist": "Artist a8"
+        },
+        {
+          "id": "a9",
+          "title": "Title a9",
+          "artist": "Artist a9"
+        }
+      ],
+      "steps": [
+        "next",
+        {
+          "takeOut": "a1"
+        },
+        {
+          "takeOut": "a2"
+        },
+        {
+          "takeOut": "a3"
+        },
+        {
+          "takeOut": "a4"
+        },
+        {
+          "takeOut": "a5"
+        },
+        {
+          "takeOut": "a6"
+        },
+        {
+          "takeOut": "a7"
+        },
+        {
+          "takeOut": "a8"
+        }
+      ],
+      "expect": {
+        "shown": 0,
+        "sets": [["a9"]],
+        "reserve": []
+      }
+    },
+    {
+      "name": "the last song of the last set: none",
+      "songs": [
+        {
+          "id": "a1",
+          "title": "Title a1",
+          "artist": "Artist a1"
+        }
+      ],
+      "steps": [
+        {
+          "takeOut": "a1"
+        }
+      ],
+      "expect": {
+        "shown": 0,
+        "sets": [],
+        "reserve": []
+      }
+    },
+    {
+      "name": "the replacement keeps two of an artist in a set while it can",
+      "songs": [
+        {
+          "id": "a1",
+          "title": "Title a1",
+          "artist": "Artist a1"
+        },
+        {
+          "id": "a2",
+          "title": "Title a2",
+          "artist": "Artist a2"
+        },
+        {
+          "id": "a3",
+          "title": "Title a3",
+          "artist": "Artist a3"
+        },
+        {
+          "id": "a4",
+          "title": "Title a4",
+          "artist": "Artist a4"
+        },
+        {
+          "id": "a5",
+          "title": "Title a5",
+          "artist": "Artist a5"
+        },
+        {
+          "id": "a6",
+          "title": "Title a6",
+          "artist": "Artist a6"
+        },
+        {
+          "id": "a7",
+          "title": "Title a7",
+          "artist": "Artist a7"
+        },
+        {
+          "id": "a8",
+          "title": "Title a8",
+          "artist": "Artist a8"
+        },
+        {
+          "id": "a9",
+          "title": "Title a9",
+          "artist": "Artist a9"
+        },
+        {
+          "id": "a10",
+          "title": "Title a10",
+          "artist": "Artist a10"
+        },
+        {
+          "id": "a11",
+          "title": "Title a11",
+          "artist": "Artist a11"
+        },
+        {
+          "id": "a12",
+          "title": "Title a12",
+          "artist": "Artist a12"
+        },
+        {
+          "id": "a13",
+          "title": "Title a13",
+          "artist": "Artist a13"
+        },
+        {
+          "id": "a14",
+          "title": "Title a14",
+          "artist": "Artist a14"
+        },
+        {
+          "id": "a15",
+          "title": "Title a15",
+          "artist": "Artist a15"
+        },
+        {
+          "id": "a16",
+          "title": "Title a16",
+          "artist": "Artist a16"
+        },
+        {
+          "id": "a17",
+          "title": "Title a17",
+          "artist": "Artist a17"
+        },
+        {
+          "id": "a18",
+          "title": "Title a18",
+          "artist": "Artist a18"
+        },
+        {
+          "id": "a19",
+          "title": "Title a19",
+          "artist": "Artist a19"
+        },
+        {
+          "id": "a20",
+          "title": "Title a20",
+          "artist": "Artist a20"
+        },
+        {
+          "id": "a21",
+          "title": "Title a21",
+          "artist": "Artist a21"
+        },
+        {
+          "id": "a22",
+          "title": "Title a22",
+          "artist": "Artist a22"
+        },
+        {
+          "id": "a23",
+          "title": "Title a23",
+          "artist": "Artist a23"
+        },
+        {
+          "id": "a24",
+          "title": "Title a24",
+          "artist": "Artist a24"
+        },
+        {
+          "id": "a25",
+          "title": "Title a25",
+          "artist": "Artist a25"
+        },
+        {
+          "id": "a26",
+          "title": "Title a26",
+          "artist": "Artist a26"
+        },
+        {
+          "id": "a27",
+          "title": "Title a27",
+          "artist": "Artist a27"
+        },
+        {
+          "id": "a28",
+          "title": "Title a28",
+          "artist": "Artist a28"
+        },
+        {
+          "id": "a29",
+          "title": "Title a29",
+          "artist": "Artist a29"
+        },
+        {
+          "id": "a30",
+          "title": "Title a30",
+          "artist": "Artist a30"
+        },
+        {
+          "id": "a31",
+          "title": "Title a31",
+          "artist": "Artist a31"
+        },
+        {
+          "id": "a32",
+          "title": "Title a32",
+          "artist": "Artist a32"
+        },
+        {
+          "id": "x1",
+          "title": "Title x1",
+          "artist": "Artist a1"
+        },
+        {
+          "id": "x2",
+          "title": "Title x2",
+          "artist": "Artist a1"
+        },
+        {
+          "id": "x3",
+          "title": "Title x3",
+          "artist": "Artist a1"
+        },
+        {
+          "id": "b1",
+          "title": "Title b1",
+          "artist": "Artist a1"
+        },
+        {
+          "id": "c1",
+          "title": "Title c1",
+          "artist": "Artist c1"
+        }
+      ],
+      "steps": [
+        {
+          "takeOut": "a2"
+        },
+        {
+          "takeOut": "a3"
+        }
+      ],
+      "expect": {
+        "shown": 0,
+        "sets": [
+          ["a1", "x1", "c1", "a4", "a5", "a6", "a7", "a8"],
+          ["a9", "a10", "a11", "a12", "a13", "a14", "a15", "a16"],
+          ["a17", "a18", "a19", "a20", "a21", "a22", "a23", "a24"],
+          ["a25", "a26", "a27", "a28", "a29", "a30", "a31", "a32"]
+        ],
+        "reserve": ["x2", "x3", "b1"]
+      }
+    }
+  ]
+}

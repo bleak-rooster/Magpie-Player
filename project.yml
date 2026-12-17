@@ -40,6 +40,9 @@ targets:
         product: AurralKit
       - package: MagpieKit
         product: SlskdKit
+      # Round 41 A1 (D600).
+      - package: MagpieKit
+        product: AudioMuseKit
       - package: MagpieKit
         product: MatchIndex
       - package: MagpieKit
