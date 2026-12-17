@@ -1,0 +1,253 @@
+import AudioMuseKit
+import Foundation
+import MagpieCore
+import MagpieTestSupport
+import NavidromeKit
+import Testing
+@testable import Magpie
+
+/// Round 41 A3 (owner, 2026-12-16; plan decisions 7–13, 28–30; D608–D612): the songs suggested under a playlist, against
+/// fake AudioMuse-AI and library servers only.
+@MainActor @Suite(.serialized) struct SuggestionsTests {
+    let rig = SuggestionsRig()
+
+    /// A playlist of `s1…s3` and 40 other songs AudioMuse-AI knows: four full sets.
+    func setUp(similar: ClosedRange<Int> = 10...60) async throws -> (AppModel, Playlist, SuggestionEntry) {
+        let model = try await rig.signedIn()
+        let playlist = rig.playlist("pl1", songs: ["s1", "s2", "s3"])
+        rig.similar(SuggestionsRig.ids(similar), of: ["s1", "s2", "s3"])
+        return (model, playlist, model.suggestionEntry(for: playlist.id))
+    }
+
+    func start(_ model: AppModel, _ playlist: Playlist, songs: [String] = ["s1", "s2", "s3"]) async -> SuggestionEntry {
+        _ = await model.startSuggestions(for: playlist, songs: rig.songs(songs))
+        let entry = model.suggestionEntry(for: playlist.id)
+        await entry.settle()
+        return entry
+    }
+
+    @Test func nothingIsAskedUntilTheSectionShows() async throws {
+        let (model, playlist, entry) = try await setUp()
+        // Opening the playlist's page reads the page and nothing else.
+        _ = try await model.readPlaylistPage(id: playlist.id)
+        #expect(rig.am.requests.isEmpty && entry.phase == .idle)
+        #expect(rig.library.inner.requests.filter { $0.url?.path.hasSuffix("/rest/getSong") == true }.isEmpty)
+        // The section showing is what starts it.
+        _ = await model.startSuggestions(for: playlist, songs: rig.songs(["s1", "s2", "s3"]))
+        await entry.settle()
+        #expect(entry.phase == .ready && entry.songs.count == 8)
+        #expect(rig.am.calls.contains { $0.hasPrefix("GET api/similar_tracks") })
+    }
+
+    @Test func fourthPressReturnsToTheFirstAndQuickPressesLoseNone() async throws {
+        let (model, playlist, _) = try await setUp()
+        let entry = await start(model, playlist)
+        let first = entry.songs.map(\.id)
+        #expect(first.count == 8 && entry.canRefresh)
+        // Two quick presses move two sets: neither is lost.
+        entry.newSongs(); entry.newSongs()
+        await entry.settle()
+        let third = entry.songs.map(\.id)
+        entry.newSongs()
+        await entry.settle()
+        let fourth = entry.songs.map(\.id)
+        #expect(Set(first + third + fourth).count == 24, "three different sets")
+        // The fourth press (counting the two quick ones) is back at the first, in the same order.
+        entry.newSongs()
+        await entry.settle()
+        #expect(entry.songs.map(\.id) == first)
+        // And three more presses from there make the cycle again.
+        for _ in 0..<4 { entry.newSongs() }
+        await entry.settle()
+        #expect(entry.songs.map(\.id) == first)
+    }
+
+    @Test func aurralCopiesAreNeverSuggestedOrSeeds() async throws {
+        let (model, playlist, _) = try await setUp()
+        // The app's own knowledge of Aurral's copies: s10…s14 are copies; so is the playlist's own s3.
+        model.discover.aurralSongIds = Set(SuggestionsRig.ids(10...14)).union(["s3"])
+        let entry = await start(model, playlist)
+        let all = (0..<4).flatMap { _ -> [String] in
+            let ids = entry.songs.map(\.id); entry.newSongs(); return ids
+        }
+        #expect(!all.isEmpty && Set(all).isDisjoint(with: model.discover.aurralSongIds))
+        // s3 never seeded: AudioMuse-AI was asked about s1 and s2 only.
+        let asked = rig.am.calls.filter { $0.contains("item_id=") }.compactMap { $0.components(separatedBy: "item_id=").last?.components(separatedBy: "&").first }
+        #expect(Set(asked) == ["s1", "s2"])
+    }
+
+    @Test func aTakenOutSongNeverComesBack() async throws {
+        let (model, playlist, _) = try await setUp()
+        rig.gone = ["s10", "s11"]
+        let entry = await start(model, playlist)
+        for _ in 0..<4 { #expect(Set(entry.songs.map(\.id)).isDisjoint(with: rig.gone)); entry.newSongs(); await entry.settle() }
+        #expect(entry.phase == .ready)
+    }
+
+    @Test func oneUnknownSeedIsNoFailure() async throws {
+        let model = try await rig.signedIn()
+        let playlist = rig.playlist("pl1", songs: ["s1", "s2", "s3"])
+        rig.similar(SuggestionsRig.ids(10...60), of: ["s1"])   // s2 and s3: it hasn't heard them
+        let entry = await start(model, playlist)
+        #expect(entry.phase == .ready && !entry.songs.isEmpty)
+        #expect(model.audioMuseState.finding == .listening)
+        // Every seed unknown is an answer too: nothing to suggest, said as such.
+        let model2 = try await SuggestionsRig().signedIn()
+        let rig2 = SuggestionsRig()
+        let m = try await rig2.signedIn()
+        let p = rig2.playlist("pl1", songs: ["s1", "s2"])
+        _ = await m.startSuggestions(for: p, songs: rig2.songs(["s1", "s2"]))
+        let e = m.suggestionEntry(for: "pl1")
+        await e.settle()
+        #expect(e.phase == .none)
+        _ = model2
+    }
+
+    @Test func anOutageIsNotNoSuggestions() async throws {
+        let (model, playlist, _) = try await setUp()
+        rig.am.override { _ in throw URLError(.notConnectedToInternet) }
+        let entry = await start(model, playlist)
+        #expect(entry.phase == .failed)
+        // Try again works once it is back.
+        rig.am.override(nil)
+        _ = await model.startSuggestions(for: playlist, songs: rig.songs(["s1", "s2", "s3"]), retry: true)
+        await entry.settle()
+        #expect(entry.phase == .ready)
+    }
+
+    @Test func notReadyIsFailedAndReportedAndSignedOutHasAWayOn() async throws {
+        let (model, playlist, _) = try await setUp()
+        rig.am.setStatus(503)
+        let entry = await start(model, playlist)
+        #expect(entry.phase == .failed && model.audioMuseState.finding == .notListenedYet)
+        // A refused password: signed out, with Open Settings to go on.
+        let rig2 = SuggestionsRig()
+        let m = try await rig2.signedIn()
+        let p = rig2.playlist("pl1", songs: ["s1"])
+        rig2.similar(["s9"], of: ["s1"])
+        try rig2.store.save(AudioMuseConnection(base: SuggestionsRig.muse, username: "jordan", password: "wrong"))
+        m.readAudioMuseConnection()
+        _ = await m.startSuggestions(for: p, songs: rig2.songs(["s1"]))
+        let e = m.suggestionEntry(for: "pl1")
+        await e.settle()
+        #expect(e.phase == .signedOut)
+    }
+
+    @Test func aFailedLookupIsNotAMissingSong() async throws {
+        let (model, playlist, _) = try await setUp()
+        rig.broken.withLock { $0 = true }
+        let entry = await start(model, playlist)
+        #expect(entry.phase == .failed, "the library didn't answer: not 'no suggestions'")
+        rig.broken.withLock { $0 = false }
+        _ = await model.startSuggestions(for: playlist, songs: rig.songs(["s1", "s2", "s3"]), retry: true)
+        await entry.settle()
+        #expect(entry.phase == .ready && entry.songs.count == 8)
+    }
+
+    @Test func leavingStopsWhatIsOnItsWayWithoutAnError() async throws {
+        let (model, playlist, _) = try await setUp()
+        rig.am.override { _ in try await Task.sleep(for: .seconds(30)); return nil }
+        _ = await model.startSuggestions(for: playlist, songs: rig.songs(["s1", "s2", "s3"]))
+        let entry = model.suggestionEntry(for: playlist.id)
+        #expect(entry.phase == .loading)
+        entry.stop()
+        await entry.settle()
+        #expect(entry.phase == .idle, "a cut-short load is no failure and is never shown")
+        #expect(model.audioMuseState.finding == .listening)
+        let asked = rig.am.requests.count
+        for _ in 0..<5 { await Task.yield() }
+        #expect(rig.am.requests.count == asked, "nothing more is sent after leaving")
+    }
+
+    @Test func atMostTwoAtOnceOverAllPaths() async throws {
+        let (model, playlist, _) = try await setUp()
+        let entry = await start(model, playlist)
+        for _ in 0..<4 { entry.newSongs() }
+        await entry.settle()
+        #expect(rig.route.mostAtOnce <= 2 && rig.route.mostAtOnce >= 1, "most at once: \(rig.route.mostAtOnce)")
+    }
+
+    @Test func reloadAfterAddKeepsTheSets() async throws {
+        let (model, playlist, _) = try await setUp()
+        let entry = await start(model, playlist)
+        let before = entry.songs.map(\.id)
+        let added = try #require(before.first)
+        #expect(await model.addSuggestion(entry.songs[0], to: playlist, in: entry) == nil)
+        await entry.settle()
+        #expect(rig.server.list("pl1")?.songs.last == added)
+        // The added song left the set; the next unused one took its place; the set is still eight.
+        #expect(!entry.songs.map(\.id).contains(added) && entry.songs.count == 8)
+        #expect(Array(entry.songs.map(\.id).prefix(7)) == Array(before.dropFirst()).prefix(7).map { $0 })
+        let asks = rig.am.requests.count
+        // The page re-reads (the revision moved) and the section starts again: nothing is rebuilt or asked.
+        let shown = entry.songs.map(\.id)
+        _ = await model.startSuggestions(for: Playlist(id: "pl1", name: "Road pl1", songCount: 4, duration: 0, owner: "admin"),
+                                         songs: rig.songs(["s1", "s2", "s3", added]))
+        await entry.settle()
+        #expect(entry.songs.map(\.id) == shown && rig.am.requests.count == asks)
+        // Pull to refresh makes new ones.
+        model.forgetSuggestions(for: "pl1")
+        #expect(entry.phase == .idle)
+    }
+
+    @Test func addSentOnceAfterConfirming() async throws {
+        let (model, playlist, _) = try await setUp()
+        let entry = await start(model, playlist)
+        let song = try #require(entry.songs.first)
+        // Two presses of Add while one is under way: one add, one send.
+        async let one = model.addSuggestion(song, to: playlist, in: entry)
+        async let two = model.addSuggestion(song, to: playlist, in: entry)
+        _ = await (one, two)
+        let sends = rig.library.inner.requests.filter { $0.url?.path.hasSuffix("/rest/updatePlaylist") == true }
+        #expect(sends.count == 1)
+        #expect(rig.server.list("pl1")?.songs.filter { $0 == song.id }.count == 1)
+        #expect(entry.addingId == nil)
+    }
+
+    @Test func aFailedAddSaysWhyAndKeepsTheSong() async throws {
+        let (model, playlist, _) = try await setUp()
+        let entry = await start(model, playlist)
+        let song = try #require(entry.songs.first)
+        rig.server.put("pl1", .init(name: "Road pl1", owner: "admin", readonly: true, songs: ["s1", "s2", "s3"]))
+        let message = await model.addSuggestion(song, to: playlist, in: entry)
+        #expect(message != nil)
+        #expect(entry.songs.contains(song) && entry.addingId == nil)
+    }
+
+    @Test func smartPlaylistHasNoPlus() async throws {
+        let model = try await rig.signedIn()
+        let smart = rig.playlist("smart", songs: ["s1"], readonly: true)
+        #expect(!SuggestionSection.showsPlus(editable: model.canEdit(smart), source: .server, fromPhone: false))
+        // The plus is there only on the user's own, on the server's page.
+        let own = rig.playlist("own", songs: ["s1"])
+        #expect(SuggestionSection.showsPlus(editable: model.canEdit(own), source: .server, fromPhone: false))
+        #expect(!SuggestionSection.showsPlus(editable: true, source: .phone, fromPhone: false))
+        #expect(!SuggestionSection.showsPlus(editable: true, source: .server, fromPhone: true))
+    }
+
+    @Test func othersPlaylistHasNoPlus() async throws {
+        let (model, _, _) = try await setUp()
+        let others = rig.playlist("theirs", songs: ["s1", "s2"], owner: "sam")
+        #expect(!model.canEdit(others))
+        #expect(!SuggestionSection.showsPlus(editable: model.canEdit(others), source: .server, fromPhone: false))
+        // The rows still play: suggestions are still found for it.
+        rig.similar(SuggestionsRig.ids(10...60), of: ["s1", "s2"])
+        _ = await model.startSuggestions(for: others, songs: rig.songs(["s1", "s2"]))
+        let entry = model.suggestionEntry(for: "theirs")
+        await entry.settle()
+        #expect(entry.phase == .ready && entry.songs.count == 8)
+        // An add refused in the model too: nothing is sent.
+        let message = await model.addSuggestion(entry.songs[0], to: others, in: entry)
+        #expect(message == PlaylistEditError.notYours.message)
+        #expect(rig.library.inner.requests.filter { $0.url?.path.hasSuffix("/rest/updatePlaylist") == true }.isEmpty)
+    }
+
+    @Test func libraryRuleDecidesOnKnownLibraries() {
+        let rule = SuggestionLibraryRule(listed: [1, 2], separate: [9], libraryCount: 3, own: [1])
+        #expect(rule.allows(libraryId: 1))
+        #expect(!rule.allows(libraryId: 2), "not one of the playlist's own songs' libraries")
+        #expect(!rule.allows(libraryId: 9) && !rule.allows(libraryId: 3))
+        #expect(rule.allows(libraryId: nil), "unknown: the app's own knowledge of finds and Aurral's copies decides")
+        #expect(SuggestionLibraryRule(listed: nil, separate: [], libraryCount: 1, own: []).allows(libraryId: 5))
+    }
+}
