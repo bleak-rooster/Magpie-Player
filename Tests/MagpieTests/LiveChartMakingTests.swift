@@ -77,6 +77,7 @@ import Testing
             #expect(model.aurralFeeds.liveChartBook == LiveChartBook() && model.chartFlow(for: .worldwide) == nil)
             #expect(model.liveChartsMadeHere.isEmpty, "nothing saved")
             #expect(model.liveChartProgress(for: .worldwide) == .failed)
+            #expect(!model.discover.needsSignIn, "R40 A3 (m2): a partial status is no server fault (noted as nothing)")
             #expect(model.canMakeLive(.worldwide), "try again")
             transport.partialStatus(false)
             _ = try await model.makeLive(page)
@@ -162,7 +163,9 @@ import Testing
         await #expect(throws: AurralError.runActive, "no step started, so not .migrating (I3)") {
             _ = try await model.makeLive(page)
         }
-        #expect(model.liveChartProgress(for: .worldwide) == .failed && deletes.isEmpty)
+        // R40 A3 (m1): busy isn't a failure: no "Couldn't make it live just now", the screen says to try again when it's done.
+        #expect(model.liveChartProgress(for: .worldwide) == nil && deletes.isEmpty)
+        #expect(model.canMakeLive(.worldwide), "try again when it's done")
         transport.holdWrites(false)
         _ = try await refresh.value
         await accept.value
@@ -170,6 +173,24 @@ import Testing
         #expect(deletes == ["DELETE /api/playlists/static-playlists/\(old)"] && worldwideAdds.count == 1)
         #expect(model.liveChart(for: .worldwide)?.keeper == .server && model.liveChartProgress(for: .worldwide) == nil)
         #expect(model.chartFlowsSending.isEmpty)
+    }
+
+    /// Fix round 1 (M3, D635): when nothing could go and the old flow isn't being sent (here: its step is marked as sent
+    /// after this status was read, so it waits for a newer one), that is a failure with the failure's words, not "a
+    /// refresh is already under way" (only for a flow really being sent: `aFlowBeingSentWaits`).
+    @Test func nothingSentAndNotBusyIsAFailure() async throws {
+        let model = try await model()
+        defer { model.signOut() }
+        let old = try await oldWorldwide(model)
+        let page = try await model.chartPage(.worldwide)
+        let ahead = start.addingTimeInterval(3600)
+        #expect(model.aurralFeeds.setLiveChartBook(LiveChartBook(migration: [
+            old: .init(chartKey: "worldwide", oldId: old, sentAt: ahead)])))
+        let before = writes
+        await #expect(throws: AurralError.aurralChanged) { _ = try await model.makeLive(page) }
+        #expect(writes == before && model.chartFlowsSending.isEmpty)
+        #expect(model.liveChartProgress(for: .worldwide) == .failed, "a failure, with Make a live playlist to try again")
+        #expect(LiveChartWords.makeMessage(for: AurralError.aurralChanged).text == LiveChartCopy.makeFailed)
     }
 
     /// While its delete is going the old flow is held, so Refresh now is refused; a delete that fails lets it go.

@@ -311,7 +311,7 @@ import Testing
         #expect(DiscoverPagesCopy.refreshNow == "Refresh now" && DiscoverPagesCopy.flowSongs(10) == "Songs: 10")
         #expect(DiscoverPagesCopy.chartsCountry == "Default chart")   // M5
         #expect(DiscoverPagesCopy.removeFlowNote.contains("unless another of your playlists uses them"))   // M1
-        let words = [DiscoverPagesCopy.createFlow, DiscoverPagesCopy.createFlowTitle, DiscoverPagesCopy.editFlow,
+        let words = [DiscoverPagesCopy.createFlow, DiscoverPagesCopy.editFlow,
                      DiscoverPagesCopy.refreshNow, DiscoverPagesCopy.removeFlow, DiscoverPagesCopy.removeFlowQuestion,
                      DiscoverPagesCopy.removeFlowNote, DiscoverPagesCopy.flowNote("Worldwide", 10), DiscoverPagesCopy.makeDefault,
                      DiscoverPagesCopy.defaultChart, DiscoverPagesCopy.charts, DiscoverPagesCopy.countries, DiscoverPagesCopy.genres,

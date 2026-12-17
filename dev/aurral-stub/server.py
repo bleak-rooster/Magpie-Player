@@ -39,7 +39,7 @@ playlists at `/api/discover/playlists` (`forYou`, `categories`), `/links`, `/dee
 Control (never sent by the app): GET /__stub/ping, GET /__stub/log (the requests seen, newest last, as
 "METHOD /path" without the scenario prefix and without query), GET /__stub/shared (the user's own playlists and their
 songs), POST /__stub/reset, GET /__stub/restore-flows (round 37 A: flows deleted through `DELETE /api/playlists/flows/<id>`,
-which the status lists for one more read, come back).
+which the status lists for one more read, come back), POST /__stub/seed-chart-flow?name=Top%20Worldwide (round 40 A3: it puts an old chart playlist, source "Charts", in the user's own list, as a chart flow made before live charts).
 """
 import base64
 import hashlib
@@ -104,7 +104,9 @@ PLAYABLE_CLIP = silent_wav()
 # Aurral that redirects anyway: Magpie must refuse it, never follow); "oversized" sends 5 MB for both (past the caps).
 OVERSIZED = b"ID3" + b"\xff" * (5 * 1024 * 1024)
 
-LOCK = threading.Lock()
+# Round 40 A3 fix round 2: re-entrant. A shared playlist's create holds it and then asks `flows_and_jobs()`, which takes it
+# too (round 37 A): with a plain lock the create never answered and every later control call hung.
+LOCK = threading.RLock()
 STATE = {"sessions": {}, "log": [], "added": {}, "shared": {}}
 # Round 15 C2: Deezer's "Top Worldwide" chart playlist (ChartPlaylists.json's `worldwide`).
 WORLDWIDE_CHART = "3155776842"
@@ -643,6 +645,13 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/__stub/restore-flows" and method == "GET":   # round 37 A: the deleted flows come back (UI tests)
             with LOCK:
                 STATE["deleted_flows"] = {}
+            return self.reply(200, {"ok": True})
+        if path == "/__stub/seed-chart-flow" and method == "POST":   # round 40 A3: an old chart flow (UI tests)
+            name = query.get("name") or "Top Worldwide"
+            # the chart's own top three (the worldwide chart's "World Artist n" / "World Song n"), so a flow of them is a top 3
+            tracks = [{"artistName": f"World Artist {n}", "trackName": f"World Song {n}"} for n in range(1, 4)]
+            with LOCK:
+                STATE["shared"][str(uuid.uuid4())] = {"name": name, "sourceName": "Charts", "tracks": clean_tracks(tracks)}
             return self.reply(200, {"ok": True})
         if path == "/__stub/reset" and method == "POST":
             with LOCK:
