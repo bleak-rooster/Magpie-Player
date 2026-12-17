@@ -1,0 +1,2584 @@
+{
+  "about": "What lines up when a queue is nearly done (plan 3.1, 17, 19, 20). Times are milliseconds; recent is oldest first.",
+  "count": [
+    {
+      "saved": 5,
+      "expect": 5
+    },
+    {
+      "saved": 10,
+      "expect": 10
+    },
+    {
+      "saved": 25,
+      "expect": 25
+    },
+    {
+      "saved": 4,
+      "expect": 10
+    },
+    {
+      "saved": 26,
+      "expect": 10
+    },
+    {
+      "saved": 7.5,
+      "expect": 10
+    },
+    {
+      "saved": "9",
+      "expect": 10
+    },
+    {
+      "saved": null,
+      "expect": 10
+    }
+  ],
+  "wanted": [
+    {
+      "count": 10,
+      "upcoming": 6,
+      "expect": 0
+    },
+    {
+      "count": 10,
+      "upcoming": 5,
+      "expect": 5
+    },
+    {
+      "count": 10,
+      "upcoming": 0,
+      "expect": 10
+    },
+    {
+      "count": 5,
+      "upcoming": 4,
+      "expect": 0
+    },
+    {
+      "count": 5,
+      "upcoming": 3,
+      "expect": 2
+    },
+    {
+      "count": 25,
+      "upcoming": 14,
+      "expect": 0
+    },
+    {
+      "count": 25,
+      "upcoming": 13,
+      "expect": 12
+    },
+    {
+      "count": 10,
+      "upcoming": 40,
+      "expect": 0
+    }
+  ],
+  "seeds": [
+    {
+      "name": "the last in the queue, the last heard to its end, the last the user chose",
+      "queue": [
+        {
+          "id": "q1",
+          "title": "Title q1",
+          "artist": "Artist q1",
+          "chosen": true
+        },
+        {
+          "id": "q2",
+          "title": "Title q2",
+          "artist": "Artist q2",
+          "chosen": true
+        },
+        {
+          "id": "q3",
+          "title": "Title q3",
+          "artist": "Artist q3",
+          "chosen": true
+        },
+        {
+          "id": "q4",
+          "title": "Title q4",
+          "artist": "Artist q4",
+          "chosen": true
+        },
+        {
+          "id": "q5",
+          "title": "Title q5",
+          "artist": "Artist q5",
+          "chosen": true
+        },
+        {
+          "id": "q6",
+          "title": "Title q6",
+          "artist": "Artist q6",
+          "chosen": true
+        },
+        {
+          "id": "q7",
+          "title": "Title q7",
+          "artist": "Artist q7",
+          "chosen": true
+        },
+        {
+          "id": "k1",
+          "title": "Title k1",
+          "artist": "Artist k1",
+          "chosen": false
+        },
+        {
+          "id": "k2",
+          "title": "Title k2",
+          "artist": "Artist k2",
+          "chosen": false
+        }
+      ],
+      "heard": ["q1", "q2", "q3"],
+      "skipped": [],
+      "barred": [],
+      "expect": {
+        "asks": [
+          {
+            "id": "k2",
+            "weight": 1
+          },
+          {
+            "id": "q3",
+            "weight": 0.6
+          },
+          {
+            "id": "q7",
+            "weight": 0.4
+          }
+        ],
+        "earlier": ["k1", "q6", "q5", "q4", "q2"]
+      }
+    },
+    {
+      "name": "one song in two parts is asked once, its weights added",
+      "queue": [
+        {
+          "id": "q1",
+          "title": "Title q1",
+          "artist": "Artist q1",
+          "chosen": true
+        },
+        {
+          "id": "q2",
+          "title": "Title q2",
+          "artist": "Artist q2",
+          "chosen": true
+        }
+      ],
+      "heard": ["q1"],
+      "skipped": [],
+      "barred": [],
+      "expect": {
+        "asks": [
+          {
+            "id": "q2",
+            "weight": 1.4
+          },
+          {
+            "id": "q1",
+            "weight": 0.6
+          }
+        ],
+        "earlier": []
+      }
+    },
+    {
+      "name": "one song in all three",
+      "queue": [
+        {
+          "id": "q1",
+          "title": "Title q1",
+          "artist": "Artist q1",
+          "chosen": true
+        }
+      ],
+      "heard": ["q1"],
+      "skipped": [],
+      "barred": [],
+      "expect": {
+        "asks": [
+          {
+            "id": "q1",
+            "weight": 2
+          }
+        ],
+        "earlier": []
+      }
+    },
+    {
+      "name": "a skipped song never seeds",
+      "queue": [
+        {
+          "id": "q1",
+          "title": "Title q1",
+          "artist": "Artist q1",
+          "chosen": true
+        },
+        {
+          "id": "q2",
+          "title": "Title q2",
+          "artist": "Artist q2",
+          "chosen": true
+        },
+        {
+          "id": "q3",
+          "title": "Title q3",
+          "artist": "Artist q3",
+          "chosen": true
+        },
+        {
+          "id": "q4",
+          "title": "Title q4",
+          "artist": "Artist q4",
+          "chosen": true
+        },
+        {
+          "id": "q5",
+          "title": "Title q5",
+          "artist": "Artist q5",
+          "chosen": true
+        },
+        {
+          "id": "q6",
+          "title": "Title q6",
+          "artist": "Artist q6",
+          "chosen": true
+        },
+        {
+          "id": "q7",
+          "title": "Title q7",
+          "artist": "Artist q7",
+          "chosen": true
+        }
+      ],
+      "heard": ["q1", "q2", "q7"],
+      "skipped": ["q7", "q1"],
+      "barred": [],
+      "expect": {
+        "asks": [
+          {
+            "id": "q6",
+            "weight": 1.4
+          },
+          {
+            "id": "q2",
+            "weight": 0.6
+          }
+        ],
+        "earlier": ["q5", "q4", "q3"]
+      }
+    },
+    {
+      "name": "finds and Aurral copies never seed",
+      "queue": [
+        {
+          "id": "q1",
+          "title": "Title q1",
+          "artist": "Artist q1",
+          "chosen": true
+        },
+        {
+          "id": "q2",
+          "title": "Title q2",
+          "artist": "Artist q2",
+          "chosen": true
+        },
+        {
+          "id": "q3",
+          "title": "Title q3",
+          "artist": "Artist q3",
+          "chosen": true
+        },
+        {
+          "id": "q4",
+          "title": "Title q4",
+          "artist": "Artist q4",
+          "chosen": true
+        },
+        {
+          "id": "q5",
+          "title": "Title q5",
+          "artist": "Artist q5",
+          "chosen": true
+        },
+        {
+          "id": "q6",
+          "title": "Title q6",
+          "artist": "Artist q6",
+          "chosen": true
+        },
+        {
+          "id": "q7",
+          "title": "Title q7",
+          "artist": "Artist q7",
+          "chosen": true
+        }
+      ],
+      "heard": ["q3", "q6"],
+      "skipped": [],
+      "barred": ["q6", "q7"],
+      "expect": {
+        "asks": [
+          {
+            "id": "q5",
+            "weight": 1.4
+          },
+          {
+            "id": "q3",
+            "weight": 0.6
+          }
+        ],
+        "earlier": ["q4", "q2", "q1"]
+      }
+    },
+    {
+      "name": "a song heard before this queue may seed",
+      "queue": [
+        {
+          "id": "q1",
+          "title": "Title q1",
+          "artist": "Artist q1",
+          "chosen": true
+        }
+      ],
+      "heard": ["h1"],
+      "skipped": [],
+      "barred": [],
+      "expect": {
+        "asks": [
+          {
+            "id": "q1",
+            "weight": 1.4
+          },
+          {
+            "id": "h1",
+            "weight": 0.6
+          }
+        ],
+        "earlier": []
+      }
+    },
+    {
+      "name": "a song twice in the queue is tried once",
+      "queue": [
+        {
+          "id": "q1",
+          "title": "Title q1",
+          "artist": "Artist q1",
+          "chosen": true
+        },
+        {
+          "id": "q2",
+          "title": "Title q2",
+          "artist": "Artist q2",
+          "chosen": true
+        },
+        {
+          "id": "q1",
+          "title": "Title q1",
+          "artist": "Artist q1",
+          "chosen": true
+        },
+        {
+          "id": "q3",
+          "title": "Title q3",
+          "artist": "Artist q3",
+          "chosen": true
+        }
+      ],
+      "heard": [],
+      "skipped": [],
+      "barred": [],
+      "expect": {
+        "asks": [
+          {
+            "id": "q3",
+            "weight": 1.4
+          }
+        ],
+        "earlier": ["q1", "q2"]
+      }
+    },
+    {
+      "name": "nothing to follow",
+      "queue": [
+        {
+          "id": "q1",
+          "title": "Title q1",
+          "artist": "Artist q1",
+          "chosen": true
+        }
+      ],
+      "heard": ["q1"],
+      "skipped": ["q1"],
+      "barred": [],
+      "expect": {
+        "asks": [],
+        "earlier": []
+      }
+    }
+  ],
+  "picks": [
+    {
+      "name": "the best first, as many as wanted",
+      "answers": [
+        {
+          "weight": 1,
+          "songs": [
+            {
+              "id": "a1",
+              "title": "Title a1",
+              "artist": "Artist a1"
+            },
+            {
+              "id": "a2",
+              "title": "Title a2",
+              "artist": "Artist a2"
+            },
+            {
+              "id": "a3",
+              "title": "Title a3",
+              "artist": "Artist a3"
+            },
+            {
+              "id": "a4",
+              "title": "Title a4",
+              "artist": "Artist a4"
+            },
+            {
+              "id": "a5",
+              "title": "Title a5",
+              "artist": "Artist a5"
+            },
+            {
+              "id": "a6",
+              "title": "Title a6",
+              "artist": "Artist a6"
+            },
+            {
+              "id": "a7",
+              "title": "Title a7",
+              "artist": "Artist a7"
+            },
+            {
+              "id": "a8",
+              "title": "Title a8",
+              "artist": "Artist a8"
+            },
+            {
+              "id": "a9",
+              "title": "Title a9",
+              "artist": "Artist a9"
+            },
+            {
+              "id": "a10",
+              "title": "Title a10",
+              "artist": "Artist a10"
+            }
+          ]
+        }
+      ],
+      "queue": [
+        {
+          "id": "q1",
+          "title": "Title q1",
+          "artist": "Artist q1"
+        }
+      ],
+      "recent": [],
+      "now": 1800000000000,
+      "skippedArtists": [],
+      "barred": [],
+      "wanted": 5,
+      "expect": ["a1", "a2", "a3", "a4", "a5"]
+    },
+    {
+      "name": "none wanted",
+      "answers": [
+        {
+          "weight": 1,
+          "songs": [
+            {
+              "id": "a1",
+              "title": "Title a1",
+              "artist": "Artist a1"
+            },
+            {
+              "id": "a2",
+              "title": "Title a2",
+              "artist": "Artist a2"
+            },
+            {
+              "id": "a3",
+              "title": "Title a3",
+              "artist": "Artist a3"
+            },
+            {
+              "id": "a4",
+              "title": "Title a4",
+              "artist": "Artist a4"
+            },
+            {
+              "id": "a5",
+              "title": "Title a5",
+              "artist": "Artist a5"
+            },
+            {
+              "id": "a6",
+              "title": "Title a6",
+              "artist": "Artist a6"
+            },
+            {
+              "id": "a7",
+              "title": "Title a7",
+              "artist": "Artist a7"
+            },
+            {
+              "id": "a8",
+              "title": "Title a8",
+              "artist": "Artist a8"
+            },
+            {
+              "id": "a9",
+              "title": "Title a9",
+              "artist": "Artist a9"
+            },
+            {
+              "id": "a10",
+              "title": "Title a10",
+              "artist": "Artist a10"
+            }
+          ]
+        }
+      ],
+      "queue": [
+        {
+          "id": "q1",
+          "title": "Title q1",
+          "artist": "Artist q1"
+        }
+      ],
+      "recent": [],
+      "now": 1800000000000,
+      "skippedArtists": [],
+      "barred": [],
+      "wanted": 0,
+      "expect": []
+    },
+    {
+      "name": "the weights count",
+      "answers": [
+        {
+          "weight": 0.4,
+          "songs": [
+            {
+              "id": "a1",
+              "title": "Title a1",
+              "artist": "Artist a1"
+            },
+            {
+              "id": "a2",
+              "title": "Title a2",
+              "artist": "Artist a2"
+            },
+            {
+              "id": "a3",
+              "title": "Title a3",
+              "artist": "Artist a3"
+            }
+          ]
+        },
+        {
+          "weight": 1,
+          "songs": [
+            {
+              "id": "b1",
+              "title": "Title b1",
+              "artist": "Artist b1"
+            },
+            {
+              "id": "b2",
+              "title": "Title b2",
+              "artist": "Artist b2"
+            }
+          ]
+        }
+      ],
+      "queue": [
+        {
+          "id": "q1",
+          "title": "Title q1",
+          "artist": "Artist q1"
+        }
+      ],
+      "recent": [],
+      "now": 1800000000000,
+      "skippedArtists": [],
+      "barred": [],
+      "wanted": 3,
+      "expect": ["b1", "b2", "a1"]
+    },
+    {
+      "name": "a song two seeds bring wins",
+      "answers": [
+        {
+          "weight": 0.6,
+          "songs": [
+            {
+              "id": "a1",
+              "title": "Title a1",
+              "artist": "Artist a1"
+            },
+            {
+              "id": "c",
+              "title": "Title c",
+              "artist": "Artist c"
+            }
+          ]
+        },
+        {
+          "weight": 0.4,
+          "songs": [
+            {
+              "id": "b1",
+              "title": "Title b1",
+              "artist": "Artist b1"
+            },
+            {
+              "id": "c",
+              "title": "Title c",
+              "artist": "Artist c"
+            }
+          ]
+        }
+      ],
+      "queue": [
+        {
+          "id": "q1",
+          "title": "Title q1",
+          "artist": "Artist q1"
+        }
+      ],
+      "recent": [],
+      "now": 1800000000000,
+      "skippedArtists": [],
+      "barred": [],
+      "wanted": 3,
+      "expect": ["c", "a1", "b1"]
+    },
+    {
+      "name": "never a song in the queue, its second copy, a find or an Aurral copy",
+      "answers": [
+        {
+          "weight": 1,
+          "songs": [
+            {
+              "id": "q1",
+              "title": "Title q1",
+              "artist": "Artist q1"
+            },
+            {
+              "id": "c1",
+              "title": "Title q1",
+              "artist": "artist q1"
+            },
+            {
+              "id": "f1",
+              "title": "Title f1",
+              "artist": "Artist f1"
+            },
+            {
+              "id": "a2",
+              "title": "Title a2",
+              "artist": "Artist a2"
+            },
+            {
+              "id": "a3",
+              "title": "Title a3",
+              "artist": "Artist a3"
+            }
+          ]
+        }
+      ],
+      "queue": [
+        {
+          "id": "q1",
+          "title": "Title q1",
+          "artist": "Artist q1"
+        }
+      ],
+      "recent": [],
+      "now": 1800000000000,
+      "skippedArtists": [],
+      "barred": ["f1"],
+      "wanted": 5,
+      "expect": ["a2", "a3"]
+    },
+    {
+      "name": "a find in the queue keeps out the library's copy of it",
+      "answers": [
+        {
+          "weight": 1,
+          "songs": [
+            {
+              "id": "lib1",
+              "title": "Song X",
+              "artist": "Ann"
+            },
+            {
+              "id": "a1",
+              "title": "Title a1",
+              "artist": "Artist a1"
+            }
+          ]
+        }
+      ],
+      "queue": [
+        {
+          "id": "find1",
+          "title": "Song X",
+          "artist": "Ann"
+        }
+      ],
+      "recent": [],
+      "now": 1800000000000,
+      "skippedArtists": [],
+      "barred": ["find1"],
+      "wanted": 5,
+      "expect": ["a1"]
+    },
+    {
+      "name": "the second of two copies in the queue is known by its id, whatever artist the answer gives it",
+      "answers": [
+        {
+          "weight": 1,
+          "songs": [
+            {
+              "id": "b",
+              "title": "Song X",
+              "artist": "Ann & Friends"
+            },
+            {
+              "id": "c",
+              "title": "Title c",
+              "artist": "Artist c"
+            }
+          ]
+        },
+        {
+          "weight": 1,
+          "songs": [
+            {
+              "id": "b",
+              "title": "Song X",
+              "artist": ""
+            }
+          ]
+        }
+      ],
+      "queue": [
+        {
+          "id": "a",
+          "title": "Song X",
+          "artist": "Ann"
+        },
+        {
+          "id": "b",
+          "title": "Song X",
+          "artist": "Ann"
+        }
+      ],
+      "recent": [],
+      "now": 1800000000000,
+      "skippedArtists": [],
+      "barred": [],
+      "wanted": 5,
+      "expect": ["c"]
+    },
+    {
+      "name": "no artist twice within any four songs, the queue's end included",
+      "answers": [
+        {
+          "weight": 1,
+          "songs": [
+            {
+              "id": "x1",
+              "title": "Title x1",
+              "artist": "Artist q3"
+            },
+            {
+              "id": "x2",
+              "title": "Title x2",
+              "artist": "Artist q3"
+            },
+            {
+              "id": "a1",
+              "title": "Title a1",
+              "artist": "Artist a1"
+            },
+            {
+              "id": "a2",
+              "title": "Title a2",
+              "artist": "Artist a2"
+            },
+            {
+              "id": "a3",
+              "title": "Title a3",
+              "artist": "Artist a3"
+            },
+            {
+              "id": "a4",
+              "title": "Title a4",
+              "artist": "Artist a4"
+            },
+            {
+              "id": "a5",
+              "title": "Title a5",
+              "artist": "Artist a5"
+            }
+          ]
+        }
+      ],
+      "queue": [
+        {
+          "id": "q1",
+          "title": "Title q1",
+          "artist": "Artist q1"
+        },
+        {
+          "id": "q2",
+          "title": "Title q2",
+          "artist": "Artist q2"
+        },
+        {
+          "id": "q3",
+          "title": "Title q3",
+          "artist": "Artist q3"
+        }
+      ],
+      "recent": [],
+      "now": 1800000000000,
+      "skippedArtists": [],
+      "barred": [],
+      "wanted": 7,
+      "expect": ["a1", "a2", "a3", "x1", "a4", "a5", "x2"]
+    },
+    {
+      "name": "the same artist again after three others",
+      "answers": [
+        {
+          "weight": 1,
+          "songs": [
+            {
+              "id": "x1",
+              "title": "Title x1",
+              "artist": "The Xylophones"
+            },
+            {
+              "id": "x2",
+              "title": "Title x2",
+              "artist": "The Xylophones"
+            },
+            {
+              "id": "x3",
+              "title": "Title x3",
+              "artist": "The Xylophones"
+            },
+            {
+              "id": "a1",
+              "title": "Title a1",
+              "artist": "Artist a1"
+            },
+            {
+              "id": "a2",
+              "title": "Title a2",
+              "artist": "Artist a2"
+            },
+            {
+              "id": "a3",
+              "title": "Title a3",
+              "artist": "Artist a3"
+            }
+          ]
+        }
+      ],
+      "queue": [
+        {
+          "id": "q1",
+          "title": "Title q1",
+          "artist": "Artist q1"
+        }
+      ],
+      "recent": [],
+      "now": 1800000000000,
+      "skippedArtists": [],
+      "barred": [],
+      "wanted": 5,
+      "expect": ["x1", "a1", "a2", "a3", "x2"]
+    },
+    {
+      "name": "when short, the spacing goes first",
+      "answers": [
+        {
+          "weight": 1,
+          "songs": [
+            {
+              "id": "x1",
+              "title": "Title x1",
+              "artist": "The Xylophones"
+            },
+            {
+              "id": "x2",
+              "title": "Title x2",
+              "artist": "The Xylophones"
+            },
+            {
+              "id": "x3",
+              "title": "Title x3",
+              "artist": "The Xylophones"
+            },
+            {
+              "id": "a1",
+              "title": "Title a1",
+              "artist": "Artist a1"
+            }
+          ]
+        }
+      ],
+      "queue": [
+        {
+          "id": "q1",
+          "title": "Title q1",
+          "artist": "Artist q1"
+        }
+      ],
+      "recent": [],
+      "now": 1800000000000,
+      "skippedArtists": [],
+      "barred": [],
+      "wanted": 5,
+      "expect": ["x1", "a1", "x2", "x3"]
+    },
+    {
+      "name": "the spacing goes before the memory",
+      "answers": [
+        {
+          "weight": 1,
+          "songs": [
+            {
+              "id": "x1",
+              "title": "Title x1",
+              "artist": "The Xylophones"
+            },
+            {
+              "id": "x2",
+              "title": "Title x2",
+              "artist": "The Xylophones"
+            },
+            {
+              "id": "x3",
+              "title": "Title x3",
+              "artist": "The Xylophones"
+            },
+            {
+              "id": "r1",
+              "title": "Title r1",
+              "artist": "Artist r1"
+            },
+            {
+              "id": "r2",
+              "title": "Title r2",
+              "artist": "Artist r2"
+            },
+            {
+              "id": "r3",
+              "title": "Title r3",
+              "artist": "Artist r3"
+            }
+          ]
+        }
+      ],
+      "queue": [
+        {
+          "id": "q1",
+          "title": "Title q1",
+          "artist": "Artist q1"
+        }
+      ],
+      "recent": [
+        {
+          "id": "r1",
+          "at": 1799998020000
+        },
+        {
+          "id": "r2",
+          "at": 1799998080000
+        },
+        {
+          "id": "r3",
+          "at": 1799998140000
+        },
+        {
+          "id": "m1",
+          "at": 1799998200000
+        },
+        {
+          "id": "m2",
+          "at": 1799998260000
+        },
+        {
+          "id": "m3",
+          "at": 1799998320000
+        },
+        {
+          "id": "m4",
+          "at": 1799998380000
+        },
+        {
+          "id": "m5",
+          "at": 1799998440000
+        },
+        {
+          "id": "m6",
+          "at": 1799998500000
+        },
+        {
+          "id": "m7",
+          "at": 1799998560000
+        },
+        {
+          "id": "m8",
+          "at": 1799998620000
+        },
+        {
+          "id": "m9",
+          "at": 1799998680000
+        },
+        {
+          "id": "m10",
+          "at": 1799998740000
+        },
+        {
+          "id": "m11",
+          "at": 1799998800000
+        },
+        {
+          "id": "m12",
+          "at": 1799998860000
+        },
+        {
+          "id": "m13",
+          "at": 1799998920000
+        },
+        {
+          "id": "m14",
+          "at": 1799998980000
+        },
+        {
+          "id": "m15",
+          "at": 1799999040000
+        },
+        {
+          "id": "m16",
+          "at": 1799999100000
+        },
+        {
+          "id": "m17",
+          "at": 1799999160000
+        },
+        {
+          "id": "m18",
+          "at": 1799999220000
+        },
+        {
+          "id": "m19",
+          "at": 1799999280000
+        },
+        {
+          "id": "m20",
+          "at": 1799999340000
+        },
+        {
+          "id": "m21",
+          "at": 1799999400000
+        },
+        {
+          "id": "m22",
+          "at": 1799999460000
+        },
+        {
+          "id": "m23",
+          "at": 1799999520000
+        },
+        {
+          "id": "m24",
+          "at": 1799999580000
+        },
+        {
+          "id": "m25",
+          "at": 1799999640000
+        },
+        {
+          "id": "m26",
+          "at": 1799999700000
+        },
+        {
+          "id": "m27",
+          "at": 1799999760000
+        },
+        {
+          "id": "m28",
+          "at": 1799999820000
+        },
+        {
+          "id": "m29",
+          "at": 1799999880000
+        },
+        {
+          "id": "m30",
+          "at": 1799999940000
+        }
+      ],
+      "now": 1800000000000,
+      "skippedArtists": [],
+      "barred": [],
+      "wanted": 3,
+      "expect": ["x1", "x2", "x3"]
+    },
+    {
+      "name": "songs of the past day are remembered",
+      "answers": [
+        {
+          "weight": 1,
+          "songs": [
+            {
+              "id": "a1",
+              "title": "Title a1",
+              "artist": "Artist a1"
+            },
+            {
+              "id": "a2",
+              "title": "Title a2",
+              "artist": "Artist a2"
+            },
+            {
+              "id": "a3",
+              "title": "Title a3",
+              "artist": "Artist a3"
+            },
+            {
+              "id": "a4",
+              "title": "Title a4",
+              "artist": "Artist a4"
+            },
+            {
+              "id": "a5",
+              "title": "Title a5",
+              "artist": "Artist a5"
+            },
+            {
+              "id": "a6",
+              "title": "Title a6",
+              "artist": "Artist a6"
+            },
+            {
+              "id": "a7",
+              "title": "Title a7",
+              "artist": "Artist a7"
+            },
+            {
+              "id": "a8",
+              "title": "Title a8",
+              "artist": "Artist a8"
+            },
+            {
+              "id": "a9",
+              "title": "Title a9",
+              "artist": "Artist a9"
+            },
+            {
+              "id": "a10",
+              "title": "Title a10",
+              "artist": "Artist a10"
+            }
+          ]
+        }
+      ],
+      "queue": [
+        {
+          "id": "q1",
+          "title": "Title q1",
+          "artist": "Artist q1"
+        }
+      ],
+      "recent": [
+        {
+          "id": "a1",
+          "at": 1799999880000
+        },
+        {
+          "id": "a2",
+          "at": 1799999940000
+        }
+      ],
+      "now": 1800000000000,
+      "skippedArtists": [],
+      "barred": [],
+      "wanted": 5,
+      "expect": ["a3", "a4", "a5", "a6", "a7"]
+    },
+    {
+      "name": "after a day they are forgotten",
+      "answers": [
+        {
+          "weight": 1,
+          "songs": [
+            {
+              "id": "a1",
+              "title": "Title a1",
+              "artist": "Artist a1"
+            },
+            {
+              "id": "a2",
+              "title": "Title a2",
+              "artist": "Artist a2"
+            },
+            {
+              "id": "a3",
+              "title": "Title a3",
+              "artist": "Artist a3"
+            },
+            {
+              "id": "a4",
+              "title": "Title a4",
+              "artist": "Artist a4"
+            },
+            {
+              "id": "a5",
+              "title": "Title a5",
+              "artist": "Artist a5"
+            },
+            {
+              "id": "a6",
+              "title": "Title a6",
+              "artist": "Artist a6"
+            },
+            {
+              "id": "a7",
+              "title": "Title a7",
+              "artist": "Artist a7"
+            },
+            {
+              "id": "a8",
+              "title": "Title a8",
+              "artist": "Artist a8"
+            },
+            {
+              "id": "a9",
+              "title": "Title a9",
+              "artist": "Artist a9"
+            },
+            {
+              "id": "a10",
+              "title": "Title a10",
+              "artist": "Artist a10"
+            }
+          ]
+        }
+      ],
+      "queue": [
+        {
+          "id": "q1",
+          "title": "Title q1",
+          "artist": "Artist q1"
+        }
+      ],
+      "recent": [
+        {
+          "id": "a1",
+          "at": 1799913599999
+        },
+        {
+          "id": "a2",
+          "at": 1799913600000
+        }
+      ],
+      "now": 1800000000000,
+      "skippedArtists": [],
+      "barred": [],
+      "wanted": 5,
+      "expect": ["a1", "a3", "a4", "a5", "a6"]
+    },
+    {
+      "name": "only the last 200 are remembered",
+      "answers": [
+        {
+          "weight": 1,
+          "songs": [
+            {
+              "id": "a1",
+              "title": "Title a1",
+              "artist": "Artist a1"
+            },
+            {
+              "id": "a2",
+              "title": "Title a2",
+              "artist": "Artist a2"
+            },
+            {
+              "id": "a3",
+              "title": "Title a3",
+              "artist": "Artist a3"
+            },
+            {
+              "id": "a4",
+              "title": "Title a4",
+              "artist": "Artist a4"
+            },
+            {
+              "id": "a5",
+              "title": "Title a5",
+              "artist": "Artist a5"
+            },
+            {
+              "id": "a6",
+              "title": "Title a6",
+              "artist": "Artist a6"
+            },
+            {
+              "id": "a7",
+              "title": "Title a7",
+              "artist": "Artist a7"
+            },
+            {
+              "id": "a8",
+              "title": "Title a8",
+              "artist": "Artist a8"
+            },
+            {
+              "id": "a9",
+              "title": "Title a9",
+              "artist": "Artist a9"
+            },
+            {
+              "id": "a10",
+              "title": "Title a10",
+              "artist": "Artist a10"
+            }
+          ]
+        }
+      ],
+      "queue": [
+        {
+          "id": "q1",
+          "title": "Title q1",
+          "artist": "Artist q1"
+        }
+      ],
+      "recent": [
+        {
+          "id": "a1",
+          "at": 1799987940000
+        },
+        {
+          "id": "a2",
+          "at": 1799988000000
+        },
+        {
+          "id": "m1",
+          "at": 1799988060000
+        },
+        {
+          "id": "m2",
+          "at": 1799988120000
+        },
+        {
+          "id": "m3",
+          "at": 1799988180000
+        },
+        {
+          "id": "m4",
+          "at": 1799988240000
+        },
+        {
+          "id": "m5",
+          "at": 1799988300000
+        },
+        {
+          "id": "m6",
+          "at": 1799988360000
+        },
+        {
+          "id": "m7",
+          "at": 1799988420000
+        },
+        {
+          "id": "m8",
+          "at": 1799988480000
+        },
+        {
+          "id": "m9",
+          "at": 1799988540000
+        },
+        {
+          "id": "m10",
+          "at": 1799988600000
+        },
+        {
+          "id": "m11",
+          "at": 1799988660000
+        },
+        {
+          "id": "m12",
+          "at": 1799988720000
+        },
+        {
+          "id": "m13",
+          "at": 1799988780000
+        },
+        {
+          "id": "m14",
+          "at": 1799988840000
+        },
+        {
+          "id": "m15",
+          "at": 1799988900000
+        },
+        {
+          "id": "m16",
+          "at": 1799988960000
+        },
+        {
+          "id": "m17",
+          "at": 1799989020000
+        },
+        {
+          "id": "m18",
+          "at": 1799989080000
+        },
+        {
+          "id": "m19",
+          "at": 1799989140000
+        },
+        {
+          "id": "m20",
+          "at": 1799989200000
+        },
+        {
+          "id": "m21",
+          "at": 1799989260000
+        },
+        {
+          "id": "m22",
+          "at": 1799989320000
+        },
+        {
+          "id": "m23",
+          "at": 1799989380000
+        },
+        {
+          "id": "m24",
+          "at": 1799989440000
+        },
+        {
+          "id": "m25",
+          "at": 1799989500000
+        },
+        {
+          "id": "m26",
+          "at": 1799989560000
+        },
+        {
+          "id": "m27",
+          "at": 1799989620000
+        },
+        {
+          "id": "m28",
+          "at": 1799989680000
+        },
+        {
+          "id": "m29",
+          "at": 1799989740000
+        },
+        {
+          "id": "m30",
+          "at": 1799989800000
+        },
+        {
+          "id": "m31",
+          "at": 1799989860000
+        },
+        {
+          "id": "m32",
+          "at": 1799989920000
+        },
+        {
+          "id": "m33",
+          "at": 1799989980000
+        },
+        {
+          "id": "m34",
+          "at": 1799990040000
+        },
+        {
+          "id": "m35",
+          "at": 1799990100000
+        },
+        {
+          "id": "m36",
+          "at": 1799990160000
+        },
+        {
+          "id": "m37",
+          "at": 1799990220000
+        },
+        {
+          "id": "m38",
+          "at": 1799990280000
+        },
+        {
+          "id": "m39",
+          "at": 1799990340000
+        },
+        {
+          "id": "m40",
+          "at": 1799990400000
+        },
+        {
+          "id": "m41",
+          "at": 1799990460000
+        },
+        {
+          "id": "m42",
+          "at": 1799990520000
+        },
+        {
+          "id": "m43",
+          "at": 1799990580000
+        },
+        {
+          "id": "m44",
+          "at": 1799990640000
+        },
+        {
+          "id": "m45",
+          "at": 1799990700000
+        },
+        {
+          "id": "m46",
+          "at": 1799990760000
+        },
+        {
+          "id": "m47",
+          "at": 1799990820000
+        },
+        {
+          "id": "m48",
+          "at": 1799990880000
+        },
+        {
+          "id": "m49",
+          "at": 1799990940000
+        },
+        {
+          "id": "m50",
+          "at": 1799991000000
+        },
+        {
+          "id": "m51",
+          "at": 1799991060000
+        },
+        {
+          "id": "m52",
+          "at": 1799991120000
+        },
+        {
+          "id": "m53",
+          "at": 1799991180000
+        },
+        {
+          "id": "m54",
+          "at": 1799991240000
+        },
+        {
+          "id": "m55",
+          "at": 1799991300000
+        },
+        {
+          "id": "m56",
+          "at": 1799991360000
+        },
+        {
+          "id": "m57",
+          "at": 1799991420000
+        },
+        {
+          "id": "m58",
+          "at": 1799991480000
+        },
+        {
+          "id": "m59",
+          "at": 1799991540000
+        },
+        {
+          "id": "m60",
+          "at": 1799991600000
+        },
+        {
+          "id": "m61",
+          "at": 1799991660000
+        },
+        {
+          "id": "m62",
+          "at": 1799991720000
+        },
+        {
+          "id": "m63",
+          "at": 1799991780000
+        },
+        {
+          "id": "m64",
+          "at": 1799991840000
+        },
+        {
+          "id": "m65",
+          "at": 1799991900000
+        },
+        {
+          "id": "m66",
+          "at": 1799991960000
+        },
+        {
+          "id": "m67",
+          "at": 1799992020000
+        },
+        {
+          "id": "m68",
+          "at": 1799992080000
+        },
+        {
+          "id": "m69",
+          "at": 1799992140000
+        },
+        {
+          "id": "m70",
+          "at": 1799992200000
+        },
+        {
+          "id": "m71",
+          "at": 1799992260000
+        },
+        {
+          "id": "m72",
+          "at": 1799992320000
+        },
+        {
+          "id": "m73",
+          "at": 1799992380000
+        },
+        {
+          "id": "m74",
+          "at": 1799992440000
+        },
+        {
+          "id": "m75",
+          "at": 1799992500000
+        },
+        {
+          "id": "m76",
+          "at": 1799992560000
+        },
+        {
+          "id": "m77",
+          "at": 1799992620000
+        },
+        {
+          "id": "m78",
+          "at": 1799992680000
+        },
+        {
+          "id": "m79",
+          "at": 1799992740000
+        },
+        {
+          "id": "m80",
+          "at": 1799992800000
+        },
+        {
+          "id": "m81",
+          "at": 1799992860000
+        },
+        {
+          "id": "m82",
+          "at": 1799992920000
+        },
+        {
+          "id": "m83",
+          "at": 1799992980000
+        },
+        {
+          "id": "m84",
+          "at": 1799993040000
+        },
+        {
+          "id": "m85",
+          "at": 1799993100000
+        },
+        {
+          "id": "m86",
+          "at": 1799993160000
+        },
+        {
+          "id": "m87",
+          "at": 1799993220000
+        },
+        {
+          "id": "m88",
+          "at": 1799993280000
+        },
+        {
+          "id": "m89",
+          "at": 1799993340000
+        },
+        {
+          "id": "m90",
+          "at": 1799993400000
+        },
+        {
+          "id": "m91",
+          "at": 1799993460000
+        },
+        {
+          "id": "m92",
+          "at": 1799993520000
+        },
+        {
+          "id": "m93",
+          "at": 1799993580000
+        },
+        {
+          "id": "m94",
+          "at": 1799993640000
+        },
+        {
+          "id": "m95",
+          "at": 1799993700000
+        },
+        {
+          "id": "m96",
+          "at": 1799993760000
+        },
+        {
+          "id": "m97",
+          "at": 1799993820000
+        },
+        {
+          "id": "m98",
+          "at": 1799993880000
+        },
+        {
+          "id": "m99",
+          "at": 1799993940000
+        },
+        {
+          "id": "m100",
+          "at": 1799994000000
+        },
+        {
+          "id": "m101",
+          "at": 1799994060000
+        },
+        {
+          "id": "m102",
+          "at": 1799994120000
+        },
+        {
+          "id": "m103",
+          "at": 1799994180000
+        },
+        {
+          "id": "m104",
+          "at": 1799994240000
+        },
+        {
+          "id": "m105",
+          "at": 1799994300000
+        },
+        {
+          "id": "m106",
+          "at": 1799994360000
+        },
+        {
+          "id": "m107",
+          "at": 1799994420000
+        },
+        {
+          "id": "m108",
+          "at": 1799994480000
+        },
+        {
+          "id": "m109",
+          "at": 1799994540000
+        },
+        {
+          "id": "m110",
+          "at": 1799994600000
+        },
+        {
+          "id": "m111",
+          "at": 1799994660000
+        },
+        {
+          "id": "m112",
+          "at": 1799994720000
+        },
+        {
+          "id": "m113",
+          "at": 1799994780000
+        },
+        {
+          "id": "m114",
+          "at": 1799994840000
+        },
+        {
+          "id": "m115",
+          "at": 1799994900000
+        },
+        {
+          "id": "m116",
+          "at": 1799994960000
+        },
+        {
+          "id": "m117",
+          "at": 1799995020000
+        },
+        {
+          "id": "m118",
+          "at": 1799995080000
+        },
+        {
+          "id": "m119",
+          "at": 1799995140000
+        },
+        {
+          "id": "m120",
+          "at": 1799995200000
+        },
+        {
+          "id": "m121",
+          "at": 1799995260000
+        },
+        {
+          "id": "m122",
+          "at": 1799995320000
+        },
+        {
+          "id": "m123",
+          "at": 1799995380000
+        },
+        {
+          "id": "m124",
+          "at": 1799995440000
+        },
+        {
+          "id": "m125",
+          "at": 1799995500000
+        },
+        {
+          "id": "m126",
+          "at": 1799995560000
+        },
+        {
+          "id": "m127",
+          "at": 1799995620000
+        },
+        {
+          "id": "m128",
+          "at": 1799995680000
+        },
+        {
+          "id": "m129",
+          "at": 1799995740000
+        },
+        {
+          "id": "m130",
+          "at": 1799995800000
+        },
+        {
+          "id": "m131",
+          "at": 1799995860000
+        },
+        {
+          "id": "m132",
+          "at": 1799995920000
+        },
+        {
+          "id": "m133",
+          "at": 1799995980000
+        },
+        {
+          "id": "m134",
+          "at": 1799996040000
+        },
+        {
+          "id": "m135",
+          "at": 1799996100000
+        },
+        {
+          "id": "m136",
+          "at": 1799996160000
+        },
+        {
+          "id": "m137",
+          "at": 1799996220000
+        },
+        {
+          "id": "m138",
+          "at": 1799996280000
+        },
+        {
+          "id": "m139",
+          "at": 1799996340000
+        },
+        {
+          "id": "m140",
+          "at": 1799996400000
+        },
+        {
+          "id": "m141",
+          "at": 1799996460000
+        },
+        {
+          "id": "m142",
+          "at": 1799996520000
+        },
+        {
+          "id": "m143",
+          "at": 1799996580000
+        },
+        {
+          "id": "m144",
+          "at": 1799996640000
+        },
+        {
+          "id": "m145",
+          "at": 1799996700000
+        },
+        {
+          "id": "m146",
+          "at": 1799996760000
+        },
+        {
+          "id": "m147",
+          "at": 1799996820000
+        },
+        {
+          "id": "m148",
+          "at": 1799996880000
+        },
+        {
+          "id": "m149",
+          "at": 1799996940000
+        },
+        {
+          "id": "m150",
+          "at": 1799997000000
+        },
+        {
+          "id": "m151",
+          "at": 1799997060000
+        },
+        {
+          "id": "m152",
+          "at": 1799997120000
+        },
+        {
+          "id": "m153",
+          "at": 1799997180000
+        },
+        {
+          "id": "m154",
+          "at": 1799997240000
+        },
+        {
+          "id": "m155",
+          "at": 1799997300000
+        },
+        {
+          "id": "m156",
+          "at": 1799997360000
+        },
+        {
+          "id": "m157",
+          "at": 1799997420000
+        },
+        {
+          "id": "m158",
+          "at": 1799997480000
+        },
+        {
+          "id": "m159",
+          "at": 1799997540000
+        },
+        {
+          "id": "m160",
+          "at": 1799997600000
+        },
+        {
+          "id": "m161",
+          "at": 1799997660000
+        },
+        {
+          "id": "m162",
+          "at": 1799997720000
+        },
+        {
+          "id": "m163",
+          "at": 1799997780000
+        },
+        {
+          "id": "m164",
+          "at": 1799997840000
+        },
+        {
+          "id": "m165",
+          "at": 1799997900000
+        },
+        {
+          "id": "m166",
+          "at": 1799997960000
+        },
+        {
+          "id": "m167",
+          "at": 1799998020000
+        },
+        {
+          "id": "m168",
+          "at": 1799998080000
+        },
+        {
+          "id": "m169",
+          "at": 1799998140000
+        },
+        {
+          "id": "m170",
+          "at": 1799998200000
+        },
+        {
+          "id": "m171",
+          "at": 1799998260000
+        },
+        {
+          "id": "m172",
+          "at": 1799998320000
+        },
+        {
+          "id": "m173",
+          "at": 1799998380000
+        },
+        {
+          "id": "m174",
+          "at": 1799998440000
+        },
+        {
+          "id": "m175",
+          "at": 1799998500000
+        },
+        {
+          "id": "m176",
+          "at": 1799998560000
+        },
+        {
+          "id": "m177",
+          "at": 1799998620000
+        },
+        {
+          "id": "m178",
+          "at": 1799998680000
+        },
+        {
+          "id": "m179",
+          "at": 1799998740000
+        },
+        {
+          "id": "m180",
+          "at": 1799998800000
+        },
+        {
+          "id": "m181",
+          "at": 1799998860000
+        },
+        {
+          "id": "m182",
+          "at": 1799998920000
+        },
+        {
+          "id": "m183",
+          "at": 1799998980000
+        },
+        {
+          "id": "m184",
+          "at": 1799999040000
+        },
+        {
+          "id": "m185",
+          "at": 1799999100000
+        },
+        {
+          "id": "m186",
+          "at": 1799999160000
+        },
+        {
+          "id": "m187",
+          "at": 1799999220000
+        },
+        {
+          "id": "m188",
+          "at": 1799999280000
+        },
+        {
+          "id": "m189",
+          "at": 1799999340000
+        },
+        {
+          "id": "m190",
+          "at": 1799999400000
+        },
+        {
+          "id": "m191",
+          "at": 1799999460000
+        },
+        {
+          "id": "m192",
+          "at": 1799999520000
+        },
+        {
+          "id": "m193",
+          "at": 1799999580000
+        },
+        {
+          "id": "m194",
+          "at": 1799999640000
+        },
+        {
+          "id": "m195",
+          "at": 1799999700000
+        },
+        {
+          "id": "m196",
+          "at": 1799999760000
+        },
+        {
+          "id": "m197",
+          "at": 1799999820000
+        },
+        {
+          "id": "m198",
+          "at": 1799999880000
+        },
+        {
+          "id": "m199",
+          "at": 1799999940000
+        }
+      ],
+      "now": 1800000000000,
+      "skippedArtists": [],
+      "barred": [],
+      "wanted": 5,
+      "expect": ["a1", "a3", "a4", "a5", "a6"]
+    },
+    {
+      "name": "memory shrinks to the last 25 only when short",
+      "answers": [
+        {
+          "weight": 1,
+          "songs": [
+            {
+              "id": "a1",
+              "title": "Title a1",
+              "artist": "Artist a1"
+            },
+            {
+              "id": "a2",
+              "title": "Title a2",
+              "artist": "Artist a2"
+            },
+            {
+              "id": "a3",
+              "title": "Title a3",
+              "artist": "Artist a3"
+            },
+            {
+              "id": "a4",
+              "title": "Title a4",
+              "artist": "Artist a4"
+            },
+            {
+              "id": "a5",
+              "title": "Title a5",
+              "artist": "Artist a5"
+            },
+            {
+              "id": "a6",
+              "title": "Title a6",
+              "artist": "Artist a6"
+            },
+            {
+              "id": "a7",
+              "title": "Title a7",
+              "artist": "Artist a7"
+            },
+            {
+              "id": "a8",
+              "title": "Title a8",
+              "artist": "Artist a8"
+            },
+            {
+              "id": "a9",
+              "title": "Title a9",
+              "artist": "Artist a9"
+            },
+            {
+              "id": "a10",
+              "title": "Title a10",
+              "artist": "Artist a10"
+            }
+          ]
+        }
+      ],
+      "queue": [
+        {
+          "id": "q1",
+          "title": "Title q1",
+          "artist": "Artist q1"
+        }
+      ],
+      "recent": [
+        {
+          "id": "a1",
+          "at": 1799998440000
+        },
+        {
+          "id": "a2",
+          "at": 1799998500000
+        },
+        {
+          "id": "a3",
+          "at": 1799998560000
+        },
+        {
+          "id": "a4",
+          "at": 1799998620000
+        },
+        {
+          "id": "a5",
+          "at": 1799998680000
+        },
+        {
+          "id": "m1",
+          "at": 1799998740000
+        },
+        {
+          "id": "m2",
+          "at": 1799998800000
+        },
+        {
+          "id": "m3",
+          "at": 1799998860000
+        },
+        {
+          "id": "m4",
+          "at": 1799998920000
+        },
+        {
+          "id": "m5",
+          "at": 1799998980000
+        },
+        {
+          "id": "m6",
+          "at": 1799999040000
+        },
+        {
+          "id": "m7",
+          "at": 1799999100000
+        },
+        {
+          "id": "m8",
+          "at": 1799999160000
+        },
+        {
+          "id": "m9",
+          "at": 1799999220000
+        },
+        {
+          "id": "m10",
+          "at": 1799999280000
+        },
+        {
+          "id": "m11",
+          "at": 1799999340000
+        },
+        {
+          "id": "m12",
+          "at": 1799999400000
+        },
+        {
+          "id": "m13",
+          "at": 1799999460000
+        },
+        {
+          "id": "m14",
+          "at": 1799999520000
+        },
+        {
+          "id": "m15",
+          "at": 1799999580000
+        },
+        {
+          "id": "m16",
+          "at": 1799999640000
+        },
+        {
+          "id": "m17",
+          "at": 1799999700000
+        },
+        {
+          "id": "m18",
+          "at": 1799999760000
+        },
+        {
+          "id": "m19",
+          "at": 1799999820000
+        },
+        {
+          "id": "m20",
+          "at": 1799999880000
+        },
+        {
+          "id": "m21",
+          "at": 1799999940000
+        }
+      ],
+      "now": 1800000000000,
+      "skippedArtists": [],
+      "barred": [],
+      "wanted": 6,
+      "expect": ["a6", "a7", "a8", "a9", "a10", "a1"]
+    },
+    {
+      "name": "then fewer songs: the last 25 never return",
+      "answers": [
+        {
+          "weight": 1,
+          "songs": [
+            {
+              "id": "a1",
+              "title": "Title a1",
+              "artist": "Artist a1"
+            },
+            {
+              "id": "a2",
+              "title": "Title a2",
+              "artist": "Artist a2"
+            },
+            {
+              "id": "a3",
+              "title": "Title a3",
+              "artist": "Artist a3"
+            }
+          ]
+        }
+      ],
+      "queue": [
+        {
+          "id": "q1",
+          "title": "Title q1",
+          "artist": "Artist q1"
+        }
+      ],
+      "recent": [
+        {
+          "id": "a1",
+          "at": 1799998440000
+        },
+        {
+          "id": "a2",
+          "at": 1799998500000
+        },
+        {
+          "id": "a3",
+          "at": 1799998560000
+        },
+        {
+          "id": "m1",
+          "at": 1799998620000
+        },
+        {
+          "id": "m2",
+          "at": 1799998680000
+        },
+        {
+          "id": "m3",
+          "at": 1799998740000
+        },
+        {
+          "id": "m4",
+          "at": 1799998800000
+        },
+        {
+          "id": "m5",
+          "at": 1799998860000
+        },
+        {
+          "id": "m6",
+          "at": 1799998920000
+        },
+        {
+          "id": "m7",
+          "at": 1799998980000
+        },
+        {
+          "id": "m8",
+          "at": 1799999040000
+        },
+        {
+          "id": "m9",
+          "at": 1799999100000
+        },
+        {
+          "id": "m10",
+          "at": 1799999160000
+        },
+        {
+          "id": "m11",
+          "at": 1799999220000
+        },
+        {
+          "id": "m12",
+          "at": 1799999280000
+        },
+        {
+          "id": "m13",
+          "at": 1799999340000
+        },
+        {
+          "id": "m14",
+          "at": 1799999400000
+        },
+        {
+          "id": "m15",
+          "at": 1799999460000
+        },
+        {
+          "id": "m16",
+          "at": 1799999520000
+        },
+        {
+          "id": "m17",
+          "at": 1799999580000
+        },
+        {
+          "id": "m18",
+          "at": 1799999640000
+        },
+        {
+          "id": "m19",
+          "at": 1799999700000
+        },
+        {
+          "id": "m20",
+          "at": 1799999760000
+        },
+        {
+          "id": "m21",
+          "at": 1799999820000
+        },
+        {
+          "id": "m22",
+          "at": 1799999880000
+        },
+        {
+          "id": "m23",
+          "at": 1799999940000
+        }
+      ],
+      "now": 1800000000000,
+      "skippedArtists": [],
+      "barred": [],
+      "wanted": 5,
+      "expect": ["a1"]
+    },
+    {
+      "name": "an artist skipped twice is left out, once isn't",
+      "answers": [
+        {
+          "weight": 1,
+          "songs": [
+            {
+              "id": "x1",
+              "title": "Title x1",
+              "artist": "Moth & Meridian"
+            },
+            {
+              "id": "y1",
+              "title": "Title y1",
+              "artist": "Low Tide Radio"
+            },
+            {
+              "id": "a2",
+              "title": "Title a2",
+              "artist": "Artist a2"
+            },
+            {
+              "id": "a3",
+              "title": "Title a3",
+              "artist": "Artist a3"
+            }
+          ]
+        }
+      ],
+      "queue": [
+        {
+          "id": "q1",
+          "title": "Title q1",
+          "artist": "Artist q1"
+        }
+      ],
+      "recent": [],
+      "now": 1800000000000,
+      "skippedArtists": ["Low Tide Radio", "Moth & Meridian", "low tide radio"],
+      "barred": [],
+      "wanted": 5,
+      "expect": ["x1", "a2", "a3"]
+    },
+    {
+      "name": "nothing found",
+      "answers": [
+        {
+          "weight": 1,
+          "songs": []
+        }
+      ],
+      "queue": [
+        {
+          "id": "q1",
+          "title": "Title q1",
+          "artist": "Artist q1"
+        }
+      ],
+      "recent": [],
+      "now": 1800000000000,
+      "skippedArtists": [],
+      "barred": [],
+      "wanted": 5,
+      "expect": []
+    }
+  ]
+}
