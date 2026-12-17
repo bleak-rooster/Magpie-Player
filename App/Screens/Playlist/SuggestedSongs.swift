@@ -34,7 +34,7 @@ struct SuggestedSongs: View {
         }
         // Started when the section scrolls into view (a lazy row), and again after a pull to refresh (`generation`) or
         // when the playlist's songs change; its sets are kept, so a re-read after an add never rebuilds them.
-        .task(id: Start(playlist: playlist.id, generation: entry.generation, offered: model.suggestionsOffered,
+        .task(id: Start(sets: entry.key, generation: entry.generation, offered: model.suggestionsOffered,
                         count: songs.count)) {
             started = await model.startSuggestions(for: playlist, songs: songs)
         }
@@ -42,7 +42,8 @@ struct SuggestedSongs: View {
     }
 
     private struct Start: Hashable {
-        var playlist: String
+        /// The entry's key, not only the playlist: the libraries read (or chosen) after the page opened start its new sets.
+        var sets: String
         var generation: Int
         var offered: Bool
         var count: Int
