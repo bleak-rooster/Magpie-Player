@@ -44,7 +44,7 @@ extension AppModel {
         guard !list.isEmpty else { return }
         queueBuilder.cancel()
         let asked = queueActions.pendingReplace?.id
-        play(list, startAt: 0)   // "Ask before replacing the queue" applies, as to any tap to play
+        play(list, startAt: nil)   // "Ask before replacing the queue" applies, as to any tap to play
         let question = queueActions.pendingReplace.flatMap { $0.id == asked ? nil : $0.id }
         guard !request.complete, !isOffline, list.count < TopSongsToPlay.limit else { return }
         queueBuilder.start { [weak self] generation in
@@ -57,7 +57,8 @@ extension AppModel {
         if let question { await waitForReplaceAnswer(question) }
         let builder = queueBuilder
         // The queue must be these songs (on "Play next" or Cancel they aren't: nothing is added).
-        guard builder.isCurrent(generation), player.queue.main.map(\.song.id) == queued.map(\.id) else { return }
+        // Round 42 fix round 1 (I3): the same songs whatever their order (Shuffle on reorders them).
+        guard builder.isCurrent(generation), player.queue.main.map(\.song.id).sorted() == queued.map(\.id).sorted() else { return }
         builder.entries = Set(player.queue.main.map(\.id))
         builder.anchor = player.queue.main.last?.id
         let full = await fullRead

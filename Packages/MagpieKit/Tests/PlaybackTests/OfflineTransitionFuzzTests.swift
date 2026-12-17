@@ -48,7 +48,7 @@ import Testing
 
         var currentId: String? { player.queue.current?.song.id }
         /// The URL the engine holds for the current entry.
-        var currentURL: URL? { player.queue.current.flatMap { c in engine.items.first { $0.0 == c.id }?.1 } }
+        var currentURL: URL? { player.queue.current.flatMap { engine.playingURL(for: $0.id) } }
     }
 
     func rig(local: Set<String>) -> Rig {
@@ -200,6 +200,24 @@ import Testing
         #expect(r.currentId == "s3" && r.player.isPlaying && r.currentURL?.isFileURL == true)
     }
 
+    /// R42 fix round 1 (D638): a song that landed on the phone while it streamed, paused, then offline by itself: Play
+    /// carries on from the phone's file, where it was, never the stream with no server behind it.
+    @Test func playback_pausedStreamNowOnThePhoneResumesFromItsFile() {
+        let r = rig(local: [])
+        r.player.play(songs(["s1", "s2"]), startAt: 0)
+        r.player.handle(.time(r.player.queue.current!.id, 50, duration: 200))
+        r.phone.local = ["s1"]
+        r.urls.local = ["s1"]
+        r.player.upcomingURLsChanged()
+        r.player.toggle()   // pause
+        r.goOffline(manual: false)
+        #expect(!r.player.isPlaying)
+        r.player.toggle()   // Play
+        #expect(r.currentId == "s1" && r.player.isPlaying && r.engine.wantsToPlay)
+        #expect(r.currentURL?.isFileURL == true, "the file, not the stream")
+        #expect(r.player.position == 50)
+    }
+
     // MARK: D349
 
     /// Automatic offline (the tunnel): a stream plays on until it fails, then the next song on the phone plays; the
@@ -281,8 +299,27 @@ import Testing
         #expect(file?.isFileURL == true)
         r.goOnline()
         #expect(r.currentId == "s1" && r.player.isPlaying && r.currentURL == file && r.player.position == 30)
-        #expect(r.engine.enqueued[r.player.queue.current!.id] == file, "the engine kept the item it had")
+        #expect(r.engine.enqueuedURL(for: r.player.queue.current!.id) == file, "the engine kept the item it had")
         #expect(r.player.queue.upcoming.map(\.song.id) == ["s2"] && r.engine.items.count == 2)
+    }
+
+    /// R42 fix round 1: a song played from the phone, then removed from it, is a stream when it comes round again: the
+    /// engine let its old item go (`AVQueueEngine` forgets what it drops), so a gapless move onto it must not bring the
+    /// old file back, and Offline mode moves past it. A remembered Shuffle only made this round trip common.
+    @Test func playback_removedSongReachedAgainIsAStream() {
+        let r = rig(local: ["s2", "s3"])
+        r.player.play(songs(["s1", "s2", "s3"]), startAt: 1)
+        #expect(r.player.currentURL?.isFileURL == true)
+        r.phone.local = ["s3"]
+        r.urls.local = ["s3"]
+        r.player.upcomingURLsChanged()
+        r.report(.failed(r.player.queue.current!.id, "The file is gone", undecodable: false))
+        r.player.previous()
+        #expect(r.currentId == "s1")
+        r.report(.itemChanged(r.engine.items[1].0))
+        #expect(r.currentId == "s2" && r.player.currentURL?.isFileURL == false, "a stream, not the removed file")
+        r.goOffline(manual: true)
+        #expect(r.currentId == "s3" && r.player.isPlaying && r.player.currentURL?.isFileURL == true)
     }
 
     /// Repeat all offline goes round the songs on the phone only, from Next and from the end of the list alike.
@@ -351,7 +388,9 @@ import Testing
 
     /// Returns the steps that ended offline with something playing.
     func run(seed: UInt64, ops: Int) async -> Int {
-        var rng = SeededRNG(seed: seed &* 0x9E37_79B9_7F4A_7C15 &+ 3)
+        // R42 fix round 1 (D638): not `SeededRNG`'s own step, as it was: each seed then replayed the one before it, one draw
+        // on, so 500 seeds were one short stream.
+        var rng = SeededRNG(seed: seed &* 0xD1B5_4A32_D192_ED03 &+ 3)
         let engine = PlayerChaosFuzzTests.ChaosEngine()
         let urls = PlayerChaosFuzzTests.ChaosURLs()
         let phone = OfflineTransitionTests.Phone(Set((0..<8).map { "s\($0)" }.filter { _ in Bool.random(using: &rng) }))
@@ -374,13 +413,15 @@ import Testing
             engine.willReport(event)
             player.handle(event)
         }
-        func currentURL() -> URL? { player.queue.current.flatMap { c in engine.items.first { $0.0 == c.id }?.1 } }
+        func currentURL() -> URL? { player.queue.current.flatMap { engine.playingURL(for: $0.id) } }
 
         for step in 0..<ops {
             let op = Int.random(in: 0...14, using: &rng)
             log.append("\(op)")
             switch op {
-            case 0: player.play(songs(), startAt: Int.random(in: 0...7, using: &rng))
+            case 0:
+                // Round 42 (D631): a play keeps the remembered Shuffle (op 6); its seed is the run's, so a failure repeats.
+                player.play(songs(), startAt: Int.random(in: 0...7, using: &rng), seed: rng.next())
             case 1:
                 // An offline switch, as `offlineInputsChanged` applies it.
                 if offline, !manual || Bool.random(using: &rng) {
@@ -441,6 +482,12 @@ import Testing
             default:
                 let all = player.queue.main + player.queue.upNext
                 player.remove(id: all.randomElement(using: &rng)?.id ?? UUID())
+            }
+            // R42 fix round 1 (D638): the engine moved onto an item it took as a file before that file was removed (it
+            // keeps the next item when only its URL changed): nothing is there to play, so the engine fails it.
+            if [2, 3, 9].contains(op), let c = player.queue.current, currentURL()?.isFileURL == true,
+               !phone.local.contains(c.song.id) {
+                report(.failed(c.id, "The file is gone", undecodable: false))
             }
             if player.queue.current?.id != playsOn { playsOn = nil }
             let ctx = "seed \(seed) step \(step) ops \(log.joined(separator: ","))"

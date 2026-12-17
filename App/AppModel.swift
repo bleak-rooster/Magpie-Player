@@ -484,7 +484,8 @@ final class AppModel {
                                                        isOffline: { [offlineBox] in offlineBox.isOffline }),
                              isFind: { findsIdentity.isFind($0) },
                              gain: { replayGain.mode.volume(for: $0.replayGain) },
-                             scrobbleRule: { scrobbleSettings.value.rule })
+                             scrobbleRule: { scrobbleSettings.value.rule },
+                             modes: .defaults(defaults))   // Round 42 (D630): Shuffle and Repeat are remembered
         self.sleepTimer = SleepTimer(player: player)
         self.previewPlayer = PreviewPlayer(engine: previewEngine ?? AVPreviewEngine(), mainPlayer: player)
         // Round 28 O1 (D328): previews and Aurral's image proxy through the offline gate.

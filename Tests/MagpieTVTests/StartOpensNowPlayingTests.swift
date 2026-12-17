@@ -37,6 +37,22 @@ import TVCore
         model.nowPlaying.player.play([], startAt: 0)
     }
 
+    /// Round 42 (D632): the TV's Play follows the remembered Shuffle and saves it from the control; Shuffle is one-off.
+    @Test func theTVObeysTheRememberedShuffleAndShuffleButtonIsOneOff() {
+        let model = model()
+        let many = (0..<10).map { Song(id: "m\($0)", title: "T", artist: "Sam", album: "North", duration: 200) }
+        let player = model.nowPlaying.player
+        player.setShuffled(true)
+        TVPlay(model: model).play(many, at: 4)
+        #expect(player.isShuffled && player.queue.current?.song.id == "m4")
+        player.setShuffled(false)
+        TVPlay(model: model).shuffle(many)
+        #expect(player.isShuffled && !player.rememberedModes.shuffle, "the Shuffle button changes nothing remembered")
+        TVPlay(model: model).play(many, at: 2)
+        #expect(!player.isShuffled && player.queue.main.map(\.song.id) == many.map(\.id))
+        player.play([], startAt: 0)
+    }
+
     /// Play Next and Play Later add to what is queued; they never take the screen away from the page.
     @Test func playNextAndLaterDontOpenNowPlaying() {
         let model = model()

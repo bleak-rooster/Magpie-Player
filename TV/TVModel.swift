@@ -64,7 +64,8 @@ final class TVModel {
         settings = TVSettingsModel(defaults: defaults)
         library = TVLibraryModel(defaults: defaults)
         nowPlaying = TVNowPlayingModel(quality: settings.streamingQuality, scrobbler: settings.scrobbling,   // Round 32 T4
-                                       scrobbleRule: { [settings] in settings.scrobbleRule })
+                                       scrobbleRule: { [settings] in settings.scrobbleRule },
+                                       modes: .defaults(defaults))   // Round 42 (D630): Shuffle and Repeat are remembered
         settings.onQualityChange = { [nowPlaying] in nowPlaying.qualityChanged($0) }
         settings.onFindsLibraryChange = { [nowPlaying] in nowPlaying.findsLibraryId = $0 }   // Round 32 T4 (D29, D480)
         discover.playlists = { [weak self] in try await self?.client?.playlists() ?? [] }   // Round 33 A1 (D515)

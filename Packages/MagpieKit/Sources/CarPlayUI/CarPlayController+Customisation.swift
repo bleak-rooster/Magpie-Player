@@ -381,12 +381,12 @@ extension CarPlayController {
     func playCustom(_ request: CPPlayRequest) {
         switch request {
         case .shuffle(let songs):
-            start(songs, at: 0, shuffled: true)
+            start(songs, at: nil, shuffled: true)
         case .genre(_, let shuffled), .genreGroup(_, let shuffled):
             let library = library
             Task {
                 do {
-                    start(try await library.songs(for: request), at: 0, shuffled: shuffled)
+                    start(try await library.songs(for: request), at: nil, shuffled: shuffled)
                 } catch {
                     showUnavailable(error)
                 }

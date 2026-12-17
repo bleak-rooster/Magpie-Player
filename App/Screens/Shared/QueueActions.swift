@@ -101,7 +101,9 @@ struct SwipeLayout: Equatable {
     struct PendingReplace: Identifiable {
         let id = UUID()
         let songs: [Song]
-        let startAt: Int
+        /// Round 42 (D631): nil is a Play button (no chosen song); `shuffle` keeps a Shuffle button's kind of play.
+        let startAt: Int?
+        var shuffle: PlayShuffle = .remembered
         let queueCount: Int
         /// Round 30 A (D401): the page's tap these songs came from, armed when the answer queues them.
         var quickAccess: RecentPlay? = nil
@@ -124,20 +126,22 @@ extension AppModel {
 
     /// Tap to play (R12): replaces the queue, unless "Ask before replacing the queue" is on and the queue holds more
     /// than one song; then it asks first (Replace / Play next / Cancel).
-    func play(_ songs: [Song], startAt: Int) {
+    /// Round 42 (D630, D631): `startAt` nil is a Play button, and `.once` a Shuffle button; the Player applies the
+    /// remembered Shuffle (and this one's choice) once, so there is no second shuffle here.
+    func play(_ songs: [Song], startAt: Int?, shuffle: PlayShuffle = .remembered) {
         let quickAccess = takeQuickAccessPlay()   // Round 30 A (D401): consumed whatever happens next
         guard !songs.isEmpty else { return }
         if preferences.playback.askBeforeReplacingQueue, queuedSongCount > 1 {
-            queueActions.pendingReplace = .init(songs: songs, startAt: startAt, queueCount: queuedSongCount,
-                                                quickAccess: quickAccess)
+            queueActions.pendingReplace = .init(songs: songs, startAt: startAt, shuffle: shuffle,
+                                                queueCount: queuedSongCount, quickAccess: quickAccess)
             return
         }
-        player.play(songs, startAt: startAt)
+        player.play(songs, startAt: startAt, shuffle: shuffle)
         armQuickAccess(quickAccess, songs: songs)
     }
 
     func shuffle(_ songs: [Song]) {
-        play(songs.shuffled(), startAt: 0)
+        play(songs, startAt: nil, shuffle: .once)
     }
 
     enum ReplaceChoice { case replace, playNext }
@@ -147,12 +151,15 @@ extension AppModel {
         queueActions.pendingReplace = nil
         switch choice {
         case .replace:
-            player.play(pending.songs, startAt: pending.startAt)
+            player.play(pending.songs, startAt: pending.startAt, shuffle: pending.shuffle)
             armQuickAccess(pending.quickAccess, songs: pending.songs)   // Round 30 A (D401)
         case .playNext:
-            let from = min(max(pending.startAt, 0), pending.songs.count - 1)
-            place(Array(pending.songs[from...]), .next)
-            armQuickAccess(pending.quickAccess, songs: Array(pending.songs[from...]))   // Round 30 A (D401)
+            let from = min(max(pending.startAt ?? 0, 0), pending.songs.count - 1)
+            // Round 42 (D631): a Shuffle button's Play next still puts them in shuffled order.
+            let rest = Array(pending.songs[from...])
+            let placed = pending.shuffle == .once ? rest.shuffled() : rest
+            place(placed, .next)
+            armQuickAccess(pending.quickAccess, songs: placed)   // Round 30 A (D401)
         }
     }
 

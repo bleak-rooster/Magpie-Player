@@ -251,7 +251,7 @@ struct PlayShuffleButtons: View {
     var body: some View {
         PlayShuffleActions(disabled: songs.isEmpty) {
             model.noteRecentlyPlayed(recent)
-            model.play(songs, startAt: 0)
+            model.play(songs, startAt: nil)   // Round 42 (D631): a Play button chooses no song
         } shuffle: {
             model.noteRecentlyPlayed(recent)
             model.shuffle(songs)

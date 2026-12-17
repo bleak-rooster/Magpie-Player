@@ -1,4 +1,5 @@
 import MagpieCore
+import Playback
 import SwiftUI
 import TVCore
 
@@ -11,19 +12,24 @@ import TVCore
 struct TVPlay {
     let model: TVModel
 
-    func play(_ songs: [Song], at index: Int = 0) {
-        guard songs.indices.contains(index) else { return }
-        model.library.markPlayed([songs[index]])
-        model.nowPlaying.player.play(songs, startAt: index)
-        model.openNowPlaying()   // Round 33 P1 (D504)
+    /// Round 42 (D632): a tapped song passes its `index`; a Play button passes none. The player applies the remembered
+    /// Shuffle (a tapped song first, a Play button at a random song when it is on), so the song that starts is read from
+    /// the queue it built.
+    func play(_ songs: [Song], at index: Int? = nil) {
+        guard !songs.isEmpty, index.map(songs.indices.contains) ?? true else { return }
+        start(songs, at: index, shuffle: .remembered)
     }
 
+    /// A Shuffle button: this play only; nothing remembered changes (D632).
     func shuffle(_ songs: [Song]) {
         guard !songs.isEmpty else { return }
-        let start = Int.random(in: songs.indices)
-        model.library.markPlayed([songs[start]])
-        model.nowPlaying.player.play(songs, startAt: start)
-        model.nowPlaying.player.setShuffled(true)
+        start(songs, at: nil, shuffle: .once)
+    }
+
+    private func start(_ songs: [Song], at index: Int?, shuffle: PlayShuffle) {
+        let player = model.nowPlaying.player
+        player.play(songs, startAt: index, shuffle: shuffle)
+        if let started = player.queue.current?.song { model.library.markPlayed([started]) }
         model.openNowPlaying()   // Round 33 P1 (D504)
     }
 

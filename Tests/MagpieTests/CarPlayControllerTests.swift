@@ -485,13 +485,20 @@ final class FakeCarInterface: CarPlayInterface {
         #expect(await eventually { FakeCarInterface.texts(car.topList) == ["Play", "Shuffle", "a1", "a2", "a3"] })
         let album = try #require(car.topList)
         car.tap("Play", in: album)
+        // Round 42 (D632): the car's Play follows the remembered Shuffle (on here), so it is a shuffled play.
+        #expect(await eventually { Set(model.player.queue.main.map(\.song.id)) == ["a1", "a2", "a3"] })
+        #expect(model.player.isShuffled && model.player.rememberedModes.shuffle)
+        #expect(car.presented.isEmpty, "the car never asks before replacing")
+
+        model.player.setShuffled(false)
+        car.tap("Play", in: album)
         #expect(await eventually { model.player.queue.main.map(\.song.id) == ["a1", "a2", "a3"] })
         #expect(model.player.queue.current?.song.id == "a1" && !model.player.isShuffled)
-        #expect(car.presented.isEmpty, "the car never asks before replacing")
 
         car.tap("Shuffle", in: album)
         #expect(await eventually { model.player.isShuffled })
         #expect(Set(model.player.queue.main.map(\.song.id)) == ["a1", "a2", "a3"])
+        #expect(!model.player.rememberedModes.shuffle, "the Shuffle row is one-off")
 
         car.pop(to: car.tabs!, animated: false, completion: nil)
         controller.perform(.open(.artist(id: "ar1", name: "A")))
@@ -716,5 +723,27 @@ final class FakeCarInterface: CarPlayInterface {
         store.save(later, previous: model.preferences)
         model.protectedDataBecameAvailable()
         #expect(model.preferences.layout == saved.layout, "only once")
+    }
+
+    /// Round 42 fix round 1 (I1): a Play row has no chosen song, so with Shuffle remembered the car starts anywhere; a
+    /// tapped song is always first.
+    @Test func carPlayRowStartsAnywhereWhenShuffledAndATappedSongIsAlwaysFirst() async throws {
+        let model = try await signedInModel()
+        let car = FakeCarInterface()
+        let controller = CarPlayController(interfaceController: car, library: CarPlayLibraryAdapter(model: model),
+                                           player: model.player)
+        defer { controller.disconnect() }
+        let many = (0..<12).map { Song(id: "m\($0)", title: "T", artist: "A", album: "B", duration: 60) }
+        model.player.setShuffled(true)
+        var firsts = Set<String>()
+        for _ in 0..<30 {
+            controller.perform(.play(.songs(many, startAt: nil)))
+            firsts.insert(model.player.queue.current?.song.id ?? "")
+        }
+        #expect(firsts.count > 1, "a Play row has no chosen song")
+        for i in [3, 7, 0, 11] {
+            controller.perform(.play(.songs(many, startAt: i)))
+            #expect(model.player.queue.current?.song.id == "m\(i)")
+        }
     }
 }

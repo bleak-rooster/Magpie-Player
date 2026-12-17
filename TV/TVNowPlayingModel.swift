@@ -61,13 +61,14 @@ final class TVNowPlayingModel {
     /// touched.
     /// `scrobbleRule`: Round 32 T4 fix round 1 (I2): when a play counts, the rule copied from the iPhone (D478).
     init(quality: StreamQuality, engine: (any PlaybackEngine)? = nil, scrobbler: any Scrobbler = TVNoScrobbles(),
-         scrobbleRule: @escaping () -> ScrobbleRule = { .standard }, publishesToSystem: Bool = true) {
+         scrobbleRule: @escaping () -> ScrobbleRule = { .standard }, modes: PlaybackModeStore = .memory(),
+         publishesToSystem: Bool = true) {
         let qualityBox = QualityBox(quality)
         self.quality = qualityBox
         player = Player(engine: engine ?? AVQueueEngine(),
                         scrobbler: scrobbler,
                         urls: NavidromeStreamURLs(box: clients, quality: qualityBox),
-                        scrobbleRule: scrobbleRule)
+                        scrobbleRule: scrobbleRule, modes: modes)
         // Fix round 1 (M1): a scrub marker seeks only the song it was placed on.
         scrub.currentEntry = { [weak player] in player?.queue.current?.id }
         // Round 33 N1 (D510): a read on the session's current client (nil signed out: no lyrics).

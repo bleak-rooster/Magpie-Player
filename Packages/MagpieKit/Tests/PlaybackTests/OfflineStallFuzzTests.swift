@@ -68,7 +68,7 @@ import Testing
             engine.willReport(event)
             player.handle(event)
         }
-        func currentURL() -> URL? { player.queue.current.flatMap { c in engine.items.first { $0.0 == c.id }?.1 } }
+        func currentURL() -> URL? { player.queue.current.flatMap { engine.playingURL(for: $0.id) } }
         func switchTo(offline now: Bool, manual: Bool) {
             if now {
                 if !offline, !manual, let c = player.queue.current, currentURL()?.isFileURL == false, player.isPlaying {
