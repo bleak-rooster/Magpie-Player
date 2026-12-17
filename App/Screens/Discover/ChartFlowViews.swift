@@ -97,7 +97,7 @@ struct ChartFlowControl: View {
 }
 
 /// Create flow / Edit flow: "Songs: N" (a stepper, with quick picks Top 10, 20, 25, 50, 100 up to the chart's length),
-/// then Create, or Save, Refresh now and Remove flow. Every send is the owner's tap.
+/// then Save, Refresh now and Remove flow (making one is Make a live playlist's, D635). Every send is the owner's tap.
 struct ChartFlowSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -163,7 +163,7 @@ struct ChartFlowSheet: View {
                 }
             }
             .disabled(working)
-            .navigationTitle(flow == nil ? DiscoverPagesCopy.createFlowTitle : DiscoverPagesCopy.editFlow)
+            .navigationTitle(DiscoverPagesCopy.editFlow)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -173,9 +173,6 @@ struct ChartFlowSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     if working {
                         ProgressView()
-                    } else if flow == nil {
-                        Button(DiscoverPagesCopy.create) { Task { await run { try await model.createChartFlow(page, count: count) } } }
-                            .accessibilityIdentifier("chart-flow-create")
                     } else {
                         Button(DiscoverPagesCopy.save) { Task { await run { try await model.resizeChartFlow(page, count: count) } } }
                             .disabled(count == flow?.count)
