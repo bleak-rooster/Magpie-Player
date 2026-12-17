@@ -56,7 +56,7 @@ struct PlaylistMoreMenu: View {
                 let startsQueue = model.player.queue.current == nil
                 model.player.addToEnd(songs)
                 model.keepPlaying.noteAdded(songs, atEnd: true, model: model)   // Round 41 A4 (D616)
-                if startsQueue { model.keepPlaying.noteStarted(playlistId: playlist.id, model: model) }   // D619
+                if startsQueue { model.keepPlaying.noteStarted(from: .playlist(playlist.id), model: model) }   // D619
             }
             .disabled(songs.isEmpty)
         case .addToPlaylist:

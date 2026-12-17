@@ -249,14 +249,15 @@ struct PlayShuffleButtons: View {
     var recent: RecentPlay?
     /// Round 41 A4 (D619): on a Discover page.
     var fromDiscover = false
+    @Environment(\.queueOrigin) private var origin
 
     var body: some View {
         PlayShuffleActions(disabled: songs.isEmpty) {
             model.noteRecentlyPlayed(recent)
-            model.play(songs, startAt: nil, fromAurral: fromDiscover)   // Round 42 (D631): a Play button chooses no song
+            model.play(songs, startAt: nil, from: fromDiscover ? .discover : origin)   // Round 42 (D631): a Play button chooses no song
         } shuffle: {
             model.noteRecentlyPlayed(recent)
-            model.play(songs, startAt: nil, shuffle: .once, fromAurral: fromDiscover)
+            model.play(songs, startAt: nil, shuffle: .once, from: fromDiscover ? .discover : origin)
         }
     }
 }

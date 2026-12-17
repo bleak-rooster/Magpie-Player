@@ -301,6 +301,58 @@ import Testing
         #expect(keeper.origin == .aurral && rig.queue == ["s3", "s4"])
     }
 
+    /// Fix round 1 (I2): one song swiped, or added from its menu, onto an idle player starts a queue: the page's.
+    @Test(arguments: [true, false]) func oneSongFromAnAurralPageStartsAnAurralQueue(swiped: Bool) async throws {
+        try await rig.signedIn()
+        defer { rig.model.signOut() }
+        rig.files.withLock { $0 = ["flow": "/data/_playlists/flow.m3u", "mine": ""] }
+        func add(_ n: Int, _ placement: QueuePlacement, from: QueueOrigin?) async {
+            let song = KeepPlayingRig.songs(n...n)[0]
+            if swiped {
+                rig.model.performSwipe(placement == .next ? .playNext : .addToQueue, on: song, from: from)
+            } else {
+                rig.model.perform(QueueMenu.items.first { $0.placement == placement }!, on: song, from: from)
+            }
+            if !player.isPlaying { player.toggle() }
+            await keeper.settle()
+        }
+        for (n, origin) in [(1, QueueOrigin.discover), (2, .playlist("flow"))] {
+            player.play([], startAt: 0)
+            await add(n, n == 1 ? .end : .next, from: origin)
+            #expect(keeper.origin == .aurral && rig.queue == ["s\(n)"] && rig.asked.isEmpty)
+        }
+        player.play([], startAt: 0)
+        await add(3, .end, from: .playlist("mine"))
+        #expect(keeper.origin == .own && rig.upcoming.count == 10)
+        // Into a queue already there, it changes nothing about whose that is.
+        await add(4, .end, from: .discover)
+        #expect(keeper.origin == .own && rig.upcoming.first == "s4")
+    }
+
+    /// Fix round 1 (I3): Downloads' page of a playlist names it for keep playing, and not for Quick access.
+    @Test func aDownloadedPlaylistIsNamed() async throws {
+        try await rig.signedIn()
+        defer { rig.model.signOut() }
+        rig.files.withLock { $0 = ["flow": "/data/_playlists/flow.m3u"] }
+        rig.model.play(KeepPlayingRig.songs(1...2), startAt: 0, from: .playlist("flow"))
+        #expect(rig.model.quickAccessArm == nil)
+        await keeper.settle()
+        #expect(keeper.origin == .aurral && rig.asked.isEmpty)
+        rig.model.play(KeepPlayingRig.songs(1...2), startAt: 0, from: .playlist("unread"))
+        await keeper.settle()
+        #expect(keeper.origin == .unknown && rig.asked.isEmpty)
+        func source(_ path: String) throws -> String {
+            try String(contentsOf: LrcLibHostAuditTests.root.appending(path: "App/Screens/" + path), encoding: .utf8)
+        }
+        let page = try source("Playlist/PlaylistView.swift")
+        #expect(page.contains("model.play(songs, startAt: index, from: .playlist(playlistId))"))
+        #expect(page.contains(".environment(\\.queueOrigin, .playlist(playlistId))"), "its Play buttons, menus and swipes")
+        #expect(try source("Discover/DiscoverPlaylistView.swift").contains(".environment(\\.queueOrigin, .discover)"))
+        #expect(try source("Shared/QueueMenus.swift").contains("model.perform(item, on: song, from: origin)"))
+        #expect(try source("Shared/QueueActions.swift").contains("model.performSwipe(action, on: song, from: origin)"))
+        #expect(try source("Album/AlbumView.swift").components(separatedBy: "from: fromDiscover ? .discover : origin").count == 3)
+    }
+
     /// Every play on those pages says so: Trending's No. 1, a chart's Play and rows (genre charts and editorial lists too),
     /// and a Discover playlist's page. (In the car Discover is playlists only, named by `noteFlowPlayed`.)
     @Test func everyDiscoverPagePlaysAsDiscover() throws {
@@ -507,7 +559,35 @@ import Testing
         #expect(rig.upcoming == ["x1", "s2", "s3", "s4"] + KeepPlayingRig.ids("x", 2...7))
     }
 
+    /// Fix round 1 (M3): what an Automix replaced wasn't turned down by the user.
+    @Test func songsAnAutomixReplacedMayComeAgain() async throws {
+        try await rig.signedIn()
+        defer { rig.model.signOut() }
+        play(1...1)
+        await keeper.settle()
+        player.replaceUpcoming(with: KeepPlayingRig.songs(2...2))
+        await keeper.settle()
+        #expect(rig.upcoming == ["s2"] + KeepPlayingRig.ids("x", 1...9))
+    }
+
     // MARK: - The end of the queue
+
+    /// Fix round 1 (M1): the song ends at the very moment its answer lands: it was heard, not skipped.
+    @Test func aSongThatEndsAsTheAnswerLandsWasHeard() async throws {
+        try await rig.signedIn()
+        defer { rig.model.signOut() }
+        var ended = false
+        let start = rig.clock
+        keeper.now = { [rig] in
+            let found = rig.library.inner.requests.contains { $0.url?.path.hasSuffix("/api/song") == true && ($0.url?.query() ?? "").contains("id=x1&") }
+            if found, !ended { ended = true; rig.songEnds() }
+            return start
+        }
+        play(1...1)
+        await keeper.settle()
+        #expect(ended && player.isPlaying && player.queue.current?.song.id == "x1")
+        #expect(keeper.heard == ["s1"] && keeper.skipped.isEmpty)
+    }
 
     private func holdAndEnd() async -> AnswerGate {
         let gate = AnswerGate()

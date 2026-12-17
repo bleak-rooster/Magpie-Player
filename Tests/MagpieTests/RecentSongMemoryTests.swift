@@ -1,5 +1,6 @@
 import AudioMuseKit
 import Foundation
+import os
 import Testing
 @testable import Magpie
 
@@ -53,6 +54,32 @@ import Testing
         again.signOut()
         await rig.keeper.settle()
         #expect(!FileManager.default.fileExists(atPath: file.url.path))
+    }
+
+    /// Fix round 1 (M4): written off the main thread, in order, and nothing after sign-out has removed the file.
+    @Test func writtenInOrderAndNeverAfterSignOut() async throws {
+        let rig = KeepPlayingRig()
+        let model = try await rig.signedIn()
+        let scope = try #require(model.navidromeScope), file = RecentSongStore(root: rig.tmp, scope: scope)
+        let writes = OSAllocatedUnfairLock<[(main: Bool, last: String?)]>(initialState: [])
+        rig.keeper.writer.write.withLock {
+            $0 = { memory, store in
+                writes.withLock { $0.append((Thread.isMainThread, memory.plays.last?.id)) }
+                store.save(memory)
+            }
+        }
+        model.play(KeepPlayingRig.songs(1...12), startAt: 0)
+        for _ in 0..<3 { rig.sounds(); rig.keeper.evaluate(); rig.songEnds() }
+        await rig.keeper.writer.flush()
+        #expect(writes.withLock { $0.map(\.last) } == ["s1", "s2", "s3"] && writes.withLock { $0.allSatisfy { !$0.main } })
+        // A write still waiting its turn when the account signs out.
+        let held = DispatchSemaphore(value: 0)
+        rig.keeper.writer.queue.async { held.wait() }
+        rig.sounds(); rig.keeper.evaluate()
+        model.signOut()
+        held.signal()
+        await rig.keeper.writer.flush()
+        #expect(writes.withLock { $0.count } == 3 && !FileManager.default.fileExists(atPath: file.url.path))
     }
 
     @Test func nothingIsKeptWithoutAConnection() async throws {

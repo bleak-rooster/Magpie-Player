@@ -18,7 +18,7 @@ enum QueueMenu {
 }
 
 extension AppModel {
-    func perform(_ item: QueueMenu.Item, on song: Song) { place([song], item.placement) }
+    func perform(_ item: QueueMenu.Item, on song: Song, from: QueueOrigin? = nil) { place([song], item.placement, from: from) }
 
     func perform(_ item: QueueMenu.Item, on collection: CollectionRef) { askToQueue(collection, item.placement) }
 
@@ -46,12 +46,13 @@ extension AppModel {
 /// Group 1 of a song's long-press menu.
 struct SongQueueMenuItems: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.queueOrigin) private var origin   // Round 41 A4 (D619)
     let song: Song
 
     var body: some View {
         Section {
             ForEach(QueueMenu.items) { item in
-                Button(item.title, systemImage: item.symbol) { model.perform(item, on: song) }
+                Button(item.title, systemImage: item.symbol) { model.perform(item, on: song, from: origin) }
             }
         }
     }

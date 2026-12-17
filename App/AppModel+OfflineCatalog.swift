@@ -10,6 +10,9 @@ extension AppModel {
     /// What's on the phone now (empty when signed out).
     var offlineCatalog: OfflineCatalog {
         get async {
+            #if DEBUG
+            offlineCatalogBuilds += 1
+            #endif
             guard let store = downloads?.store else { return OfflineCatalog(entries: [], playlists: []) }
             return OfflineCatalog(entries: await store.entries(), playlists: await store.playlists(),
                                   records: await store.records())   // Round 28 O2: pages read online (D331)
@@ -143,6 +146,15 @@ extension AppModel {
         let total = Set(group.pages.flatMap(\.songIds)).count
         return OfflinePlaylistPage(playlist: playlist, kind: row.item.kind == .playlist ? .sharedPlaylist : .flow,
                                    songs: songs, onPhone: songs.count, total: max(total, songs.count))
+    }
+
+    /// Round 41 A4 fix round 1 (M2; D619): each saved flow's songs on the phone, by playlist id, all from one `catalog` and
+    /// one read of the saved file (`offlineFlowPage` builds the catalogue for each).
+    func savedFlowSongs(on catalog: OfflineCatalog) async -> [String: Set<String>] {
+        guard let snapshot = await savedDiscoverSnapshot() else { return [:] }
+        let onPhone = Set(catalog.songs().map(\.id))
+        return Dictionary(offlineFlowGroups(snapshot).map { ($0.row.playlist.id, Set(Self.onPhoneIds($0.pages, onPhone))) },
+                          uniquingKeysWith: { $0.union($1) })
     }
 
     /// Round 29 B (D363): the saved rows with a page, one per Aurral item (in Discover's order), each with the pages of

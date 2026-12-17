@@ -98,6 +98,22 @@ import Testing
         DiscoverSnapshotFile(root: tmp, scope: try #require(model.aurralFeedsScope)).url
     }
 
+    /// Round 41 A4 fix round 1 (M2): keep playing asks whether a queue is one of Aurral's playlists on the phone; the
+    /// catalogue is built once for all of them.
+    @Test func keepPlayingReadsTheCatalogueOnce() async throws {
+        let model = try await signedIn(sams: true)
+        defer { model.signOut() }
+        model.showEveryonesFlows = true
+        try await openPages(model, ["pl-dw", "pl-sam"])
+        await download(model, ["m-lullaby", "m-ref1", "a-sam1"])
+        model.offlineCatalogBuilds = 0
+        #expect(await model.keepPlaying.isOnPhoneFrom(["pl-dw", "pl-sam"], ["m-lullaby", "m-ref1"], model))
+        #expect(model.offlineCatalogBuilds == 1)
+        #expect(await model.keepPlaying.isOnPhoneFrom(["pl-dw", "pl-sam"], ["a-sam1"], model), "the whole of a one-song flow")
+        #expect(await model.keepPlaying.isOnPhoneFrom(["pl-dw", "pl-sam"], ["m-ref1", "m-ref2"], model) == false)
+        #expect(model.offlineCatalogBuilds == 3)
+    }
+
     // MARK: - Flows offline (D335)
 
     @Test func flows_offlineFromSavedFileOnlyWithADownload() async throws {

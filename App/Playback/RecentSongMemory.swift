@@ -59,3 +59,26 @@ struct RecentSongStore {
         }
     }
 }
+
+/// Round 41 A4 fix round 1 (M4; D618): the memory's writes, off the main actor and in order. `stop` (sign-out, just before the
+/// folder is removed) drops those still waiting and waits out one under way, so none brings the file back.
+final class RecentSongWriter: Sendable {
+    let queue = DispatchQueue(label: "magpie.recent-songs", qos: .utility)
+    /// The write itself (tests watch it).
+    let write = OSAllocatedUnfairLock<@Sendable (RecentSongMemory, RecentSongStore) -> Void>(initialState: { $1.save($0) })
+    /// Bumped by `stop`; held through each write.
+    private let turn = OSAllocatedUnfairLock(initialState: 0)
+
+    func save(_ memory: RecentSongMemory, to store: RecentSongStore) {
+        let mine = turn.withLock { $0 }
+        queue.async { [self] in
+            let write = write.withLock { $0 }
+            turn.withLock { if $0 == mine { write(memory, store) } }
+        }
+    }
+
+    func stop() { turn.withLock { $0 += 1 } }
+
+    /// Tests: everything asked so far is written.
+    func flush() async { await withCheckedContinuation { done in queue.async { done.resume() } } }
+}

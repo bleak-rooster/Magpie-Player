@@ -110,11 +110,12 @@ enum KeepPlayingCopy {
         var failed = false
     }
     @ObservationIgnored private var playing: Playing?
-    @ObservationIgnored private var heard: [String] = []
-    @ObservationIgnored private var skipped: Set<String> = []
+    @ObservationIgnored private(set) var heard: [String] = []
+    @ObservationIgnored private(set) var skipped: Set<String> = []
     @ObservationIgnored private var skippedArtists: [String] = []
     /// Lined-up songs the user took out of the queue: not offered again this session.
     @ObservationIgnored private var turnedDown: Set<String> = []
+    @ObservationIgnored let writer = RecentSongWriter()
     @ObservationIgnored private var memory: (scope: String, songs: RecentSongMemory)?
     /// The entry the queue ran out on, and when.
     @ObservationIgnored private var ranOut: (entry: UUID, at: Date)?
@@ -154,9 +155,9 @@ enum KeepPlayingCopy {
     }
 
     /// The phone just started a queue (`QueueActions`), from `playlistId`'s page or not from a playlist it knows of: exact,
-    /// where a question ("Replace your queue?") may have come between. `fromAurral`: from a Discover page (D619).
-    func noteStarted(playlistId: String?, fromAurral: Bool = false, model: AppModel) {
-        from = (model.player.queueGeneration, playlistId, fromAurral)
+    /// where a question ("Replace your queue?") may have come between. `origin` nil: nobody said.
+    func noteStarted(from origin: QueueOrigin?, model: AppModel) {
+        from = (model.player.queueGeneration, origin?.playlistId, origin?.fromAurral ?? false)
         start = nil
     }
 
@@ -172,9 +173,11 @@ enum KeepPlayingCopy {
     /// The sleep timer went off: nothing starts by itself until something plays again.
     func noteSleepTimerFired() { sleepTimerFired = true }
 
-    /// Sign-out, or another library: this session's listening goes (the memory's file goes with Home's folder).
-    func forget() {
+    /// Sign-out, or another library: this session's listening goes (the memory's file goes with Home's folder at
+    /// sign-out, and nothing is written after).
+    func forget(signingOut: Bool) {
         stopWork()
+        if signingOut { writer.stop() }
         (from, start, playing, memory, ranOut, restUntil, tried) = (nil, nil, nil, nil, nil, nil, nil)
         (lined, places, heard, skipped, skippedArtists, turnedDown) = ([:], [:], [], [], [], [])
         failures = 0
@@ -324,7 +327,7 @@ enum KeepPlayingCopy {
         var songs = remembered(scope, model)
         songs.note(id, now: now())
         memory = (scope, songs)
-        RecentSongStore(root: model.dataDirectory, scope: scope).save(songs)
+        writer.save(songs, to: RecentSongStore(root: model.dataDirectory, scope: scope))
     }
 
     private func remembered(_ scope: String, _ model: AppModel) -> RecentSongMemory {
@@ -344,7 +347,7 @@ enum KeepPlayingCopy {
         let inQueue = Set((player.queue.main + player.queue.upNext).map(\.id))
         for (id, song) in lined where !inQueue.contains(id) {
             lined[id] = nil
-            if !model.queueBuilder.isBuilding { turnedDown.insert(song) }   // an Automix replaced them, not the user
+            if !player.replaced.contains(id) { turnedDown.insert(song) }   // an Automix replaced them, not the user
         }
     }
 
@@ -482,7 +485,9 @@ enum KeepPlayingCopy {
         let player = model.player, carriesOn = player.hasEnded
         player.addToEnd(songs)
         for entry in player.queue.main.suffix(songs.count) { lined[entry.id] = entry.song.id }
-        if carriesOn { player.next() }   // the queue ran out while the answer was on its way (plan decision 23)
+        guard carriesOn else { return }
+        noteListening(model)   // fix round 1 (M1): it ended, perhaps this very moment: heard, not skipped
+        player.next()   // the queue ran out while the answer was on its way (plan decision 23)
     }
 
     /// The queue ran out by itself a moment ago: not by the sleep timer (fired, or fading now), "end of song", a call or
@@ -665,15 +670,14 @@ enum KeepPlayingCopy {
     }
 
     /// Whether `songs` (two or more, or the whole of it) are all in one of `playlists` as the phone has it.
-    private func isOnPhoneFrom(_ playlists: Set<String>, _ songs: Set<String>, _ model: AppModel) async -> Bool {
+    func isOnPhoneFrom(_ playlists: Set<String>, _ songs: Set<String>, _ model: AppModel) async -> Bool {
         guard !playlists.isEmpty, !songs.isEmpty else { return false }
         let catalog = await model.offlineCatalog
-        for id in playlists.sorted() {
-            var held = Set(catalog.songs(inPlaylist: id).map(\.id))
-            if let page = await model.offlineFlowPage(id: id) { held.formUnion(page.songs.map(\.id)) }
-            if songs.isSubset(of: held), songs.count > 1 || held.count == 1 { return true }
+        let saved = await model.savedFlowSongs(on: catalog).filter { playlists.contains($0.key) }
+        return playlists.contains { id in
+            let held = Set(catalog.songs(inPlaylist: id).map(\.id)).union(saved[id] ?? [])
+            return songs.isSubset(of: held) && (songs.count > 1 || held.count == 1)
         }
-        return false
     }
 
     // MARK: - Tests
@@ -682,6 +686,7 @@ enum KeepPlayingCopy {
     func settle() async {
         evaluate()
         while let work { await work.value }
+        await writer.flush()
     }
 
     /// The entries lined up and still to play.

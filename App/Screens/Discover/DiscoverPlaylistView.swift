@@ -81,6 +81,7 @@ struct DiscoverPlaylistView: View {
                     .listRowBackground(Color.clear)
             }
         }
+        .environment(\.queueOrigin, .discover)   // Round 41 A4 (D619)
         // Fix round 2 (N1): keyed on the failure's kind; only a read that got no answer shows the phone's copy.
         .task(id: Self.phoneCopyKey(failed ? pageModel.failure : nil)) {
             phoneCopy = await Self.phoneCopy(model, playlistId: playlistId, failure: failed ? pageModel.failure : nil)
