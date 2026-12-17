@@ -230,7 +230,7 @@ extension CarPlayRows {
             CPRowModel(id: "track.\(i).\(song.id)", title: display(song.title, untitled), detail: duration(song.duration),
                        playing: song.id == playingId, action: .play(.songs(songs, startAt: i)))
         }
-        return [playShuffle(id: "album", detail: songCount(songs.count), play: .songs(songs, startAt: 0), shuffle: .shuffle(songs)),
+        return [playShuffle(id: "album", detail: songCount(songs.count), play: .songs(songs, startAt: nil), shuffle: .shuffle(songs)),
                 CPSectionModel(header: album.artist, rows: tracks)]
     }
 
@@ -246,9 +246,9 @@ extension CarPlayRows {
             return CPRowModel(id: "album.\(album.id)", title: name, detail: album.year.map(String.init),
                               artworkKey: album.coverArtId,
                               action: albumsOpen ? .open(.downloadedAlbum(id: album.id, title: name))
-                                  : .play(.songs(album.songs ?? [], startAt: 0)))
+                                  : .play(.songs(album.songs ?? [], startAt: nil)))
         }
-        return [playShuffle(id: "artist", detail: display(artist.name, unknownArtist), play: .songs(all, startAt: 0),
+        return [playShuffle(id: "artist", detail: display(artist.name, unknownArtist), play: .songs(all, startAt: nil),
                             shuffle: .shuffle(all)),
                 CPSectionModel(header: "Albums", rows: rows)]
     }
@@ -288,7 +288,7 @@ extension CarPlayRows {
         guard !rows.isEmpty else { return state(.empty) }
         let tracks = CPSectionModel(header: nil, rows: rows)
         guard !songs.isEmpty else { return [tracks] }
-        return [playShuffle(id: "madeForYou", detail: songCount(songs.count), play: .songs(songs, startAt: 0),
+        return [playShuffle(id: "madeForYou", detail: songCount(songs.count), play: .songs(songs, startAt: nil),
                             shuffle: .shuffle(songs)), tracks]
     }
 

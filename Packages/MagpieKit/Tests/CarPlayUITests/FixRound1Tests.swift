@@ -20,14 +20,14 @@ import Testing
         let dOpen = CarPlayRows.downloadedArtist(artist, albums: onPhone, albumsOpen: true).flatMap(\.rows)
         #expect(dOpen.last?.action == .open(.downloadedAlbum(id: "al1", title: "X")))
         let dLeaf = CarPlayRows.downloadedArtist(artist, albums: onPhone, albumsOpen: false).flatMap(\.rows)
-        #expect(dLeaf.last?.action == .play(.songs(songs, startAt: 0)))
+        #expect(dLeaf.last?.action == .play(.songs(songs, startAt: nil)))
     }
 
     @Test func madeForYouStartsWithPlayAndShuffle() {
         let outside = ExternalRecording(title: "E", artist: "S", source: .listenBrainz)
         let rows = CarPlayRows.madeForYou([.song(songs[0]), .notYet(outside)], offer: .next, playingId: nil).flatMap(\.rows)
         #expect(rows.prefix(2).map(\.title) == ["Play", "Shuffle"])
-        #expect(rows.prefix(2).map(\.action) == [.play(.songs(songs, startAt: 0)), .play(.shuffle(songs))])
+        #expect(rows.prefix(2).map(\.action) == [.play(.songs(songs, startAt: nil)), .play(.shuffle(songs))])
         let none = CarPlayRows.madeForYou([.notYet(outside)], offer: .next, playingId: nil).flatMap(\.rows)
         #expect(!none.contains { $0.title == "Play" }, "nothing in the library to play")
     }

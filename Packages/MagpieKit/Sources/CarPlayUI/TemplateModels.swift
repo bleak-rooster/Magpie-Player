@@ -63,7 +63,7 @@ public enum CPDestination: Sendable, Hashable {
 
 /// Something to play. Album and artist requests fetch their songs first.
 public enum CPPlayRequest: Sendable, Hashable {
-    case songs([Song], startAt: Int)
+    case songs([Song], startAt: Int?)
     case album(id: String, shuffled: Bool)
     case artistShuffle(id: String)
     /// A subgenre's songs, and a genre group's (Task 23).
@@ -397,11 +397,12 @@ public enum CarPlayRows {
                        playing: song.id == playingId, action: .play(.songs(songs, startAt: i)))
         }
         let detail = (onPhone ? partialDetail(onPhone: songs.count, total: album.songCount) : nil) ?? songCount(songs.count)
-        return [playShuffle(id: "album", detail: detail, play: .songs(songs, startAt: 0),
+        return [playShuffle(id: "album", detail: detail, play: .songs(songs, startAt: nil),
                             shuffle: .album(id: album.id, shuffled: true)),
                 CPSectionModel(header: album.artist, rows: tracks)]
     }
 
+    /// Round 42 fix round 1 (I1): Play has no chosen song (`startAt: nil`), so the remembered Shuffle may start anywhere.
     /// Y2 (2c): the two rows every album, artist and playlist page starts with. Both replace the queue (the car never
     /// asks first, R12): Play in order from the first song, Shuffle shuffled.
     static func playShuffle(id: String, detail: String?, play: CPPlayRequest, shuffle: CPPlayRequest) -> CPSectionModel {
@@ -415,7 +416,7 @@ public enum CarPlayRows {
     public static func playlist(_ playlist: Playlist, songs: [Song], playingId: String?, onPhone: Bool = false) -> [CPSectionModel] {
         guard !songs.isEmpty else { return state(.empty) }
         let detail = (onPhone ? partialDetail(onPhone: songs.count, total: playlist.songCount) : nil) ?? songCount(songs.count)
-        return [playShuffle(id: "playlist", detail: detail, play: .songs(songs, startAt: 0),
+        return [playShuffle(id: "playlist", detail: detail, play: .songs(songs, startAt: nil),
                             shuffle: .shuffle(songs)),
                 CPSectionModel(header: nil, rows: songs.enumerated().map { i, song in
             CPRowModel(id: "track.\(i).\(song.id)", title: display(song.title, untitled), detail: song.artist,
@@ -529,13 +530,13 @@ public enum CarPlayRows {
                 : .album(id: album.id, title: name)
             return CPRowModel(id: "album.\(album.id)", title: name, detail: album.year.map(String.init),
                               artworkKey: album.coverArtId,
-                              action: albumsOpen ? .open(page) : .play(.songs(album.songs ?? [], startAt: 0)))
+                              action: albumsOpen ? .open(page) : .play(.songs(album.songs ?? [], startAt: nil)))
         }
         let songRows = featured.enumerated().map { i, song in
             CPRowModel(id: "song.\(i).\(song.id)", title: display(song.title, untitled), detail: song.album,
                        artworkKey: song.coverArtId, action: .play(.songs(all, startAt: fromAlbums.count + i)))
         }
-        return [playShuffle(id: "artist", detail: display(artist.name, unknownArtist), play: .songs(all, startAt: 0),
+        return [playShuffle(id: "artist", detail: display(artist.name, unknownArtist), play: .songs(all, startAt: nil),
                             shuffle: .shuffle(all)),
                 CPSectionModel(header: "Albums", rows: albumRows),
                 CPSectionModel(header: "Songs on this iPhone", rows: songRows)].filter { !$0.rows.isEmpty }
