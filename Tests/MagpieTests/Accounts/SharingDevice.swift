@@ -51,6 +51,7 @@ import NavidromeKit
     var token: ListenBrainzTokenStore { ListenBrainzTokenStore(keychain: keychain) }
     var aurral: AurralConnectionStore { AurralConnectionStore(keychain: keychain) }
     var slskd: SlskdConnectionStore { SlskdConnectionStore(keychain: keychain) }
+    var audioMuse: AudioMuseConnectionStore { AudioMuseConnectionStore(keychain: keychain) }
 
     /// A launch on this device's stores (nothing resumed).
     func makeModel(protectedDataAvailable: Bool? = nil) -> AppModel {
@@ -61,6 +62,7 @@ import NavidromeKit
                              notifications: false, network: FakeNetwork(.wifi), audioFetcher: FakeFetcher(),
                              protectedDataAvailableAtLaunch: protectedDataAvailable)
         model.slskdStore = slskd
+        model.audioMuseState.store = audioMuse
         model.useSignInSharing(sharing)
         return model
     }
@@ -73,6 +75,7 @@ import NavidromeKit
         try token.save("test-key-listenbrainz")
         try slskd.save(SlskdConnection(base: URL(string: "http://192.168.1.2:5030")!, apiKey: "test-key-slskd"))
         try aurral.save(Self.aurralConnection(username: username, token: aurralToken))
+        try audioMuse.save(AudioMuseConnection(base: URL(string: "http://192.168.1.2:8000")!, username: "jordan", password: "test-key-audiomuse"))
     }
 
     static func aurralConnection(username: String = "jordan", token: String = "aurral-session-token",

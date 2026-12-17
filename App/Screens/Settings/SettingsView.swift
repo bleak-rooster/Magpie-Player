@@ -15,12 +15,14 @@ enum SettingsPage: Hashable {
     /// Round 23 (D192): the optional slskd connection, Soulseek (slskd). Round 24 (D216): its own row, the fifth under
     /// Accounts & Servers (it was a page of Lidarr's).
     case slskd
+    /// Round 41 A2 (D605): the optional AudioMuse-AI connection, the sixth under Accounts & Servers.
+    case audioMuse
     /// Round 13 (Z3): Settings âº CarPlay, the third tab and the car's Home. A top-level row since Z1's Accounts &
     /// Servers rework made room (it first opened from Home & Library).
     case carPlay
 
     /// Round 13 item 14: the Accounts & Servers section, near the top, in this order. Round 24 (D216): slskd fifth.
-    static let accountsAndServers: [SettingsPage] = [.account, .lidarr, .aurral, .listenBrainz, .slskd]
+    static let accountsAndServers: [SettingsPage] = [.account, .lidarr, .aurral, .listenBrainz, .slskd, .audioMuse]
     /// The pages under it, on this device.
     static var preferences: [SettingsPage] { preferences(on: DeviceCopy.current) }
 
@@ -119,6 +121,8 @@ struct SettingsView: View {
             SettingsServiceRow(title: SettingsCopy.listenBrainz, symbol: "chart.bar", summary: SettingsSummaries.listenBrainz(model))
         case .slskd:   // Round 24 (D216)
             SettingsServiceRow(title: SlskdCopy.title, symbol: "point.3.connected.trianglepath.dotted", summary: SlskdCopy.rowSummary(model))
+        case .audioMuse:   // Round 41 A2 (D605)
+            SettingsServiceRow(title: AudioMuseCopy.title, symbol: AudioMuseCopy.symbol, summary: AudioMuseCopy.rowSummary(model))
         case .playback:
             SettingsRow(title: "Playback", symbol: "play.circle",
                         summary: SettingsSummary(PlaybackSettingsView.summary(model.preferences.playback)))
@@ -156,6 +160,7 @@ struct SettingsView: View {
         case .findsSetup: FindsSetupView()
         case .setUpChecklist: FinishSettingUpView(dismissSettings: { dismiss() })   // Round 36 F1 (D560)
         case .slskd: SlskdSettingsView()
+        case .audioMuse: AudioMuseSettingsView()
         }
     }
 
@@ -176,6 +181,7 @@ struct SettingsView: View {
         case .findsSetup: "settings-finds"
         case .setUpChecklist: "settings-finish-setting-up"
         case .slskd: "settings-slskd"
+        case .audioMuse: "settings-audiomuse"
         }
     }
 }
