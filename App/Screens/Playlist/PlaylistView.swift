@@ -188,7 +188,7 @@ struct PlaylistView: View {
         }
         if !fromPhone, !model.isOffline, page.source == .server { ComingRows(playlistId: page.playlist.id) }   // R14 A3
         // Round 41 A3 (D608): songs that would fit, the server's page only; the + only where the playlist can be changed.
-        if !fromPhone, !model.isOffline, page.source == .server {
+        if !fromPhone, !model.isOffline, page.source == .server, model.suggestionsOffered {
             SuggestedSongs(playlist: page.playlist, songs: songs, editable: editable)
         }
         Color.clear.frame(height: Tokens.Spacing.l)

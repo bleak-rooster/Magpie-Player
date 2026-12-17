@@ -22,12 +22,15 @@ struct SuggestedSongs: View {
 
     var body: some View {
         let entry = model.suggestionEntry(for: playlist.id)
-        Group {
-            if model.suggestionsOffered, songs.isEmpty {
+        VStack(spacing: 0) {
+            if songs.isEmpty {
                 if editable { note(SuggestionCopy.emptyPlaylist, id: "suggest-empty") }
-            } else if model.suggestionsOffered, proven {
+            } else if proven {
                 section(entry)
             }
+            // Always there (one point high): a row that shows nothing is never made, and then nothing would start the
+            // section when it scrolls into view.
+            Color.clear.frame(height: 1).accessibilityHidden(true)
         }
         // Started when the section scrolls into view (a lazy row), and again after a pull to refresh (`generation`) or
         // when the playlist's songs change; its sets are kept, so a re-read after an add never rebuilds them.
