@@ -44,7 +44,7 @@ extension AppModel {
         guard !list.isEmpty else { return }
         queueBuilder.cancel()
         let asked = queueActions.pendingReplace?.id
-        play(list, startAt: 0)   // "Ask before replacing the queue" applies, as to any tap to play
+        play(list, startAt: nil)   // "Ask before replacing the queue" applies, as to any tap to play
         let question = queueActions.pendingReplace.flatMap { $0.id == asked ? nil : $0.id }
         guard !request.complete, !isOffline, list.count < TopSongsToPlay.limit else { return }
         queueBuilder.start { [weak self] generation in

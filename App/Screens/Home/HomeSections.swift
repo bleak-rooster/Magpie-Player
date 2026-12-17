@@ -160,7 +160,7 @@ struct QuickAccessGrid: View {
             return
         }
         model.noteRecentlyPlayed(play)
-        shuffled ? model.shuffle(songs) : model.play(songs, startAt: 0)
+        shuffled ? model.shuffle(songs) : model.play(songs, startAt: nil)
     }
 }
 

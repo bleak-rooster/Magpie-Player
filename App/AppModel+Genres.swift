@@ -93,9 +93,10 @@ extension AppModel {
         try await groupSongs(in: try await genreGroup(groupId)?.genres ?? [])
     }
 
-    /// `groupSongs` for a group's genres already in hand: the songs of `groupSongsInFetchOrder`, shuffled.
+    /// `groupSongs` for a group's genres already in hand: the songs of `groupSongsInFetchOrder`. Round 42 (D633): not shuffled
+    /// here; the group's Shuffle is a `.once` play and the player shuffles it, once.
     func groupSongs(in genres: [Genre]) async throws -> [Song] {
-        try await groupSongsInFetchOrder(genres).shuffled()
+        try await groupSongsInFetchOrder(genres)
     }
 
     /// Up to `groupSongCap` songs taken from each genre in turn (round-robin, so one big genre can't crowd out the

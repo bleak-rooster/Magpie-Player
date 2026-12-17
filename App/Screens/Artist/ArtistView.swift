@@ -262,7 +262,7 @@ struct ArtistView: View {
     static func play(_ page: Page, model: AppModel, shuffled: Bool) {
         let songs = phoneSongs(page)
         guard !songs.isEmpty else { return }
-        shuffled ? model.shuffle(songs) : model.play(songs, startAt: 0)
+        shuffled ? model.shuffle(songs) : model.play(songs, startAt: nil)
     }
 
     /// Round 28 O3 (D341): "Also on this phone" (fix round 1, design M8): the artist's songs on albums that aren't theirs
@@ -482,7 +482,7 @@ struct ArtistView: View {
             AccessibilityNotification.Announcement(playError ?? "").post()
             return
         }
-        shuffled ? model.shuffle(songs) : model.play(songs, startAt: 0)
+        shuffled ? model.shuffle(songs) : model.play(songs, startAt: nil)
     }
 }
 

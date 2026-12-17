@@ -140,9 +140,9 @@ struct GenreGroupView: View {
         shuffleError = nil
         defer { shuffling = false }
         do {
-            let songs = try await model.groupSongs(in: genres)   // already shuffled
+            let songs = try await model.groupSongs(in: genres)
             if songs.isEmpty { shuffleError = model.isOffline ? OfflineCopy.notOnPhone : "No songs in this group." }
-            model.play(songs, startAt: 0)
+            model.shuffle(songs)   // Round 42 (D633): the player shuffles, once
         } catch {
             shuffleError = BrowseErrorCopy.message(for: error)
         }

@@ -261,4 +261,41 @@ private func songsJSON(_ ids: [String]) -> String {
         controller.start([song("a"), song("b")], at: 0, shuffled: false)
         #expect(ids(model).current == "a" && model.queueActions.pendingReplace == nil)
     }
+
+    /// Round 42 (D631): the answer to "Replace your queue?" plays the kind of play that was asked for.
+    @Test func theConfirmationKeepsTheKindOfPlay() async throws {
+        let model = try await signedIn()
+        defer { tearDown(model) }
+        model.updatePreferences { $0.playback.askBeforeReplacingQueue = true }
+        model.play([song("1"), song("2"), song("3")], startAt: 0)
+        let many = (0..<10).map { song("m\($0)") }
+
+        model.shuffle(many)
+        model.answer(try #require(model.queueActions.pendingReplace), .replace)
+        #expect(model.player.isShuffled, "a Shuffle button's play is shuffled once confirmed")
+        #expect(model.player.queue.main.count == 10 && model.player.queue.main.map(\.song.id) != many.map(\.id))
+        #expect(!model.player.rememberedModes.shuffle, "and nothing is remembered")
+
+        model.play(many, startAt: 4)
+        model.answer(try #require(model.queueActions.pendingReplace), .replace)
+        #expect(!model.player.isShuffled && ids(model).current == "m4", "an ordinary play returns to the remembered mode (off)")
+    }
+
+    /// Round 42 (D632): the car obeys the remembered Shuffle and a Shuffle row changes nothing remembered.
+    @Test func theCarObeysAndNeverSavesAOneOffShuffle() async throws {
+        let model = try await signedIn()
+        defer { tearDown(model) }
+        model.player.setShuffled(true)
+        let controller = CarPlayController(interfaceController: FakeCarInterface(), library: CarPlayLibraryAdapter(model: model),
+                                           player: model.player)
+        defer { controller.disconnect() }
+        let many = (0..<10).map { song("m\($0)") }
+        controller.start(many, at: 3, shuffled: false)
+        #expect(ids(model).current == "m3" && model.player.isShuffled)
+        model.player.setShuffled(false)
+        controller.start(many, at: nil, shuffled: true)
+        #expect(model.player.isShuffled && !model.player.rememberedModes.shuffle)
+        controller.start(many, at: 2, shuffled: false)
+        #expect(!model.player.isShuffled && model.player.queue.main.map(\.song.id) == many.map(\.id))
+    }
 }

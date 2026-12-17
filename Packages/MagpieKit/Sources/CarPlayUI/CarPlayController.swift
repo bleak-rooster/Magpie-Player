@@ -330,7 +330,7 @@ public final class CarPlayController: NSObject {
             Task {
                 do {
                     let album = try await library.album(id: id)
-                    start(album.songs ?? [], at: 0, shuffled: shuffled)
+                    start(album.songs ?? [], at: nil, shuffled: shuffled)
                 } catch {
                     showUnavailable(error)
                 }
@@ -339,7 +339,7 @@ public final class CarPlayController: NSObject {
             let shuffled = if case .artistShuffle = request { true } else { false }
             Task {
                 do {
-                    start(try await artistSongs(id), at: 0, shuffled: shuffled)
+                    start(try await artistSongs(id), at: nil, shuffled: shuffled)
                 } catch {
                     showUnavailable(error)
                 }
@@ -349,14 +349,11 @@ public final class CarPlayController: NSObject {
         }
     }
 
-    func start(_ songs: [Song], at index: Int, shuffled: Bool) {
+    /// Round 42 (D632): a tapped song passes its `index`; a Play row passes nil (no chosen song); a Shuffle row is a
+    /// one-off shuffled play. The player applies the remembered Shuffle, so the car obeys it and never saves it here.
+    func start(_ songs: [Song], at index: Int?, shuffled: Bool) {
         guard !songs.isEmpty else { return }
-        if shuffled {
-            player.play(songs, startAt: Int.random(in: songs.indices))
-            player.setShuffled(true)
-        } else {
-            player.play(songs, startAt: min(max(index, 0), songs.count - 1))
-        }
+        player.play(songs, startAt: index.map { min(max($0, 0), songs.count - 1) }, shuffle: shuffled ? .once : .remembered)
         showNowPlaying()
     }
 

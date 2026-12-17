@@ -56,7 +56,7 @@ struct GenreView: View {
         VStack(spacing: Tokens.Spacing.s) {
             ActionBar {
                 PlayShuffleActions(disabled: fetchingSongs) {
-                    Task { await withSongs { model.play($0, startAt: 0) } }
+                    Task { await withSongs { model.play($0, startAt: nil) } }
                 } shuffle: {
                     Task { await withSongs { model.shuffle($0) } }
                 }

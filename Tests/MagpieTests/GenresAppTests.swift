@@ -100,17 +100,17 @@ private func query(_ request: URLRequest, _ name: String) -> String? {
         #expect(try await model.groupAlbums("rock").map(\.id) == ["a1", "a2", "a3"])
     }
 
-    @Test func groupSongsCappedAt500AndShuffled() async throws {
+    @Test func groupSongsCappedAt500InFetchOrder() async throws {
         let model = try await signedInModel(fetcher: FakeFetcher())
         let songs = try await model.groupSongs("rock")
         #expect(songs.count == 500 && Set(songs.map(\.id)).count == 500)
         // Fix round 1: round-robin across the genres (server order: Indie Rock, then Alt Rock), 250 from each, then
-        // shuffled: the order differs from the order fetched.
+        // Round 42 (D633): in that fetch order; the Shuffle button's play shuffles them once, in the player.
         let fetched = (0..<250).flatMap { ["ir\($0)", "ar\($0)"] }
         let page = try #require(try await model.genreGroup("rock"))
         #expect(try await model.groupSongsInFetchOrder(page.genres).map(\.id) == fetched)
         #expect(Set(songs.map(\.id)) == Set(fetched))
-        #expect(songs.map(\.id) != fetched, "shuffled")
+        #expect(songs.map(\.id) == fetched, "not shuffled here: the player shuffles once")
     }
 
     @Test func genreSongsKeepServerOrder() async throws {
