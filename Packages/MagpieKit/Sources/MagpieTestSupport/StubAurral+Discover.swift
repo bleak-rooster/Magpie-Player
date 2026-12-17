@@ -366,7 +366,7 @@ public extension StubAurral {
                     return (t, a, d)
                 }
                 addSynced(id: StubAurral.syncedId(p[3]), name: p[3] == "1313616925" ? "Top Australia" : "Indie Pop Picks", owner: user.id,
-                          songs: songs.map { (title: $0.0, artist: $0.1, durationMs: $0.2) })
+                          externalId: p[3], songs: songs.map { (title: $0.0, artist: $0.1, durationMs: $0.2) })
             }
             if p.count == 7, p[2] == "shared-playlists", p[6] == "research" { retryJob(p[5]) }
             discover.withLock { d in

@@ -75,6 +75,15 @@ public struct AurralFlow: Sendable, Equatable, Hashable {
     /// Round 29 A (owner, 2026-11-23): the Aurral users a static playlist is shared with (`members[].id`, Aurral 3),
     /// at most 100; empty when none or not said. (D352)
     public var memberUserIds: [Int] = []
+    /// Round 40 A1 (owner, 2026-12-15): the chart a synced import follows (`importSource.externalId`, Aurral 3; a Deezer
+    /// playlist id, 1–20 digits, a string or a whole number); nil when absent, odd, or on 2.13, whose status doesn't
+    /// send it. (D584)
+    public var importExternalId: String?
+    /// Round 40 A1: Aurral keeps the import in sync by itself (`importSource.syncEnabled`, a JSON `true` only). (D584)
+    public var syncEnabled = false
+    /// Round 40 A1: when its songs last changed (`updatedAt`, ms since 1970 or ISO 8601; Aurral moves it only when the
+    /// content changes). Nil when absent or out of range. (D584)
+    public var updatedAt: Date?
 
     public init(id: String, name: String, enabled: Bool = true, ownerUserId: Int? = nil, ownerUsername: String? = nil,
                 size: Int? = nil, nextRunAt: Date? = nil, lastRunAt: Date? = nil) {
@@ -203,6 +212,12 @@ public struct AurralStatus: Sendable, Equatable {
                                       nextRunAt: date(f.string("nextRunAt")), lastRunAt: date(f.string("lastRunAt")))
                 flow.autoDownload = f.bool("autoDownload")
                 flow.importProvider = f.dict("importSource")?.string("provider").map { String($0.prefix(64)) }
+                // Round 40 A1 (D584): the chart a synced import follows, whether Aurral keeps it, when it last changed.
+                if let source = f.dict("importSource") {
+                    flow.importExternalId = source.idText("externalId").flatMap { AurralRoute.isDigits(Substring($0), max: 20) ? $0 : nil }
+                    flow.syncEnabled = source.bool("syncEnabled") == true
+                }
+                flow.updatedAt = stamp(f, "updatedAt")
                 flow.sourceName = f.string("sourceName").map { String($0.prefix(64)) }
                 flow.createdAt = stamp(f, "createdAt")   // round 29 A (D352)
                 flow.sourceFlowId = f.idText("sourceFlowId")

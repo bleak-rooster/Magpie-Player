@@ -57,6 +57,10 @@
 #       (`POST /api/library/downloads/track`), a song's stop and try again (`POST /api/playlists/jobs/:id/cancel`,
 #       `/retry`) and an album's stop (`POST /api/library/albums/:id/cancel`), each once on the owner's tap (stop and try
 #       again only on the user's own requests), sent only from AurralKit/AurralClient+Requests.swift. Pinned below.
+#   Packages/MagpieKit/Sources/AurralKit/AurralClient.swift  G1 allowlist: aurral live charts
+#       Round 40 A1 (D586): Update now on a live chart Aurral keeps, `POST /api/playlists/static-playlists/:id/sync`
+#       (Aurral 3 only, no body, once on the owner's tap), sent only from AurralKit/AurralClient+LiveCharts.swift.
+#       Pinned below.
 #   Packages/MagpieKit/Tests/RequestsTests/FindsIT.swift  G1 allowlist: devLidarr
 #       Raw requests to the dev Lidarr for IT set-up and clean-up (manual import, removing the test artist), after
 #       TryDevStack verified the host is local and the dev marker matches (G0). Never product code.
@@ -117,6 +121,7 @@ allow=(
   "Packages/MagpieKit/Sources/AurralKit/AurralClient.swift|G1 allowlist: aurral held songs"
   "Packages/MagpieKit/Sources/MagpieTestSupport/StubAurral.swift|G1 allowlist: stub aurral held songs"
   "Packages/MagpieKit/Sources/AurralKit/AurralClient.swift|G1 allowlist: aurral requests"
+  "Packages/MagpieKit/Sources/AurralKit/AurralClient.swift|G1 allowlist: aurral live charts"
   "Tests/MagpieUITests/ChartFlowUITests.swift|G1 allowlist: stub reset"
   "Packages/MagpieKit/Tests/MagpieCoreTests/HTTPTransportTests.swift|RedirectStub"
   "Packages/MagpieKit/Tests/MagpieCoreTests/SharedLoginTransportTests.swift|auth/login"
@@ -141,17 +146,22 @@ clean_lines() {
 # R24H fix round 3 N1: the Lidarr checks read a normalised copy of the product tree, in which a line that starts with
 # `.` or `:` is joined to the line before it (so `gate` / `.send(` or `confinedAs` / `: .trialDelete` across two lines
 # reads as one). `ngrep` greps it and answers with the product's own paths.
-norm_root=""
-ngrep() {
-  if [ -z "$norm_root" ]; then
-    norm_root=$(mktemp -d "${TMPDIR:-/tmp}/check-writes-norm.XXXXXX")
-    while IFS= read -r f; do
-      mkdir -p "$norm_root/$(dirname "$f")"
-      perl -0777 -pe 's/\n[ \t]*(?=[.:])/ /g' "$f" > "$norm_root/$f"
-    done < <(find "${product[@]}" -name '*.swift')
-  fi
-  (cd "$norm_root" && grep -rnE --include='*.swift' "$@" "${product[@]}") || true
-}
+# Round 40 (2026-12-17): the copy is made once, here, in one perl process. Made on first use inside `ngrep`, it was lost
+# with each `$(ngrep …)` subshell: every call made it again (91 of a run's 117 s) and none was ever removed.
+norm_root=$(mktemp -d "${TMPDIR:-/tmp}/check-writes-norm.XXXXXX")
+trap 'rm -rf "$norm_root"' EXIT   # cleanup_norm takes over below
+find "${product[@]}" -name '*.swift' | perl -MFile::Path=make_path -MFile::Basename=dirname -e '
+  my $root = shift @ARGV; my %made;
+  while (my $f = <STDIN>) {
+    chomp $f; my $dir = "$root/" . dirname($f);
+    $made{$dir}++ or make_path($dir);
+    open(my $in, "<", $f) or die "check-writes: $f: $!\n"; local $/; my $t = <$in>; close $in;
+    $t = "" unless defined $t;
+    $t =~ s/\n[ \t]*(?=[.:])/ /g;
+    open(my $out, ">", "$root/$f") or die "check-writes: $root/$f: $!\n"; print {$out} $t; close $out or die "check-writes: $!\n";
+    $/ = "\n";
+  }' "$norm_root"
+ngrep() { (cd "$norm_root" && grep -rnE --include='*.swift' "$@" "${product[@]}") || true; }
 # Round 28 O1 fix round 3 (security SN16): the offline-gate check's copy (og_root) goes with it.
 cleanup_norm() { [ -n "$norm_root" ] && rm -rf "$norm_root"; [ -n "${og_root:-}" ] && rm -rf "$og_root"; return 0; }
 trap cleanup_norm EXIT
@@ -781,7 +791,111 @@ if [ -z "${G1_SRC:-}" ]; then
     grep -qF -- "$want" "$aurral" || { echo "G1: $aurral: the Aurral allow-list changed (missing: $want)" >&2; bad=1; }
   done
   # Round 29 A (D354): 46 routes (round 24's 37 and Aurral 3's nine spellings). Round 29 E4 (D393): and E4's seven, 53.
-  [ "$(grep -cE 'case [0-9] where' "$aurral")" = 53 ] || { echo "G1: $aurral: the Aurral allow-list isn't exactly 53 routes" >&2; bad=1; }
+  # Round 40 A1 (D586): and Update now, 54.
+  [ "$(grep -cE 'case [0-9] where' "$aurral")" = 54 ] || { echo "G1: $aurral: the Aurral allow-list isn't exactly 54 routes" >&2; bad=1; }
+  # Round 40 A1 (owner, 2026-12-15, Q3; D586): Update now on a live chart Aurral keeps. Its case line and verb exactly;
+  # sent once, from exactly its line in AurralClient+LiveCharts.swift (the path from AurralSpelling, no body, the one
+  # call there); asked for outside AurralKit only from App/AppModel+LiveCharts.swift, at most once (A2's Update now).
+  aurral_live="Packages/MagpieKit/Sources/AurralKit/AurralClient+LiveCharts.swift"
+  live_app="App/AppModel+LiveCharts.swift"
+  for want in 'case 4 where rest[0] == "playlists" && rest[1] == "static-playlists" && isPlainId(rest[2]) && rest[3] == "sync": .staticPlaylistSync' \
+              'static let staticPlaylistSyncMethod = "POST"'; do
+    grep -qF -- "$want" "$aurral" || { echo "G1: $aurral: the live chart sync route changed (missing: $want)" >&2; bad=1; }
+  done
+  sends=$(grep -rnF --include='*.swift' 'AurralRoute.staticPlaylistSyncMethod' "${product[@]}" | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' || true)
+  { [ "$(printf '%s\n' "$sends" | grep -c .)" = 1 ] && [ "${sends%%:*}" = "$aurral_live" ]; } ||
+    { echo "G1: the Aurral live chart sync isn't exactly one send in $aurral_live" >&2; bad=1; }
+  for want in '_ = try await ok(method: AurralRoute.staticPlaylistSyncMethod, path: path)' \
+              'guard let path = AurralSpelling.staticPlaylistSync(id: playlistId, contract: contract) else {'; do
+    grep -qxF -- "            $want" "$aurral_live" || grep -qxF -- "        $want" "$aurral_live" ||
+      { echo "G1: $aurral_live: the live chart sync changed (missing: $want)" >&2; bad=1; }
+  done
+  [ "$(grep -cE 'await ok\(' "$aurral_live")" = 1 ] || { echo "G1: $aurral_live: not exactly the one sync call" >&2; bad=1; }
+  if grep -nE 'body:|query:|"api/|"/sync' "$aurral_live" | grep -vE '^[0-9]+:[[:space:]]*//' | grep -q .; then
+    echo "G1: $aurral_live: the live chart sync carries a body or query, or spells a path itself" >&2; bad=1
+  fi
+  live_callers=$(grep -rnE --include='*.swift' 'syncLiveChart[[:space:]]*\(' "${product[@]}" | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' |
+                 grep -vF "$aurral_live:" || true)
+  { [ "$(grep -cE 'syncLiveChart[[:space:]]*\(' "$aurral_live")" = 1 ] &&
+    grep -qxF '    func syncLiveChart(playlistId: String) async throws {' "$aurral_live"; } ||
+    { echo "G1: $aurral_live: the live chart sync is named other than by its one definition" >&2; bad=1; }
+  while IFS= read -r c; do
+    [ -n "$c" ] || continue
+    [ "${c%%:*}" = "$live_app" ] || { echo "G1: Aurral's live chart sync asked for outside $live_app: ${c%%:*}" >&2; bad=1; }
+  done <<< "$live_callers"
+  [ "$(printf '%s\n' "$live_callers" | grep -c .)" -le 1 ] || { echo "G1: Aurral's live chart sync is asked for more than once" >&2; bad=1; }
+  for f in $(grep -rlwE --include='*.swift' 'staticPlaylistSync' "${product[@]}" | sort -u || true); do
+    case "$f" in
+      "$aurral"|"$aurral_live"|Packages/MagpieKit/Sources/AurralKit/AurralSpelling.swift) ;;
+      *) grep -nwE 'staticPlaylistSync' "$f" | grep -vE '^[0-9]+:[[:space:]]*//' | grep -q . &&
+           { echo "G1: Aurral's live chart sync route named outside the Aurral client: $f" >&2; bad=1; } ;;
+    esac
+  done
+  # Round 40 A2 (owner, 2026-12-15; D588–D593): who asks for Aurral's Add flow and the chart flow song sends, counted
+  # per file (outside AurralKit, comments dropped, however spelt: spaced, backticked, taken as a value). Add flow's
+  # client call only in the model's one Add flow (AppModel+DiscoverPlaylists.swift), whose callers are the page's tap,
+  # Make a live playlist and the migration's add (one each); the songs' append and removal only in the chart flow's
+  # send and the live keep-up (one each). And in each live send, its mark is saved before it goes (M6).
+  # Each name is a regex; each allowance is "file=count", looked up literally.
+  for spec in 'addEditorialPlaylist[[:space:]]*\(|App/AppModel+DiscoverPlaylists.swift=1' \
+              'addFlow[[:space:]]*\([[:space:]]*deezerPlaylistId|App/AppModel+DiscoverPlaylists.swift=1 App/Screens/Discover/EditorialViews.swift=1 App/AppModel+LiveCharts.swift=1 App/AppModel+LiveChartMigration.swift=1' \
+              'appendChartFlowSongs|App/AppModel+ChartFlows.swift=1 App/AppModel+LiveCharts.swift=1' \
+              'removeChartFlowSongs|App/AppModel+ChartFlows.swift=1 App/AppModel+LiveCharts.swift=1' \
+              'syncLiveChart|App/AppModel+LiveCharts.swift=1'; do
+    name="${spec%%|*}" allowed="${spec#*|}"
+    for f in $(grep -rlE --include='*.swift' "$name" "${product[@]}" | grep -v '^Packages/MagpieKit/Sources/AurralKit/' || true); do
+      n=$(grep -vE '^[[:space:]]*//' "$f" | grep -oE "$name" | grep -c . || true)
+      want=$(tr ' ' '\n' <<< "$allowed" | awk -F= -v f="$f" '$1 == f { print $2 }')
+      [ "$n" = "${want:-0}" ] || { echo "G1: ${name%%\[*} named $n times in $f (allowed ${want:-0}) (D588–D593)" >&2; bad=1; }
+    done
+  done
+  for pair in "$live_app|private func sendLiveChart(|guard aurralFeeds.markLiveChartLooked(id, at: now) else { return .couldnt }|client.appendChartFlowSongs(playlistId: id, tracks: tracks)" \
+              "App/AppModel+LiveChartMigration.swift|func runLiveChartMigrations(|case .remove(let playlistId):|_ = try await deleteAurralItem(itemId: playlistId, confirmed: item)" \
+              "App/AppModel+LiveChartMigration.swift|func runLiveChartMigrations(|case .add(let deezerPlaylistId):|_ = try await addFlow(deezerPlaylistId: deezerPlaylistId)"; do
+    IFS='|' read -r f fn mark send <<< "$pair"
+    body=$(awk -v fn="$fn" 'index($0, fn) { on = 1 } on { print } on && /^    }$/ { exit }' "$f" 2>/dev/null || true)
+    at_mark=$(grep -nF -- "$mark" <<< "$body" | head -1 | cut -d: -f1 || true)
+    at_send=$(grep -nF -- "$send" <<< "$body" | head -1 | cut -d: -f1 || true)
+    if [ "$f" = "App/AppModel+LiveChartMigration.swift" ]; then
+      save=$(awk -v m="$mark" 'index($0, m) { on = 1; next } on && /noteLiveChartMigration\(LiveChartMigration\.mark\(entry, for: action, at: now\)\)/ { print NR; exit }' <<< "$body" || true)
+      { [ -n "$at_mark" ] && [ -n "$save" ] && [ -n "$at_send" ] && [ "$save" -lt "$at_send" ]; } ||
+        { echo "G1: $f: the migration's step isn't saved before its send ($send) (M6, D592)" >&2; bad=1; }
+    else
+      { [ -n "$at_mark" ] && [ -n "$at_send" ] && [ "$at_mark" -lt "$at_send" ]; } ||
+        { echo "G1: $f: the live keep-up's mark isn't saved before its send (M6, D589)" >&2; bad=1; }
+    fi
+  done
+  # PD10 (D454): the TV never keeps up, migrates or makes a live chart.
+  if [ -d TV ] && grep -rnwE --include='*.swift' 'LiveChartKeepUpPlan|LiveChartMigration|keepLiveChartsUp|makeLive|updateLiveChart' TV | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' | grep -q .; then
+    echo "G1: the TV names a live chart write (PD10, D589)" >&2; bad=1
+  fi
+  # Round 40 A2 fix round 1 (D594). I2: the migration runs only from the live charts' one line of runs (its definition,
+  # and one call each from the status read's run and the tap's); each entry is taken fresh from the book, and its old
+  # flow checked, held and let go in the one send guard, before its step is decided. I1: Make a live playlist checks the
+  # status is the user's whole list before anything it sends. M1: the entries are saved before the owner's answer.
+  live_mig="App/AppModel+LiveChartMigration.swift"
+  for f in $(grep -rlE --include='*.swift' 'runLiveChartMigrations' "${product[@]}" | sort -u || true); do
+    n=$(grep -vE '^[[:space:]]*//' "$f" | grep -oE 'runLiveChartMigrations' | grep -c . || true)
+    case "$f" in "$live_app") want=2 ;; "$live_mig") want=1 ;; *) want=0 ;; esac
+    [ "$n" = "$want" ] || { echo "G1: the live charts' migration is named $n times in $f (allowed $want) (D594)" >&2; bad=1; }
+  done
+  # Each line: file|function|the lines (exact, comments after them aside) that must come in this order in its body.
+  while IFS='|' read -r f fn rest; do
+    body=$(awk -v fn="$fn" 'index($0, fn) { on = 1 } on { print } on && /^    }$/ { exit }' "$f" 2>/dev/null || true)
+    last=0
+    while IFS= read -r want; do
+      at=$(awk -v w="$want" '{ t = $0; sub(/^[[:space:]]+/, "", t) } index(t, w) == 1 { print NR; exit }' <<< "$body" || true)
+      if [ -z "$at" ] || [ "$at" -le "$last" ]; then
+        echo "G1: $f: $fn: missing or out of order: $want (D594)" >&2; bad=1; break
+      fi
+      last="$at"
+    done <<< "$(tr '|' '\n' <<< "$rest")"
+  done <<'PINS'
+App/AppModel+LiveChartMigration.swift|func runLiveChartMigrations(|for id in |guard let entry = aurralFeeds.liveChartBook.migration[id], |guard !chartFlowsSending.contains(id) else { continue }|chartFlowsSending.insert(id)|defer { chartFlowsSending.remove(id) }|let action = LiveChartMigration.next(entry, |case .remove(let playlistId):|case .add(let deezerPlaylistId):
+App/AppModel+LiveChartMigration.swift|func acceptLiveChartMigration(|guard beginLiveChartMigration(entries) else { return }|setLiveChartConsent(.accepted)
+App/AppModel+LiveCharts.swift|func makeLive(|let status = try await client.status()|guard isWholeList(status) else { throw AurralError.decoding }|guard beginLiveChartMigration(|let added = try await addFlow(deezerPlaylistId: deezerId)|let flow = try await createChartFlow(
+App/AppModel+LiveCharts.swift|func isWholeList(|status.userKnown && status.listsComplete && discover.bootstrap?.user != nil
+PINS
   # Round 29 E4 (owner, 2026-11-23, Q10; D392, D393): getting music through Aurral 3, in Aurral only. The seven case
   # lines and the five write verbs exactly; each write sent once, from exactly its line in AurralClient+Requests.swift,
   # with exactly its body; the album and song requests asked only from AppModel+AurralRequests.swift; a song's stop and
@@ -902,6 +1016,7 @@ if [ -z "${G1_SRC:-}" ]; then
         case .aurralJobCancel: Self.jobCancelMethod
         case .aurralJobRetry: Self.jobRetryMethod
         case .aurralAlbumCancel: Self.albumCancelMethod
+        case .staticPlaylistSync: Self.staticPlaylistSyncMethod   // Round 40 A1 (D586)
         }'
   want_authorised='        switch self {
         case .health, .login, .deezerPreview, .imageProxyFile: false
@@ -926,6 +1041,7 @@ if [ -z "${G1_SRC:-}" ]; then
              .staticTrackResearch, .browseShelf, .browseDetail, .browseAdd, .browseLinks: .v2_3x
         case .aurralAlbumRequest, .aurralTrackRequest, .aurralAlbumStatus, .aurralRequests, .aurralJobCancel,
              .aurralJobRetry, .aurralAlbumCancel: .v2_3x   // Round 29 E4 (D393): Aurral 3 only
+        case .staticPlaylistSync: .v2_3x   // Round 40 A1 (D586): Aurral 3 only
         default: nil
         }'
   want_contract_check='        guard let spelling = route(method: method, path: path)?.spelling else { return isAllowed(method: method, path: path) }
@@ -966,6 +1082,11 @@ if [ -z "${G1_SRC:-}" ]; then
     public static func browseAdd(provider: String, id: String, contract: AurralContract) -> String? {
         guard provider == "deezer" else { return nil }
         return browseDetail(provider: provider, id: id, contract: contract).map { $0 + "/library" }
+    }
+
+    public static func staticPlaylistSync(id: String, contract: AurralContract) -> String? {
+        guard contract == .v2_3x, AurralRoute.isPlainId(Substring(id)) else { return nil }
+        return playlists(contract: contract) + "/" + id + "/sync"
     }
 
     static func isBrowseId(provider: String, id: String) -> Bool {
