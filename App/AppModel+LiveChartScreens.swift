@@ -27,7 +27,7 @@ extension AppModel {
         return liveChartProgress(for: chart) == .failed ? .failed : .make
     }
 
-    /// The user's live charts in "Your live charts" order. Fix round 1 (I2, D600): one being deleted stays here, saying
+    /// The user's live charts in "Your live charts" order. Fix round 1 (I2, D635): one being deleted stays here, saying
     /// "Removing it…", until Aurral's status settles it (the words, the follow-up and a lost answer's note live on it).
     var shownLiveCharts: [LiveChart] { liveCharts }
 
@@ -36,7 +36,7 @@ extension AppModel {
     /// A live chart being deleted (queued, not yet gone): its card says so and offers nothing.
     func liveChartIsRemoving(_ live: LiveChart) -> Bool { discover.removing[live.playlistId] != nil }
 
-    /// Fix round 1 (I2, D600): one follow-up for every live chart being deleted: Aurral's status is read, a chart it no
+    /// Fix round 1 (I2, D635): one follow-up for every live chart being deleted: Aurral's status is read, a chart it no
     /// longer lists is gone (D212's rule), and one it still lists after the time D212 allows is back, to Delete again.
     /// Trending's one "Your live charts" section runs this every 5 s while any is being removed.
     func checkLiveChartRemovals() async {

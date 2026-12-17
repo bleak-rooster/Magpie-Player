@@ -333,7 +333,7 @@ struct LiveChartsSection: View {
                 .padding(.horizontal, Tokens.Spacing.margin)
             }
             .accessibilityIdentifier("live-charts-section")
-            // Fix round 1 (I2, D600): the one follow-up for every chart being removed (D212's, as a page's ⋯ does):
+            // Fix round 1 (I2, D635): the one follow-up for every chart being removed (D212's, as a page's ⋯ does):
             // Aurral's status every 5 s until it has settled them.
             .task(id: charts.filter { model.liveChartIsRemoving($0) }.map(\.playlistId)) {
                 while !Task.isCancelled, charts.contains(where: { model.liveChartIsRemoving($0) }) {

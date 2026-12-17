@@ -98,7 +98,7 @@ import Testing
         return try #require(model.shownLiveChart(for: .worldwide))
     }
 
-    /// Fix round 1 (I2, D600): a chart being deleted stays in the card and the row ("Removing it…") until Aurral's status
+    /// Fix round 1 (I2, D635): a chart being deleted stays in the card and the row ("Removing it…") until Aurral's status
     /// settles it, then it is gone and Make a live playlist is back.
     @Test func deleteKeepsTheChartUntilAurralSettlesIt() async throws {
         aurral.useAurral213()

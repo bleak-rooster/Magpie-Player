@@ -175,7 +175,7 @@ import Testing
         #expect(model.chartFlowsSending.isEmpty)
     }
 
-    /// Fix round 1 (M3, D600): when nothing could go and the old flow isn't being sent (here: its step is marked as sent
+    /// Fix round 1 (M3, D635): when nothing could go and the old flow isn't being sent (here: its step is marked as sent
     /// after this status was read, so it waits for a newer one), that is a failure with the failure's words, not "a
     /// refresh is already under way" (only for a flow really being sent: `aFlowBeingSentWaits`).
     @Test func nothingSentAndNotBusyIsAFailure() async throws {
