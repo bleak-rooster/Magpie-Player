@@ -2113,6 +2113,8 @@ App/SlskdConnectionStore.swift|var customMirror: Mirror { Mirror(self, children:
 OGEOF
   og_want_ways_app=$(sort "$og_root/og_want_ways_app")
   cat > "$og_root/og_want_ways_pkg" <<'OGEOF'
+Packages/MagpieKit/Sources/AudioMuseKit/AudioMuseClient.swift|public var customMirror: Mirror { Mirror(self, children: [:]) }
+Packages/MagpieKit/Sources/AudioMuseKit/AudioMuseSession.swift|nonisolated var customMirror: Mirror { Mirror(self, children: [:]) }
 Packages/MagpieKit/Sources/AurralKit/AurralClient.swift|public var customMirror: Mirror { Mirror(self, children: ["": Redactor.sanitize(base)]) }
 Packages/MagpieKit/Sources/AurralKit/AurralImageProxy.swift|guard let file, let data = try? Data(contentsOf: file), data.count <= 4 * 1024 * 1024,
 Packages/MagpieKit/Sources/AurralKit/AurralSession.swift|public var customMirror: Mirror { Mirror(self, children: ["": user.username]) }
