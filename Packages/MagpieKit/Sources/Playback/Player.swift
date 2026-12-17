@@ -276,6 +276,11 @@ public final class Player {
         }
     }
 
+    /// Round 41 A4 (D617): Pause, pressed when the queue has already ended: a late answer doesn't carry the music on.
+    public func stayStopped() {
+        if hasEnded { stoppedOnPurpose = true }
+    }
+
     public func next() {
         let resumes = stoppedOnItsOwn
         // A manual skip is not the song ending: stop after current no longer applies. Turning it off
@@ -1023,11 +1028,13 @@ public final class Player {
     /// Stop after current fired: the next song becomes current without loading or playing, so play starts
     /// it from the top. Nothing next: the end of the queue, as usual.
     private func stopOnNext() {
+        let ended = queue.current?.id
         guard queue.advance() != nil else {
             hasEnded = true
             stoppedOnPurpose = true   // Round 41 A4 (D617)
             return
         }
+        if let ended { leftNaturally = (leftNaturally + [ended]).suffix(50) }   // Round 41 A4 (D618): it played to its end
         position = 0
         duration = queue.current.flatMap { $0.song.duration > 0 ? $0.song.duration : nil }
         lastError = nil

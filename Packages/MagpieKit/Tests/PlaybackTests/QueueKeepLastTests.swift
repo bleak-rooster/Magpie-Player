@@ -89,6 +89,16 @@ import MagpieCore
         #expect(p.movedByHand.isEmpty)
     }
 
+    /// "End of song" lets the song end: it was heard, not skipped.
+    @Test func stopAfterCurrentIsNoSkip() {
+        let (p, _, _) = make()
+        p.play(songs("a", "b"), startAt: 0)
+        let a = p.queue.current!.id
+        p.stopsAfterCurrent = true
+        p.handle(.ended(a))
+        #expect(p.queue.current?.song.id == "b" && !p.isPlaying && p.leftNaturally == [a])
+    }
+
     /// Only a queue that ran out by itself may carry on: not one "end of song" stopped, nor one a call came in on.
     @Test func ranOutOnlyByItself() {
         let (p, _, _) = make()
@@ -106,6 +116,8 @@ import MagpieCore
         p.toggle()
         p.handle(.ended(p.queue.current!.id))
         #expect(p.ranOut)
+        p.stayStopped()
+        #expect(!p.ranOut && p.hasEnded, "Pause, pressed after the end")
         p.addToEnd(songs("b"))
         p.next()
         #expect(p.isPlaying && p.queue.current?.song.id == "b" && !p.ranOut)
