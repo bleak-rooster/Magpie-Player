@@ -1,3 +1,4 @@
+import AurralKit
 import Foundation
 import MagpieCore
 import Testing
@@ -64,5 +65,20 @@ import Testing
         model.appDefaults.removeObject(forKey: AppModel.discoverPlaylistsKey(scope))
         #expect(model.aurralPlaylistsRead == false)
         #expect(await model.playlistSuggestionsProven("fine") == false)
+    }
+
+    /// Security review M2, M3.
+    @Test func statusAloneIsNotARead_andAFilesPlaylistHasNoPlus() async throws {
+        let rig = SuggestionsRig()
+        let model = try await rig.signedIn()
+        model.discover.connection = AurralConnection(base: URL(string: "https://aurral.example")!, username: "jordan")
+        rig.playlist("fine", songs: ["s1"], path: "")
+        rig.playlist("file", songs: ["s1"], path: "/music/playlists/mine.m3u")
+        model.discover.status = AurralStatus(flows: [])
+        #expect(!model.aurralPlaylistsRead, "Aurral answered, but nothing is matched yet")
+        #expect(await model.playlistSuggestionsProven("fine") == false)
+        model.appDefaults.set([String](), forKey: AppModel.discoverPlaylistsKey(try #require(model.navidromeScope)))
+        #expect(await model.playlistSuggestionsProven("fine") && !model.suggestionsState.fileSynced.contains("fine"))
+        #expect(await model.playlistSuggestionsProven("file") && model.suggestionsState.fileSynced.contains("file"))
     }
 }

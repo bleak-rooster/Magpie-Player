@@ -92,4 +92,18 @@ import Testing
         #expect(rig.asked.isEmpty && rig.keeper.line == nil)
         model.signOut()
     }
+
+    /// Security review M5.
+    @Test func disconnectingForgetsIt() async throws {
+        let rig = KeepPlayingRig()
+        let model = try await rig.signedIn()
+        let file = RecentSongStore(root: rig.tmp, scope: try #require(model.navidromeScope))
+        model.play(KeepPlayingRig.songs(1...12), startAt: 0)
+        rig.sounds(); rig.keeper.evaluate()
+        await rig.keeper.writer.flush()
+        #expect(FileManager.default.fileExists(atPath: file.url.path))
+        model.disconnectAudioMuse()
+        await rig.keeper.writer.flush()
+        #expect(!FileManager.default.fileExists(atPath: file.url.path))
+    }
 }

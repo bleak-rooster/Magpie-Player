@@ -46,9 +46,11 @@ extension AppModel {
         discoverPlaylistIds.union(discoverLeftoverIds).union(othersDiscoverPlaylistIds).union(ownAurralPlaylistIds)
     }
 
-    /// Aurral's playlists have been read at least once for this account: read this session, or saved by an earlier read.
+    /// Aurral's playlists have been read AND matched with the library's at least once for this account, this session or
+    /// before. Aurral's status alone isn't enough: it arrives first, while which playlists are Aurral's is still unknown
+    /// (security review M2).
     var aurralPlaylistsRead: Bool {
-        if discover.status != nil || !discover.playlists.isEmpty { return true }
+        if !discover.playlists.isEmpty { return true }
         guard let scope = navidromeScope else { return false }
         return appDefaults.object(forKey: Self.discoverPlaylistsKey(scope)) != nil
     }
@@ -68,6 +70,7 @@ extension AppModel {
         guard session != nil, !isAurralOnly, !isOffline else { return .notProven }
         let file = await playlistFile(of: id)
         if file == .unreadable { return .unreadable }
+        if case .at = file { suggestionsState.fileSynced.insert(id) } else { suggestionsState.fileSynced.remove(id) }
         return NavidromePlaylistProof.allowed(id: id, file: file, aurralIds: suggestionAurralIds,
                                               aurralConnected: aurralSetUp, aurralRead: aurralPlaylistsRead) ? .proven : .notProven
     }

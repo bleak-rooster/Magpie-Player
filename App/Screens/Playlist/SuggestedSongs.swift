@@ -150,7 +150,7 @@ struct SuggestedSongs: View {
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(.isButton)
                 .accessibilityIdentifier("suggest-row-\(index)")
-                if SuggestionSection.showsPlus(editable: editable, source: .server, fromPhone: false) {
+                if SuggestionSection.showsPlus(editable: editable && !model.suggestionsState.fileSynced.contains(playlist.id), source: .server, fromPhone: false) {
                     Button { confirming = song } label: {
                         Image(systemName: "plus.circle").font(.title3)
                             .frame(width: Tokens.minHitSize, height: Tokens.minHitSize)

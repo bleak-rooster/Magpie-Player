@@ -47,6 +47,8 @@ struct RecentSongStore {
         return RecentSongMemory(rows.map { .init(id: $0.id, at: $0.at) }, now: now)
     }
 
+    func remove() { try? FileManager.default.removeItem(at: url) }
+
     func save(_ memory: RecentSongMemory) {
         do {
             try AtomicFile.write(memory.plays.map { Row(id: $0.id, at: $0.at) }, to: url)

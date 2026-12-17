@@ -116,6 +116,9 @@ extension AppModel {
         audioMuseState.connection = nil
         audioMuseState.client = nil
         audioMuseState.finding = .listening
+        // Security review M5 (D618): the songs played lately are kept only while connected.
+        keepPlaying.forget(signingOut: true)
+        if let navidromeScope { RecentSongStore(root: dataDirectory, scope: navidromeScope).remove() }
     }
 
     /// The one place a client is made, for the test and for the saved connection (check-writes pins this line). The saved
@@ -133,11 +136,19 @@ extension AppModel {
 
     /// Only the connection the refused client was made for loses its password: a newer one saved meanwhile (a new password
     /// while the old sign-in was in flight) is not that connection and stays (as the Aurral store does by account).
-    private func audioMuseRefused(_ refused: AudioMuseConnection) {
+    /// Security review I1 (D605): the saved item may be shared with the owner's other devices, so it is read again and
+    /// blanked only while it is still the refused sign-in. A newer one saved elsewhere is used here; one removed
+    /// elsewhere is never put back.
+    func audioMuseRefused(_ refused: AudioMuseConnection) {
         guard var kept = audioMuseState.connection, kept == refused else { return }
         kept.password = ""
-        try? audioMuseState.store.save(kept)
-        audioMuseState.connection = kept   // the client in hand refuses every call from now on
+        if let saved = audioMuseState.store.load() {
+            if saved == refused { try? audioMuseState.store.save(kept) } else if !saved.password.isEmpty {
+                kept = saved
+                audioMuseState.client = audioMuseClientFor(saved, forgetting: true)
+            }
+        }
+        audioMuseState.connection = kept   // otherwise the client in hand refuses every call from now on
     }
 
     private func audioMuseFinding(_ client: AudioMuseClient) async throws -> AudioMuseFinding {

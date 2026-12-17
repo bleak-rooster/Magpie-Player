@@ -21,6 +21,9 @@ import Playback
     static let keep: TimeInterval = 6 * 60 * 60
     nonisolated static let lengthKey = "magpie.smartPlaylist.length"
 
+    /// Playlists that follow a file in the library: no +, since the next scan of the file may undo an add (plan decision 12;
+    /// security review M3). Known once the proof has read the file, before any suggestion shows.
+    var fileSynced: Set<String> = []
     @ObservationIgnored private var entries: [String: SuggestionEntry] = [:]
     /// Never more than two reads or lookups at once, over every path.
     @ObservationIgnored let limiter = WorkGate(limit: 2)

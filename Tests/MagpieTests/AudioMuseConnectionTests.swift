@@ -245,6 +245,28 @@ import Testing
         #expect(!SignInSharing.isValid("audiomuse.connection", Data("nonsense".utf8)))
     }
 
+    /// Security review I1: this device's old password is refused after another device saved a new one, or removed it.
+    @Test func aRefusalHereLeavesAnotherDevicesSignInAlone() throws {
+        let cloud = InMemoryKeychain.Cloud()
+        let phone = SharingDevice(cloud: cloud, sharing: true), pad = SharingDevice(cloud: cloud, sharing: true)
+        defer { phone.clean(); pad.clean() }
+        let old = AudioMuseConnection(base: URL(string: "http://nas.local:8000")!, username: "jordan", password: "test-key-old")
+        var new = old
+        new.password = "test-key-new"
+        try phone.audioMuse.save(old)
+        let model = phone.makeModel()
+        model.readAudioMuseConnection()
+        #expect(model.audioMuseConnection == old)
+        try pad.audioMuse.save(new)
+        model.audioMuseRefused(old)
+        #expect(pad.audioMuse.load() == new, "the other device's new password stays")
+        #expect(model.audioMuseConnection == new && !model.audioMuseNeedsSignIn, "and is used here")
+        pad.audioMuse.clear()
+        model.audioMuseRefused(new)
+        #expect(pad.audioMuse.load() == nil && phone.audioMuse.load() == nil, "removed elsewhere: never put back")
+        #expect(model.audioMuseNeedsSignIn)
+    }
+
     @Test func descriptionHidesThePassword() throws {
         let connection = AudioMuseConnection(base: URL(string: "https://jordan:hunter2@music.example/muse")!, username: "jordan",
                                              password: "hunter2-pw")
