@@ -50,4 +50,24 @@ import Testing
         #expect(!place("/music/main", "Artist/_flows_old/1.mp3").lies(inFolderNamed: names))
         #expect(!place(nil, nil).lies(inFolderNamed: names))
     }
+
+    @Test func aSongWhosePlaceIsNotFullyKnownMayLieInAurralsFolder() {
+        let names: Set<String> = ["_flows"]
+        func place(_ root: String?, _ path: String?) -> SongPlace {
+            SongPlace(song: Song(id: "x", title: "", artist: "", album: "", duration: 0), path: path, libraryPath: root)
+        }
+        #expect(place("/music", nil).mayLie(inFolderNamed: names), "no path")
+        #expect(place("/music", "  ").mayLie(inFolderNamed: names), "a blank path")
+        #expect(place(nil, "A/1.mp3").mayLie(inFolderNamed: names), "a relative path and no library folder")
+        #expect(place("", "A/1.mp3").mayLie(inFolderNamed: names), "a blank library folder")
+        #expect(place(nil, nil).mayLie(inFolderNamed: names))
+        // Known, and not in one: fine. Known, and in one: it does.
+        #expect(!place("/music", "A/1.mp3").mayLie(inFolderNamed: names))
+        #expect(place("/music", "_flows/A/1.mp3").mayLie(inFolderNamed: names))
+        // An absolute path with no library folder is what older servers send: fine unless it names the folder.
+        #expect(!place(nil, "/music/A/1.mp3").mayLie(inFolderNamed: names))
+        #expect(!place(nil, #"\\nas\music\A\1.mp3"#).mayLie(inFolderNamed: names))
+        #expect(!place(nil, #"C:\music\A\1.mp3"#).mayLie(inFolderNamed: names))
+        #expect(place(nil, "/music/_flows/1.mp3").mayLie(inFolderNamed: names))
+    }
 }
