@@ -14,6 +14,7 @@ let package = Package(
         .library(name: "LidarrKit", targets: ["LidarrKit"]),
         .library(name: "AurralKit", targets: ["AurralKit"]),
         .library(name: "SlskdKit", targets: ["SlskdKit"]),
+        .library(name: "AudioMuseKit", targets: ["AudioMuseKit"]),
         .library(name: "MatchIndex", targets: ["MatchIndex"]),
         .library(name: "Search", targets: ["Search"]),
         .library(name: "Requests", targets: ["Requests"]),
@@ -35,6 +36,9 @@ let package = Package(
         // Round 23 (D192): the optional slskd connection: an allow-listed client and its write gate (a removed
         // artist's leftover downloads).
         .target(name: "SlskdKit", dependencies: ["MagpieCore"]),
+        // Round 41 A1 (owner, 2026-12-16; D600): the optional AudioMuse-AI connection: an allow-list of two calls, and the
+        // pure rules over similar songs. MagpieCore only, so the TV can link it.
+        .target(name: "AudioMuseKit", dependencies: ["MagpieCore"]),
         .target(name: "MatchIndex", dependencies: ["MagpieCore", "NavidromeKit"]),
         // Round 32 T0 (D455): Search re-exports Browse (A–Z index, genre groups) so the TV can link the browse rules
         // without Search's Lidarr, Aurral and ListenBrainz weight (PD10). The library pager stays in Search.
@@ -67,6 +71,8 @@ let package = Package(
                     resources: [.copy("../Fixtures/listenbrainz"), .copy("../Fixtures/musicbrainz")]),
         .testTarget(name: "AurralKitTests", dependencies: ["AurralKit", "MagpieCore", "MagpieTestSupport"]),
         .testTarget(name: "SlskdKitTests", dependencies: ["SlskdKit", "MagpieCore", "MagpieTestSupport"]),
+        .testTarget(name: "AudioMuseKitTests", dependencies: ["AudioMuseKit", "MagpieCore", "MagpieTestSupport"],
+                    resources: [.copy("Tables")]),
         .testTarget(name: "PlaybackTests", dependencies: ["Playback", "MagpieCore", "MagpieTestSupport"]),
         .testTarget(name: "MatchIndexTests", dependencies: ["MatchIndex", "MagpieCore", "NavidromeKit", "MagpieTestSupport"]),
         .testTarget(name: "RequestsTests",

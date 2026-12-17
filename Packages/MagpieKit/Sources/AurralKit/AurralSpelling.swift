@@ -47,6 +47,13 @@ public enum AurralSpelling {
         return browseDetail(provider: provider, id: id, contract: contract).map { $0 + "/library" }
     }
 
+    /// Round 40 A1 (owner, 2026-12-15, Q3; D586): Update now on a live chart Aurral keeps, `…/static-playlists/<id>/sync`:
+    /// Aurral 3 only (2.13's live charts are never its imports), a plain id; nil otherwise: nothing is sent.
+    public static func staticPlaylistSync(id: String, contract: AurralContract) -> String? {
+        guard contract == .v2_3x, AurralRoute.isPlainId(Substring(id)) else { return nil }
+        return playlists(contract: contract) + "/" + id + "/sync"
+    }
+
     /// A provider Magpie may name, with an id of its shape.
     static func isBrowseId(provider: String, id: String) -> Bool {
         guard browseProviders.contains(provider) else { return false }

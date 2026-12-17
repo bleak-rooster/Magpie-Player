@@ -125,6 +125,17 @@ planted=(
   'aurral.ok(method: AurralRoute.jobApprove.method, path: path)'
   'aurral.ok(method: m, path: base + "/deny")'
   'AurralRoute.route(method: m, path: p) == .jobApprove'
+  # Round 40 A1 (D586): a second sender of a live chart's Update now, a caller outside A2's one file, the route's case
+  # named outside the client.
+  'aurral.ok(method: AurralRoute.staticPlaylistSyncMethod, path: path)'
+  'client.syncLiveChart(playlistId: "pl-1")'
+  'client.syncLiveChart (playlistId: id)'
+  'AurralRoute.route(method: m, path: p) == .staticPlaylistSync'
+  # Round 40 A2 (D588–D593): Add flow, the chart flow songs or Update now asked for from a new file.
+  'client.addEditorialPlaylist("3155776842")'
+  'model.addFlow(deezerPlaylistId: "3155776842")'
+  'client.appendChartFlowSongs(playlistId: id, tracks: tracks)'
+  'client.removeChartFlowSongs(playlistId: id, jobIds: ids)'
 )
 failed=0
 for p in "${planted[@]}"; do
@@ -154,6 +165,18 @@ placed=(
   "Packages/MagpieKit/Sources/AurralKit/AurralClient+Discover.swift|_ = try await ok(method: \"GET\", path: \"api/MCP\")"
   "Packages/MagpieKit/Sources/AurralKit/AurralClient+Discover.swift|_ = try await ok(method: \"GET\", path: \"api/friends\")"
   "App/AppModel+Monitoring.swift|let book = try JSONDecoder().decode(MonitoringBook.self, from: data)"
+  # Round 40 A1 (D586): a second sync send inside its own file, a second ask from A2's file, the route sent with a body.
+  "Packages/MagpieKit/Sources/AurralKit/AurralClient+LiveCharts.swift|_ = try await ok(method: AurralRoute.staticPlaylistSyncMethod, path: path)"
+  "App/AppModel+LiveCharts.swift|try await client.syncLiveChart(playlistId: a); try await client.syncLiveChart(playlistId: b)"
+  "Packages/MagpieKit/Sources/AurralKit/AurralClient+Discover.swift|_ = try await ok(method: AurralRoute.discoverWriteMethod, path: \"api/playlists/static-playlists/\" + id + \"/sync\")"
+  # Round 40 A2 (D588–D593): a second Add flow from the migration, a second keep-up append from A2's file, a second
+  # Add flow ask in Discover's model.
+  "App/AppModel+LiveChartMigration.swift|_ = try await addFlow(deezerPlaylistId: id)"
+  "App/AppModel+LiveCharts.swift|_ = try await client.appendChartFlowSongs(playlistId: id, tracks: tracks)"
+  "App/AppModel+DiscoverPlaylists.swift|_ = try await client.addEditorialPlaylist(id)"
+  # Round 40 A2 fix round 1 (D594): the migration run outside its one line of runs.
+  "App/AppModel+LiveCharts.swift|await runLiveChartMigrations(status)"
+  "App/AppModel+Discover.swift|await runLiveChartMigrations(status)"
   # R24H fix round 3 N1: a confined send split across lines (V1), a gate kept under another name (V2), `gate` and
   # `.send(` on two lines (V4); H-M2: the reviewer's probe writing the book beside the ledger.
   $'Packages/MagpieKit/Sources/Requests/RequestRunner+Trial.swift|_ = try await gate.send("DELETE", "trackfile/bulk", body: TrackFileIdsBody(trackFileIds: other), confinedAs\n        : .trialDelete)'
@@ -221,6 +244,11 @@ weakened=(
   's/        case 3 where rest == \["discover", "playlists", "links"\]: .browseLinks/        case 3 where rest == ["discover", "playlists", "links"]: .browseLinks\n        case 3 where rest == ["discover", "playlists", "community"]: .browseShelf/'
   '/              AurralRoute.isAllowed(method: method, path: path, contract: contract),/d'
   's/             .staticTrackResearch, .browseShelf, .browseDetail, .browseAdd, .browseLinks: .v2_3x/             .staticTrackResearch, .browseDetail, .browseAdd, .browseLinks: .v2_3x/'
+  # Round 40 A1 (D586): Update now given to 2.13, its id check dropped, its verb changed, a second sync route.
+  's/        case .staticPlaylistSync: .v2_3x   /        case .staticPlaylistSync: .v1_213   /'
+  's/ \&\& isPlainId(rest\[2\]) \&\& rest\[3\] == "sync": .staticPlaylistSync/ \&\& rest[3] == "sync": .staticPlaylistSync/'
+  's/    static let staticPlaylistSyncMethod = "POST"/    static let staticPlaylistSyncMethod = "PUT"/'
+  's/        \/\/ Round 40 A1 (D586): Update now on a live chart Aurral keeps (Aurral 3 only)./        case 4 where rest[0] == "playlists" \&\& rest[1] == "shared-playlists" \&\& isPlainId(rest[2]) \&\& rest[3] == "sync": .staticPlaylistSync/'
 )
 for w in "${weakened[@]}"; do
   cp "$work/AurralClient.orig" "$aurral_src"
@@ -245,6 +273,9 @@ spelling_weakened=(
   's/        contract == .v2_3x ? "static-playlists" : "shared-playlists"/        contract == .v2_3x ? "static-playlists" : "static-playlists"/'
   's/        contract == .v2_3x ? "api\/discover\/playlists" : "api\/discover\/editorial"/        "api\/discover\/playlists"/'
   's/^}$/}\npublic func community() -> String { "community" }/'
+  # Round 40 A1 (D586): Update now spelled for any contract, or for any id.
+  's/        guard contract == .v2_3x, AurralRoute.isPlainId(Substring(id)) else { return nil }/        guard AurralRoute.isPlainId(Substring(id)) else { return nil }/'
+  's/        guard contract == .v2_3x, AurralRoute.isPlainId(Substring(id)) else { return nil }/        guard contract == .v2_3x else { return nil }/'
 )
 for w in "${spelling_weakened[@]}"; do
   cp "$work/AurralSpelling.orig" "$spelling_src"
@@ -472,6 +503,60 @@ for w in "${manage_weakened[@]}"; do
 done
 cp "$manage_src.orig" "$manage_src"; rm -f "$manage_src.orig"
 weakened+=("${manage_weakened[@]}")
+
+# Round 40 A2 (D589, D592): a live send's mark moved after its send (M6), and the TV naming a live chart write.
+# Fix round 1 (D594): the migration's send guard unchecked or never let go, its entries a copy from before the sends, Make
+# a live playlist on any status, a whole list that isn't, and the owner's answer saved before the entries.
+a2_weak=(
+  "App/AppModel+LiveCharts.swift|s/        guard aurralFeeds.markLiveChartLooked(id, at: now) else { return .couldnt }   \/\/ M6: not saved, nothing sent//"
+  "App/AppModel+LiveChartMigration.swift|/case .remove(let playlistId):/,/case .add/s/                guard noteLiveChartMigration(LiveChartMigration.mark(entry, for: action, at: now)) else { continue }   \/\/ M6//"
+  "App/AppModel+LiveChartMigration.swift|/case .add(let deezerPlaylistId):/,/case .finish/s/                guard noteLiveChartMigration(LiveChartMigration.mark(entry, for: action, at: now)) else { continue }   \/\/ M6//"
+  "App/AppModel+LiveChartMigration.swift|s/            guard !chartFlowsSending.contains(id) else { continue }//"
+  "App/AppModel+LiveChartMigration.swift|s/            defer { chartFlowsSending.remove(id) }//"
+  "App/AppModel+LiveChartMigration.swift|s/guard let entry = aurralFeeds.liveChartBook.migration\[id\], /guard let entry = entries[id], /"
+  "App/AppModel+LiveCharts.swift|s/            guard isWholeList(status) else { throw AurralError.decoding }//"
+  "App/AppModel+LiveCharts.swift|s/status.userKnown && status.listsComplete && discover.bootstrap?.user != nil/true/"
+  "App/AppModel+LiveChartMigration.swift|s/        guard beginLiveChartMigration(entries) else { return }/        setLiveChartConsent(.accepted); _ = beginLiveChartMigration(entries)/"
+)
+for w in "${a2_weak[@]}"; do
+  f="$work/${w%%|*}"
+  cp "$f" "$f.orig"
+  sed -i '' "${w#*|}" "$f"
+  if cmp -s "$f.orig" "$f"; then echo "selftest: the weakening didn't apply: $w" >&2; failed=1
+  elif out=$("$work/scripts/check-writes.sh" 2>&1); then echo "selftest: NOT caught: $w" >&2; failed=1
+  elif ! grep -qE 'G1:' <<< "$out"; then echo "selftest: failed without a G1 reason: $w" >&2; failed=1; fi
+  cp "$f.orig" "$f"; rm -f "$f.orig"
+done
+if [ -d "$work/TV" ]; then
+  printf 'func plantedTVLive(_ m: AnyObject) {\n    _ = LiveChartMigration.resendAfter\n}\n' > "$work/TV/PlantedLive.swift"
+  if out=$("$work/scripts/check-writes.sh" 2>&1); then echo "selftest: NOT caught: a live chart write named on the TV" >&2; failed=1
+  elif ! grep -qE 'G1:' <<< "$out"; then echo "selftest: failed without a G1 reason: the TV's live chart" >&2; failed=1; fi
+  rm -f "$work/TV/PlantedLive.swift"
+fi
+weakened+=("${a2_weak[@]}")
+
+# Round 40 A1 (D586): the live chart sync weakened: a body or a query added, the spelling's check bypassed with a path
+# of its own, the path built for any contract.
+live_src="$work/Packages/MagpieKit/Sources/AurralKit/AurralClient+LiveCharts.swift"
+cp "$live_src" "$live_src.orig"
+live_weakened=(
+  's|_ = try await ok(method: AurralRoute.staticPlaylistSyncMethod, path: path)|_ = try await ok(method: AurralRoute.staticPlaylistSyncMethod, path: path, body: Data())|'
+  's|_ = try await ok(method: AurralRoute.staticPlaylistSyncMethod, path: path)|_ = try await ok(method: AurralRoute.staticPlaylistSyncMethod, path: path, query: [URLQueryItem(name: "force", value: "true")])|'
+  's|guard let path = AurralSpelling.staticPlaylistSync(id: playlistId, contract: contract) else {|guard let path = Optional(AurralSpelling.playlists(contract: contract) + "/" + playlistId + "/sync") else {|'
+  's|guard let path = AurralSpelling.staticPlaylistSync(id: playlistId, contract: contract) else {|guard let path = AurralSpelling.staticPlaylistSync(id: playlistId, contract: .v2_3x) else {|'
+)
+for w in "${live_weakened[@]}"; do
+  cp "$live_src.orig" "$live_src"
+  sed -i '' "$w" "$live_src"
+  if cmp -s "$live_src.orig" "$live_src"; then echo "selftest: the weakening didn't apply: $w" >&2; failed=1; continue; fi
+  if out=$("$work/scripts/check-writes.sh" 2>&1); then
+    echo "selftest: NOT caught: $w" >&2; failed=1
+  elif ! grep -qE 'G1:' <<< "$out"; then
+    echo "selftest: failed without a G1 reason: $w" >&2; failed=1
+  fi
+done
+cp "$live_src.orig" "$live_src"; rm -f "$live_src.orig"
+weakened+=("${live_weakened[@]}")
 
 # Round 24 D fix round 1 (I1): slskd reconnect bypasses planted where they would really go (appended to, or edited
 # into, the file named): a connect through a typed variable in the clean slate, a second gate made and used by the app,
@@ -1032,6 +1117,53 @@ for entry in "${a1_inplace[@]}"; do
   if [ -n "$file2" ]; then cp "$file2.orig" "$file2"; rm -f "$file2.orig"; fi
 done
 planted+=("${a1_inplace[@]}")
+
+# BEGIN R41 A1: AudioMuse-AI
+# Round 41 A1 (owner, 2026-12-16; D600): a third route, a verb, path, query name or cap changed; a second request, send
+# or sign-in; a bearer; the session sent elsewhere or redirected; a second client; the route named outside the kit.
+am_dir="Packages/MagpieKit/Sources/AudioMuseKit"
+am_inplace=(
+  "$am_dir/AudioMuseRoute.swift|sed|s/^    case probe\$/    case probe\n    case analyse/"
+  "$am_dir/AudioMuseRoute.swift|sed|s/case .similar, .probe: \"GET\"/case .similar: \"GET\"\n        case .probe: Self.signInMethod/"
+  "$am_dir/AudioMuseRoute.swift|sed|s#\"api/similar_tracks\"#\"api/create_playlist\"#"
+  "$am_dir/AudioMuseRoute.swift|sed|s/static let maxSongs = 200/static let maxSongs = 2000/"
+  "$am_dir/AudioMuseRoute.swift|sed|s/name: \"radius_similarity\"/name: \"server\"/"
+  "$am_dir/AudioMuseRoute.swift|append|extension AudioMuseRoute { static let logoutPath = \"logout\" }"
+  "$am_dir/AudioMuseClient.swift|sed|s/built.httpMethod = route.method/built.httpMethod = AudioMuseRoute.signInMethod/"
+  "$am_dir/AudioMuseClient.swift|append|func planted(_ u: URL, _ t: any HTTPTransport) async throws { _ = try await t.send(URLRequest(url: u)) }"
+  "$am_dir/KeepPlayingPlan.swift|append|func planted(_ r: URLRequest, _ t: any HTTPTransport) async throws { _ = try await t.\`send\`(r) }"
+  "$am_dir/AudioMuseSession.swift|append|func planted(_ r: URLRequest) async throws { _ = try await URLSession.shared.data(for: r) }"
+  "$am_dir/AudioMuseClient.swift|sed|s/            request.httpBody = body/            request.httpBody = body\n            request.setValue(\"Bearer \" + password, forHTTPHeaderField: \"Authorization\")/"
+  "$am_dir/AudioMuseSession.swift|append|let planted = \"API_TOKEN\""
+  "$am_dir/AudioMuseSession.swift|append|func planted(_ r: inout URLRequest, _ t: String) { r.setValue(t, forHTTPHeaderField: \"Cookie\") }"
+  "Packages/MagpieKit/Sources/MagpieCore/RedirectPolicy.swift|sed|s/, \"cookie\"\]/]/"
+  "App/AppModel+Home.swift|append|func planted(_ u: URL, _ t: any HTTPTransport) { _ = AudioMuseClient(base: u, username: \"\", password: \"\", transport: t) }"
+  "App/AppModel+Home.swift|append|func planted(_ u: URL, _ t: any HTTPTransport) { let c: AudioMuseClient = .init(base: u, username: \"\", password: \"\", transport: t); _ = c }"
+  "TV/TVModel.swift|append|func planted(_ u: URL, _ t: any HTTPTransport) { _ = AudioMuseClient.init(base: u, username: \"\", password: \"\", transport: t) }"
+  "App/AppModel+Home.swift|append|let planted = \"https://music.example/api/similar_tracks?n=5000\""
+  # Fix round 1 (M1): an address not from the allow-list, or changed after; a client by a bare .init; a cookie in lower case.
+  "$am_dir/AudioMuseClient.swift|sed|s#guard let url = route.url(base: base) else#guard let url = URL(string: base.absoluteString + \"/api/analysis/start\") else#"
+  "$am_dir/AudioMuseClient.swift|sed|s#^        prepare(&built)#        prepare(\&built)\n        built.url = base.appending(path: \"api/analysis/start\")#"
+  "App/AppModel+Home.swift|append|func planted(_ u: URL, _ t: any HTTPTransport) -> AudioMuseClient { .init(base: u, username: \"\", password: \"\", transport: t) }"
+  "App/AppModel+Home.swift|append|func planted(_ u: URL, _ t: any HTTPTransport) -> AudioMuseClient? {"$'\n'"    return .init(base: u, username: \"\", password: \"\", transport: t)"$'\n'"}"
+  "$am_dir/AudioMuseSession.swift|append|func planted(_ r: inout URLRequest, _ t: String) { r.setValue(t, forHTTPHeaderField: \"cookie\") }"
+)
+for entry in "${am_inplace[@]}"; do
+  rel="${entry%%|*}" rest="${entry#*|}"
+  mode="${rest%%|*}" text="${rest#*|}"
+  file="$work/$rel"
+  cp "$file" "$file.orig"
+  if [ "$mode" = append ]; then printf '%s\n' "$text" >> "$file"; else sed -i '' "$text" "$file"; fi
+  if cmp -s "$file.orig" "$file"; then echo "selftest: the plant didn't apply: $entry" >&2; failed=1
+  elif out=$("$work/scripts/check-writes.sh" 2>&1); then
+    echo "selftest: NOT caught: $entry" >&2; failed=1
+  elif ! grep -qE 'G1:.*D600' <<< "$out"; then
+    echo "selftest: failed without a D600 reason: $entry" >&2; failed=1
+  fi
+  cp "$file.orig" "$file"; rm -f "$file.orig"
+done
+planted+=("${am_inplace[@]}")
+# END R41 A1
 
 [ "$failed" = 0 ] || exit 1
 echo "check-writes selftest: all ${#planted[@]} planted violations and ${#weakened[@]} allow-list weakenings caught; the clean tree passes"

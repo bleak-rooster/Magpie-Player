@@ -263,7 +263,6 @@ enum DiscoverPagesCopy {
     static let worldwide = "Worldwide"
     // Round 15 C2 (D132–D134): the chart picker and a chart's flow.
     static let createFlow = "Create flow\u{2026}"
-    static let createFlowTitle = "Create flow"
     static let editFlow = "Edit flow"
     static let refreshNow = "Refresh now"
     static let removeFlow = "Remove flow"

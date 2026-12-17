@@ -5,7 +5,9 @@ public enum Redactor {
     public static let mask = "•••"
     /// Round 29 D (D373): `sig`, Aurral 3's signed artist picture link (`/rest/artistImage?id=…&sig=…`).
     static let queryKeys: Set<String> = ["u", "t", "s", "p", "apikey", "token", "password", "sig"]
-    static let headerKeys: Set<String> = ["x-api-key", "x-nd-authorization", "authorization"]
+    /// Round 41 A1 (D600): AudioMuse-AI's session is a cookie; the last is the web player's header for it.
+    static let headerKeys: Set<String> = ["x-api-key", "x-nd-authorization", "authorization", "cookie", "set-cookie",
+                                          "x-magpie-am-session"]
 
     public static func sanitize(_ url: URL) -> String {
         guard var c = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return "<url>" }

@@ -45,6 +45,7 @@ extension AppModel {
         guard isAurralOnly, navidromeScope == scope, discover.connection?.account == account else { return }
         noteStatus(status)
         autoDownloadNewFlows(status)   // D186: a new flow's songs start by themselves, as with Navidrome
+        afterLiveChartStatusRead(status)   // Round 40 A2 (D589, D592): live charts kept up, old ones made live
         let mine = status.flows + status.sharedPlaylists
         let ids = Set(mine.map(\.id))
         if let jobs { discover.jobs = jobs.filter { $0.flowId.map(ids.contains) ?? false } }

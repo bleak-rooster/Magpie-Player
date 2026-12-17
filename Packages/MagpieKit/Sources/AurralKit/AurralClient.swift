@@ -77,6 +77,9 @@ public enum AurralError: Error, Sendable, Equatable {
 ///   /api/playlists/jobs/:jobId/cancel` and `/retry` (supersedes round 24's "never retry or cancel" for these two) and
 ///   `POST /api/library/albums/:id/cancel`. The writes are sent once, on the owner's tap
 ///   (`AurralClient+Requests.swift`). 53 routes.
+/// - Round 40 A1 (owner, 2026-12-15, Q3; D586): Update now on a live chart Aurral keeps, `POST
+///   /api/playlists/static-playlists/:id/sync` (no body, no query; Aurral 3 only; lifts D131's refusal for this one
+///   shape), sent once on the owner's tap from `AurralClient+LiveCharts.swift`. 54 routes.
 /// Never `/api/settings` (every secret in clear), `/api/auth/api-key`, `/api/users`, `/api/discover/refresh` (admin),
 /// `/api/discover/blocked-tags`, `/api/library/artists` (Aurral's artist add follows the admin's monitoring defaults:
 /// D395), any other `/api/library/downloads/*` or album route, or `DELETE /api/library/tracks/*` (deletes Lidarr's
@@ -96,6 +99,7 @@ public enum AurralRoute: CaseIterable, Sendable {
     case aurralAlbumRequest, aurralTrackRequest, aurralAlbumStatus, aurralRequests, aurralJobCancel, aurralJobRetry
     case aurralAlbumCancel
     // Round 29 E4 end
+    case staticPlaylistSync   // Round 40 A1 (D586)
 
     var method: String {
         switch self {
@@ -122,6 +126,7 @@ public enum AurralRoute: CaseIterable, Sendable {
         case .aurralJobCancel: Self.jobCancelMethod
         case .aurralJobRetry: Self.jobRetryMethod
         case .aurralAlbumCancel: Self.albumCancelMethod
+        case .staticPlaylistSync: Self.staticPlaylistSyncMethod   // Round 40 A1 (D586)
         }
     }
 
@@ -134,6 +139,7 @@ public enum AurralRoute: CaseIterable, Sendable {
              .staticTrackResearch, .browseShelf, .browseDetail, .browseAdd, .browseLinks: .v2_3x
         case .aurralAlbumRequest, .aurralTrackRequest, .aurralAlbumStatus, .aurralRequests, .aurralJobCancel,
              .aurralJobRetry, .aurralAlbumCancel: .v2_3x   // Round 29 E4 (D393): Aurral 3 only
+        case .staticPlaylistSync: .v2_3x   // Round 40 A1 (D586): Aurral 3 only
         default: nil
         }
     }
@@ -202,6 +208,9 @@ public enum AurralRoute: CaseIterable, Sendable {
     // G1 allowlist: aurral requests (Stop an album the user asked for, after "Stop getting this album?").
     static let albumCancelMethod = "POST"
     // Round 29 E4 end
+    // G1 allowlist: aurral live charts (round 40 A1, D586: Update now on a live chart Aurral keeps, Aurral 3 only,
+    // once on the owner's tap).
+    static let staticPlaylistSyncMethod = "POST"
 
     /// `<sha256 hex>` or `<sha256 hex>.<ext>`, as Aurral's image proxy names its cached pictures.
     static func isImageProxyKey(_ s: Substring) -> Bool {
@@ -299,6 +308,8 @@ public enum AurralRoute: CaseIterable, Sendable {
         case 4 where rest[0] == "playlists" && rest[1] == "jobs" && isPlainId(rest[2]) && rest[3] == "retry": .aurralJobRetry
         case 4 where rest[0] == "library" && rest[1] == "albums" && isDigits(rest[2], max: 12) && rest[3] == "cancel": .aurralAlbumCancel
         // Round 29 E4 end
+        // Round 40 A1 (D586): Update now on a live chart Aurral keeps (Aurral 3 only).
+        case 4 where rest[0] == "playlists" && rest[1] == "static-playlists" && isPlainId(rest[2]) && rest[3] == "sync": .staticPlaylistSync
         default: nil
         }
         guard let route, route.method == method else { return nil }

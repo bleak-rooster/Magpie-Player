@@ -157,6 +157,16 @@ extension AppModel {
         }
     }
 
+    /// Round 40 A3 (D596): the live chart a Library › Discover row is (the badge and "Changed today" go in its subtitle),
+    /// or nil. A playlist row is matched by the Aurral item that publishes it, an item row by its own id.
+    func discoverLiveChart(row: DiscoverRow) -> LiveChart? {
+        let itemId: String? = switch row.link {
+        case .playlist(let playlist): discover.playlists.first { $0.playlist.id == playlist.id }?.flow.id
+        case .item(let item, _): item.id
+        }
+        return itemId.flatMap { id in shownLiveCharts.first { $0.playlistId == id } }
+    }
+
     /// Why an item's row doesn't open (no dead buttons): the user's own with songs on the way, "Downloading 3/12";
     /// otherwise "Not ready yet. Check back later." (none of its songs is in a playlist yet).
     func discoverItemState(_ item: AurralFlow, mine: Bool) -> (text: String, symbol: String) {

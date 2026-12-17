@@ -263,7 +263,9 @@ extension AppModel {
     /// with their files, the ones that come in are added.
     @discardableResult
     func resizeChartFlow(_ page: ChartPage, count: Int) async throws -> ChartFlow {
-        try await whileSendingByHand(page.chart) { try await sendChartFlow(page, count: count) }
+        // Round 40 A2 (D589, owner Q1): a live chart holds the whole chart; Songs: N goes for it.
+        if let flow = chartFlow(for: page.chart), liveChartFollowsHere(playlistId: flow.playlistId) { throw AurralError.notPermitted }
+        return try await whileSendingByHand(page.chart) { try await sendChartFlow(page, count: count) }
     }
 
     /// Refresh now: the chart is read again and the flow given its top N as they are now.
@@ -271,6 +273,13 @@ extension AppModel {
     func refreshChartFlow(_ chart: TrendingChart) async throws -> ChartFlow {
         guard let flow = chartFlow(for: chart) else { throw AurralError.notFound }
         guard flow.confirmed else { throw AurralError.runActive }
+        // Round 40 A2 (D590): on a live chart, Refresh now is Update now (the whole chart); a big change asks first.
+        if let live = liveChart(for: chart), live.playlistId == flow.playlistId {
+            if case .bigChange(let leaving, let of) = try await updateLiveChart(live) {
+                throw LiveChartBigChange(leaving: leaving, of: of)
+            }
+            return chartFlow(for: chart) ?? flow
+        }
         _ = try chartFlowClient()
         return try await whileSendingByHand(chart) {
             let page = try await chartPage(chart, fresh: true)
@@ -352,6 +361,8 @@ extension AppModel {
     func keepChartFlowUp(_ page: ChartPage) async -> Bool {
         guard aurralSetUp, !isOffline, aurralCanAddFlow, aurralClient != nil else { return false }
         guard var flow = chartFlow(for: page.chart), flow.confirmed else { return false }
+        // Round 40 A2 (D589): a live chart is kept up after each status read, to the whole chart (`keepLiveChartsUp`).
+        guard !liveChartFollowsHere(playlistId: flow.playlistId) else { return false }
         guard discover.status?.sharedPlaylists.contains(where: { $0.id == flow.playlistId }) == true else { return false }
         let now = aurralFeeds.now()
         guard now.timeIntervalSince(flow.refreshedAt) >= Self.chartFlowKeepUpInterval,

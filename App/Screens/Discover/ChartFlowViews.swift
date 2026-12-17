@@ -3,8 +3,8 @@ import DesignSystem
 import MagpieCore
 import SwiftUI
 
-/// Round 15 C2 (owner item 5, D134; fix round I1, M2, M3): a chart's flow on Trending. Without one: **Create flow…** (a
-/// sheet with "Songs: N"); with one: **Edit flow** (Songs: N, Refresh now, Remove flow), its N, and its state: Setting
+/// Round 15 C2 (owner item 5, D134; fix round I1, M2, M3): a chart's flow on Trending. Without one: **Make a live
+/// playlist** (round 40 A3, D595: Create flow… is gone); with one: **Edit flow** (Songs: N, Refresh now, Remove flow), its N, and its state: Setting
 /// up… while the server makes it (Edit flow waits until it has), then A4's (Downloading 3/10, In your flows; songs that
 /// couldn't download with Retry), or **Couldn't create the flow** with Retry. A flow lost here but on the server is
 /// taken back. Hidden without accessFlow or songs; without a download source it explains first.
@@ -12,7 +12,6 @@ struct ChartFlowControl: View {
     @Environment(AppModel.self) private var model
     let page: ChartPage
     @State private var editing = false
-    @State private var explaining = false
     @State private var phase: ChartFlowPhase?
     @State private var retrying = false
     @State private var message: String?
@@ -30,9 +29,16 @@ struct ChartFlowControl: View {
     }
 
     var body: some View {
-        if model.aurralCanAddFlow, !page.songs.isEmpty {
+        // Round 40 A3 (D595): a chart with a live playlist shows it (read only without the playlist permission);
+        // one without offers Make a live playlist (Create flow… is gone: a static playlist is not what the owner asked for).
+        // Edit flow stays for a chart flow that isn't live yet.
+        let live = model.shownLiveChart(for: page.chart)
+        if live != nil || (model.aurralCanAddFlow && !page.songs.isEmpty) {
             VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
-                if let flow {
+                if let live {
+                    LiveChartCard(live: live, status: label)
+                    if let flow, flow.confirmed, case .live(let p)? = phase { SyncedFailures(playlistId: flow.playlistId, phase: p) }
+                } else if let flow {
                     if phase == .couldntCreate {
                         HStack(spacing: Tokens.Spacing.s) {
                             Label(DiscoverPagesCopy.couldntCreateFlow, systemImage: DiscoverPagesCopy.couldntDownloadSymbol)
@@ -64,22 +70,15 @@ struct ChartFlowControl: View {
                                 .font(.footnote).foregroundStyle(themed.palette.ink2Color)
                                 .accessibilityIdentifier("chart-flow-keeps-up")
                         }
+                        LiveChartMakeControl(page: page)   // a chart flow Magpie keeps becomes live on this tap
                     }
                 } else {
-                    CapsuleButton(DiscoverPagesCopy.createFlow, symbol: "plus.circle") {
-                        if model.aurralHasDownloader == false { explaining = true } else { editing = true }
-                    }
-                    .accessibilityIdentifier("chart-flow-create-open")
+                    // Fix round 1 (I1, D595): no Create flow… (a static playlist): a live one or none.
+                    LiveChartMakeControl(page: page)
                 }
             }
             .sheet(isPresented: $editing) {
                 ChartFlowSheet(page: page, flow: flow)
-            }
-            .alert(DiscoverPagesCopy.noDownloaderTitle, isPresented: $explaining) {
-                Button(DiscoverPagesCopy.createFlow) { editing = true }
-                Button(DiscoverPagesCopy.cancel, role: .cancel) {}
-            } message: {
-                Text(DiscoverPagesCopy.noDownloader)
             }
             .alert(message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
                 Button("OK", role: .cancel) {}
@@ -98,7 +97,7 @@ struct ChartFlowControl: View {
 }
 
 /// Create flow / Edit flow: "Songs: N" (a stepper, with quick picks Top 10, 20, 25, 50, 100 up to the chart's length),
-/// then Create, or Save, Refresh now and Remove flow. Every send is the owner's tap.
+/// then Save, Refresh now and Remove flow (making one is Make a live playlist's, D635). Every send is the owner's tap.
 struct ChartFlowSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -164,7 +163,7 @@ struct ChartFlowSheet: View {
                 }
             }
             .disabled(working)
-            .navigationTitle(flow == nil ? DiscoverPagesCopy.createFlowTitle : DiscoverPagesCopy.editFlow)
+            .navigationTitle(DiscoverPagesCopy.editFlow)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -174,9 +173,6 @@ struct ChartFlowSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     if working {
                         ProgressView()
-                    } else if flow == nil {
-                        Button(DiscoverPagesCopy.create) { Task { await run { try await model.createChartFlow(page, count: count) } } }
-                            .accessibilityIdentifier("chart-flow-create")
                     } else {
                         Button(DiscoverPagesCopy.save) { Task { await run { try await model.resizeChartFlow(page, count: count) } } }
                             .disabled(count == flow?.count)

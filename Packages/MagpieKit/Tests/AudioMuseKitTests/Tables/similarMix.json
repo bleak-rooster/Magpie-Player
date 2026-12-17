@@ -1,0 +1,473 @@
+{
+  "about": "The playlist made from one song (plan 3.1, 15).",
+  "length": [
+    {
+      "saved": 10,
+      "expect": 10
+    },
+    {
+      "saved": 25,
+      "expect": 25
+    },
+    {
+      "saved": 100,
+      "expect": 100
+    },
+    {
+      "saved": 95,
+      "expect": 95
+    },
+    {
+      "saved": 5,
+      "expect": 25
+    },
+    {
+      "saved": 105,
+      "expect": 25
+    },
+    {
+      "saved": 27,
+      "expect": 25
+    },
+    {
+      "saved": 12.5,
+      "expect": 25
+    },
+    {
+      "saved": "50",
+      "expect": 25
+    },
+    {
+      "saved": null,
+      "expect": 25
+    },
+    {
+      "saved": -10,
+      "expect": 25
+    }
+  ],
+  "request": [
+    {
+      "length": 10,
+      "n": 40
+    },
+    {
+      "length": 25,
+      "n": 70
+    },
+    {
+      "length": 85,
+      "n": 190
+    },
+    {
+      "length": 90,
+      "n": 200
+    },
+    {
+      "length": 100,
+      "n": 200
+    }
+  ],
+  "mix": [
+    {
+      "name": "the starting song is first and counts",
+      "seed": {
+        "id": "s",
+        "title": "Harbour Lights",
+        "artist": "Juniper Static"
+      },
+      "answer": [
+        {
+          "id": "a1",
+          "title": "Title a1",
+          "artist": "Artist a1"
+        },
+        {
+          "id": "a2",
+          "title": "Title a2",
+          "artist": "Artist a2"
+        },
+        {
+          "id": "a3",
+          "title": "Title a3",
+          "artist": "Artist a3"
+        },
+        {
+          "id": "a4",
+          "title": "Title a4",
+          "artist": "Artist a4"
+        },
+        {
+          "id": "a5",
+          "title": "Title a5",
+          "artist": "Artist a5"
+        },
+        {
+          "id": "a6",
+          "title": "Title a6",
+          "artist": "Artist a6"
+        },
+        {
+          "id": "a7",
+          "title": "Title a7",
+          "artist": "Artist a7"
+        },
+        {
+          "id": "a8",
+          "title": "Title a8",
+          "artist": "Artist a8"
+        },
+        {
+          "id": "a9",
+          "title": "Title a9",
+          "artist": "Artist a9"
+        },
+        {
+          "id": "a10",
+          "title": "Title a10",
+          "artist": "Artist a10"
+        },
+        {
+          "id": "a11",
+          "title": "Title a11",
+          "artist": "Artist a11"
+        },
+        {
+          "id": "a12",
+          "title": "Title a12",
+          "artist": "Artist a12"
+        },
+        {
+          "id": "a13",
+          "title": "Title a13",
+          "artist": "Artist a13"
+        },
+        {
+          "id": "a14",
+          "title": "Title a14",
+          "artist": "Artist a14"
+        },
+        {
+          "id": "a15",
+          "title": "Title a15",
+          "artist": "Artist a15"
+        },
+        {
+          "id": "a16",
+          "title": "Title a16",
+          "artist": "Artist a16"
+        },
+        {
+          "id": "a17",
+          "title": "Title a17",
+          "artist": "Artist a17"
+        },
+        {
+          "id": "a18",
+          "title": "Title a18",
+          "artist": "Artist a18"
+        },
+        {
+          "id": "a19",
+          "title": "Title a19",
+          "artist": "Artist a19"
+        },
+        {
+          "id": "a20",
+          "title": "Title a20",
+          "artist": "Artist a20"
+        },
+        {
+          "id": "a21",
+          "title": "Title a21",
+          "artist": "Artist a21"
+        },
+        {
+          "id": "a22",
+          "title": "Title a22",
+          "artist": "Artist a22"
+        },
+        {
+          "id": "a23",
+          "title": "Title a23",
+          "artist": "Artist a23"
+        },
+        {
+          "id": "a24",
+          "title": "Title a24",
+          "artist": "Artist a24"
+        },
+        {
+          "id": "a25",
+          "title": "Title a25",
+          "artist": "Artist a25"
+        },
+        {
+          "id": "a26",
+          "title": "Title a26",
+          "artist": "Artist a26"
+        },
+        {
+          "id": "a27",
+          "title": "Title a27",
+          "artist": "Artist a27"
+        },
+        {
+          "id": "a28",
+          "title": "Title a28",
+          "artist": "Artist a28"
+        },
+        {
+          "id": "a29",
+          "title": "Title a29",
+          "artist": "Artist a29"
+        },
+        {
+          "id": "a30",
+          "title": "Title a30",
+          "artist": "Artist a30"
+        },
+        {
+          "id": "a31",
+          "title": "Title a31",
+          "artist": "Artist a31"
+        },
+        {
+          "id": "a32",
+          "title": "Title a32",
+          "artist": "Artist a32"
+        },
+        {
+          "id": "a33",
+          "title": "Title a33",
+          "artist": "Artist a33"
+        },
+        {
+          "id": "a34",
+          "title": "Title a34",
+          "artist": "Artist a34"
+        },
+        {
+          "id": "a35",
+          "title": "Title a35",
+          "artist": "Artist a35"
+        },
+        {
+          "id": "a36",
+          "title": "Title a36",
+          "artist": "Artist a36"
+        },
+        {
+          "id": "a37",
+          "title": "Title a37",
+          "artist": "Artist a37"
+        },
+        {
+          "id": "a38",
+          "title": "Title a38",
+          "artist": "Artist a38"
+        },
+        {
+          "id": "a39",
+          "title": "Title a39",
+          "artist": "Artist a39"
+        },
+        {
+          "id": "a40",
+          "title": "Title a40",
+          "artist": "Artist a40"
+        }
+      ],
+      "barred": [],
+      "length": 25,
+      "expect": [
+        "s",
+        "a1",
+        "a2",
+        "a3",
+        "a4",
+        "a5",
+        "a6",
+        "a7",
+        "a8",
+        "a9",
+        "a10",
+        "a11",
+        "a12",
+        "a13",
+        "a14",
+        "a15",
+        "a16",
+        "a17",
+        "a18",
+        "a19",
+        "a20",
+        "a21",
+        "a22",
+        "a23",
+        "a24"
+      ]
+    },
+    {
+      "name": "AudioMuse-AI's own order, three of an artist in a row included",
+      "seed": {
+        "id": "s",
+        "title": "Harbour Lights",
+        "artist": "Juniper Static"
+      },
+      "answer": [
+        {
+          "id": "x1",
+          "title": "Title x1",
+          "artist": "Low Tide Radio"
+        },
+        {
+          "id": "x2",
+          "title": "Title x2",
+          "artist": "Low Tide Radio"
+        },
+        {
+          "id": "x3",
+          "title": "Title x3",
+          "artist": "Low Tide Radio"
+        },
+        {
+          "id": "a1",
+          "title": "Title a1",
+          "artist": "Artist a1"
+        },
+        {
+          "id": "a2",
+          "title": "Title a2",
+          "artist": "Artist a2"
+        },
+        {
+          "id": "a3",
+          "title": "Title a3",
+          "artist": "Artist a3"
+        },
+        {
+          "id": "a4",
+          "title": "Title a4",
+          "artist": "Artist a4"
+        },
+        {
+          "id": "a5",
+          "title": "Title a5",
+          "artist": "Artist a5"
+        },
+        {
+          "id": "a6",
+          "title": "Title a6",
+          "artist": "Artist a6"
+        },
+        {
+          "id": "a7",
+          "title": "Title a7",
+          "artist": "Artist a7"
+        },
+        {
+          "id": "a8",
+          "title": "Title a8",
+          "artist": "Artist a8"
+        },
+        {
+          "id": "a9",
+          "title": "Title a9",
+          "artist": "Artist a9"
+        }
+      ],
+      "barred": [],
+      "length": 10,
+      "expect": ["s", "x1", "x2", "x3", "a1", "a2", "a3", "a4", "a5", "a6"]
+    },
+    {
+      "name": "fewer songs when fewer fit",
+      "seed": {
+        "id": "s",
+        "title": "Harbour Lights",
+        "artist": "Juniper Static"
+      },
+      "answer": [
+        {
+          "id": "a1",
+          "title": "Title a1",
+          "artist": "Artist a1"
+        },
+        {
+          "id": "a2",
+          "title": "Title a2",
+          "artist": "Artist a2"
+        },
+        {
+          "id": "a3",
+          "title": "Title a3",
+          "artist": "Artist a3"
+        }
+      ],
+      "barred": [],
+      "length": 10,
+      "expect": ["s", "a1", "a2", "a3"]
+    },
+    {
+      "name": "nothing like it: only the starting song",
+      "seed": {
+        "id": "s",
+        "title": "Harbour Lights",
+        "artist": "Juniper Static"
+      },
+      "answer": [],
+      "barred": [],
+      "length": 10,
+      "expect": ["s"]
+    },
+    {
+      "name": "leaves out the song itself, its second copy, finds, Aurral copies and repeats",
+      "seed": {
+        "id": "s",
+        "title": "Harbour Lights",
+        "artist": "Juniper Static"
+      },
+      "answer": [
+        {
+          "id": "s",
+          "title": "Title s",
+          "artist": "Artist s"
+        },
+        {
+          "id": "c1",
+          "title": "Harbour Lights - Remastered 2011",
+          "artist": "juniper static"
+        },
+        {
+          "id": "f1",
+          "title": "Title f1",
+          "artist": "Artist f1"
+        },
+        {
+          "id": "a1",
+          "title": "Title a1",
+          "artist": "Artist a1"
+        },
+        {
+          "id": "a1",
+          "title": "Title a1",
+          "artist": "Artist a1"
+        },
+        {
+          "id": "c2",
+          "title": "Title a1",
+          "artist": "Artist a1"
+        },
+        {
+          "id": "a2",
+          "title": "Title a2",
+          "artist": "Artist a2"
+        }
+      ],
+      "barred": ["f1"],
+      "length": 10,
+      "expect": ["s", "a1", "a2"]
+    }
+  ]
+}

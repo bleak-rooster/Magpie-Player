@@ -34,7 +34,7 @@ import Testing
     // MARK: - The allow-list (D393)
 
     @Test func allowList_is53Routes() {
-        #expect(AurralRoute.allCases.count == 53)
+        #expect(AurralRoute.allCases.count == 54, "round 40 A1 adds Update now (D586)")
         let routes: [(String, String, AurralRoute)] = [
             ("POST", "api/library/albums/request", .aurralAlbumRequest),
             ("POST", "api/library/downloads/track", .aurralTrackRequest),
@@ -69,10 +69,11 @@ import Testing
         for (method, path) in refused { #expect(!AurralRoute.isAllowed(method: method, path: path), "\(method) \(path)") }
     }
 
-    /// The writes: A's twenty-four and E4's five (both requests, the song's stop and try again, the album's stop).
+    /// The writes: A's twenty-four and E4's five (both requests, the song's stop and try again, the album's stop), and
+    /// round 40 A1's Update now (D586).
     @Test func theWritesAreExactlyTwentyNine() {
         let writes = Set(AurralRoute.allCases.filter { $0.method != "GET" })
-        #expect(writes.count == 29)
+        #expect(writes.count == 30)
         #expect(writes.isSuperset(of: [.aurralAlbumRequest, .aurralTrackRequest, .aurralJobCancel, .aurralJobRetry,
                                        .aurralAlbumCancel]))
         #expect(AurralRoute.aurralAlbumStatus.method == "GET" && AurralRoute.aurralRequests.method == "GET")

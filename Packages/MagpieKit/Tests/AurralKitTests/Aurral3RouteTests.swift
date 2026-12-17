@@ -28,9 +28,9 @@ import Testing
         ("GET", "api/discover/editorial/links"),
     ]
 
-    /// Round 29 E4 (D393): A's 46 and E4's seven (AurralRequestsTests pins the 53).
+    /// Round 29 E4 (D393): A's 46 and E4's seven (AurralRequestsTests pins the 53). Round 40 A1 (D586): and Update now.
     @Test func allowList_nineV2Spellings() {
-        #expect(AurralRoute.allCases.count == 46 + 7)
+        #expect(AurralRoute.allCases.count == 46 + 7 + 1)
         for (method, path, route) in Self.v2Routes {
             #expect(AurralRoute.route(method: method, path: path) == route, "\(method) \(path)")
         }
@@ -42,7 +42,7 @@ import Testing
             ("GET", "api/discover/playlists/deezer/1/cover"), ("GET", "api/discover/playlists/Deezer/1"),
             ("GET", "api/discover/playlists/deezer/../settings"), ("POST", "api/discover/playlists/deezer/1"),
             ("GET", "api/discover/playlists/deezer/1/library"), ("POST", "api/discover/playlists"),
-            ("PUT", "api/playlists/static-playlists/pl-1"), ("POST", "api/playlists/static-playlists/pl-1/sync"),
+            ("PUT", "api/playlists/static-playlists/pl-1"), ("GET", "api/playlists/static-playlists/pl-1/sync"),   // R40 A1 lifts the POST (D586)
             ("POST", "api/playlists/static-playlists/pl-1/members"), ("GET", "api/playlists/static-playlists/pl-1/people"),
             ("POST", "api/playlists/static-playlists/pl-1/track-moves"), ("DELETE", "api/playlists/static-playlists/pl-1/tracks/j"),
             ("PUT", "api/playlists/static-playlists/pl-1/track-order"), ("GET", "api/playlists/static-playlists"),
@@ -56,7 +56,7 @@ import Testing
     /// The writes: round 14–24's eighteen and the six v2 spellings of the shared-playlist writes and Add flow.
     @Test func theWritesIncludeTheSixV2Spellings() {
         let writes = Set(AurralRoute.allCases.filter { $0.method != "GET" })
-        #expect(writes.count == 24 + 5, "round 29 E4 adds five (D393)")
+        #expect(writes.count == 24 + 5 + 1, "round 29 E4 adds five (D393), round 40 A1 Update now (D586)")
         #expect(writes.isSuperset(of: [.staticPlaylistCreate, .staticPlaylistAppend, .staticPlaylistRemoveSongs,
                                        .staticPlaylistDelete, .staticTrackResearch, .browseAdd]))
     }

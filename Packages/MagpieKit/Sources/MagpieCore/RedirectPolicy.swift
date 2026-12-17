@@ -20,7 +20,8 @@ public final class SameOriginRedirects: NSObject, URLSessionTaskDelegate, Sendab
     }
 
     /// Headers that carry a key or a login. A request with any of them is never redirected (round 12 M1).
-    static let credentialHeaders = ["x-api-key", "x-nd-authorization", "authorization"]
+    /// Round 41 A1 (D600): and a cookie set by hand, which is AudioMuse-AI's session.
+    static let credentialHeaders = ["x-api-key", "x-nd-authorization", "authorization", "cookie"]
 
     /// Round 12 M1: whether a redirect of `original` to `target` may be followed. Only a GET or HEAD with no
     /// key or auth header, and only within its origin. Every write (any other method) and every keyed request
