@@ -375,7 +375,8 @@ struct ChartPlayButtons: View {
     var body: some View {
         HStack(spacing: Tokens.Spacing.s) {
             if let order = Self.playOrder(rows) {
-                CapsuleButton(ChartFlowRowCopy.play, symbol: "play.fill", style: .fill) { model.play(order.songs, startAt: 0) }
+                // Round 42 (D634): Play has no chosen song, so a remembered Shuffle may start anywhere.
+                CapsuleButton(ChartFlowRowCopy.play, symbol: "play.fill", style: .fill) { model.play(order.songs, startAt: nil) }
                     .accessibilityIdentifier("chart-play")
             }
             PlayPreviewsButton(items: Self.previewSongs(songs, rows).map(model.previewItem(for:)))
