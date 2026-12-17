@@ -39,7 +39,8 @@ public struct AudioMuseClient: Sendable, CustomStringConvertible, CustomDebugStr
     private let session: AudioMuseSession
 
     /// `username` and `password` are both empty when it has no sign-in. `onRefused` is told once that the password was
-    /// refused: forget it (this client then refuses every call with `needsSignIn`). A new or edited address goes through
+    /// refused: forget it (this client then refuses every call with `needsSignIn`). It can come from a client that has been
+    /// replaced since (a sign-in under way then), so tie it to its connection: never forget a newer password for it. A new or edited address goes through
     /// `check` first: `similar` signs in on its first use, which is for an address that has passed it.
     public init(base: URL, username: String, password: String, transport: any HTTPTransport,
                 onRefused: @escaping @Sendable () -> Void = {}, now: @escaping @Sendable () -> Date = { Date() }) {
@@ -64,7 +65,7 @@ public struct AudioMuseClient: Sendable, CustomStringConvertible, CustomDebugStr
     /// Whether AudioMuse-AI is there and may be asked, signing in when it wants that. Returns when it is; otherwise
     /// throws why. It is asked before the password is sent, so an address that answers like anything else never gets it.
     public func check() async throws {
-        let (_, status) = try await ask(.probe, token: session.held())
+        let (_, status) = try await ask(.probe, token: signedIn { try await session.held() })
         guard status != 400 else { return }
         throw status == 404 ? AudioMuseError.notAudioMuse : AudioMuseError(status: status)
     }
@@ -74,7 +75,7 @@ public struct AudioMuseClient: Sendable, CustomStringConvertible, CustomDebugStr
     public func similar(_ request: SimilarRequest) async throws -> [SimilarSong] {
         guard AudioMuseRoute.isSongId(request.id) else { throw AudioMuseError.unknownSong }
         let route = AudioMuseRoute.similar(id: request.id, n: request.n, oneCopy: request.oneCopy, walk: request.walk)
-        let (data, status) = try await ask(route, token: session.current())
+        let (data, status) = try await ask(route, token: signedIn { try await session.current() })
         guard status == 200 else { throw AudioMuseError(status: status) }
         return try Self.songs(data)
     }
@@ -83,10 +84,19 @@ public struct AudioMuseClient: Sendable, CustomStringConvertible, CustomDebugStr
     private func ask(_ route: AudioMuseRoute, token: String?) async throws -> (Data, Int) {
         let first = try await channel.read(route, token: token)
         guard first.1 == 401 else { return first }
-        let fresh = try await session.renew(after: token)
+        let fresh = try await signedIn { try await session.renew(after: token) }
         let second = try await channel.read(route, token: fresh)
         if second.1 == 401 { throw await session.refusedAgain(fresh) }
         return second
+    }
+
+    /// What the session answers. A caller that left while it waited for the shared sign-in hears only that it left, however
+    /// that ended for the others.
+    private func signedIn(_ token: () async throws -> String?) async throws -> String? {
+        do { return try await token() } catch {
+            try Task.checkCancellation()
+            throw error
+        }
     }
 
     /// `[{item_id, title, author, …}]`; an odd row is dropped alone, a repeated id used once.

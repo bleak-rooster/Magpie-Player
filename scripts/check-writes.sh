@@ -2606,12 +2606,17 @@ if [ -z "${G1_SRC:-}" ]; then
     [ "$hits" = "$am_client|$3" ] || { echo "G1: $am_kit: $1 isn't on its one line (D600): $(head -3 <<< "$hits" | tr '\n' ' ')" >&2; bad=1; }
   }
   am_once "the request" 'URLRequest[[:space:]]*(\(|\.init)|:[[:space:]]*URLRequest[[:space:]]*=' 'var built = URLRequest(url: url)'
+  # Fix round 1 (M1): the request's address comes from the allow-list alone, and is never changed afterwards.
+  am_once "the request's address" '\b(let|var)[[:space:]]+url\b|\burl[[:space:]]*:[[:space:]]*URL\b|\broute\.url\b|\bURL[[:space:]]*(\(|\.[[:space:]]*init)|URLComponents' \
+    'guard let url = route.url(base: base) else { throw AudioMuseError.notAudioMuse }'
+  am_moved=$(am_hits '\.[[:space:]]*url[[:space:]]*=([^=]|$)' || true)
+  [ -z "$am_moved" ] || { echo "G1: a request's address changed in AudioMuseKit (D600): $(head -3 <<< "$am_moved" | tr '\n' ' ')" >&2; bad=1; }
   am_once "the verb" 'httpMethod' 'built.httpMethod = route.method'
   am_once "the send to the server" '\.[[:space:]]*send\b|URLSession' \
     'let answer = await Deadline.run(Self.timeLimit, sleep: sleep) { try await transport.send(request, maxBytes: maxBytes) }'
   am_once "the sign-in's send" 'send\(\.signIn|send\(AudioMuseRoute' \
     'let (_, response) = try await send(.signIn, maxBytes: Self.maxSignInBytes) { request in'
-  am_once "the session's cookie" '"Cookie"' \
+  am_once "the session's cookie" '"[Cc][Oo][Oo][Kk][Ii][Ee]"' \
     'if let token { request.setValue(AudioMuseSession.cookie(token), forHTTPHeaderField: "Cookie") }'
   am_bearer=$(am_hits '[Bb]earer|[Aa]uthorization|API_TOKEN' || true)
   [ -z "$am_bearer" ] || { echo "G1: a bearer or Authorization header in AudioMuseKit (D600): $(head -3 <<< "$am_bearer" | tr '\n' ' ')" >&2; bad=1; }
@@ -2626,6 +2631,11 @@ if [ -z "${G1_SRC:-}" ]; then
       *) echo "G1: an AudioMuse-AI client made outside its one maker (D600): $m" >&2; bad=1 ;;
     esac
   done <<< "$am_made"
+  # Fix round 1 (M1): nor by a bare `.init` in anything that answers one (`-> AudioMuseClient { .init(…) }`, on one line or
+  # several, with or without `return`): the one maker says `AudioMuseClient(`.
+  am_bare=$(find "${product[@]}" -name '*.swift' -exec perl -0777 -ne '
+    print "$ARGV " if /\bAudioMuseClient`?\s*[?!]?\s*\{\s*(?:return\s+)?\.\s*`?init\b/' {} + || true)
+  [ -z "$am_bare" ] || { echo "G1: an AudioMuse-AI client made by a bare .init (D600): $am_bare" >&2; bad=1; }
   am_named=$(grep -rlE --include='*.swift' 'similar_tracks|audiomuse_jwt' "${product[@]}" | sort | tr '\n' ' ' || true)
   [ "$am_named" = "$am_route $am_kit/AudioMuseSession.swift Packages/MagpieKit/Sources/MagpieTestSupport/StubAudioMuse.swift " ] ||
     { echo "G1: AudioMuse-AI's route or cookie named outside AudioMuseKit (D600): $am_named" >&2; bad=1; }

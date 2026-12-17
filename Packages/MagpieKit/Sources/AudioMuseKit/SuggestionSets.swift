@@ -40,6 +40,11 @@ public struct SuggestionSets: Sendable, Equatable {
 
     /// The sets from every answer so far (both rounds', in the order asked). `barred`: ids of finds and Aurral copies. A
     /// song that turns out not to be in the library is taken out with `takeOut`.
+    ///
+    /// The second round (`wantsMore`) makes a new value from both rounds' answers, which starts at its first set again. So
+    /// finish it before the first set is shown; pass the playlist as it is now, and every id already taken out in `barred`,
+    /// or they come back. It is asked once: the caller keeps that flag (`wantsMore` can stay true), and asks nothing when
+    /// `seeds` with `used` answers none.
     public init(playlist: [SimilarSong], answers: [[SimilarSong]], barred: Set<String> = []) {
         var taken = TakenSongs(playlist, barred: barred)
         var pool = WeightedAnswer.blend(answers.map { WeightedAnswer(songs: $0) }).filter { taken.take($0) }.map(KeyedSong.init)
