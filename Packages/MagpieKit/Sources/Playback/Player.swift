@@ -50,6 +50,10 @@ public final class Player {
     /// The current song played to its end and nothing followed (final fix 2 B-M3): it was heard, so whatever jumps
     /// past it doesn't put it back. Cleared when it plays again, is sought or another song starts.
     public private(set) var hasEnded = false
+    /// Round 41 A4 (D617): the queue ended by itself: `hasEnded`, and neither stop after current (the sleep timer's "end of
+    /// song") nor, since, a call or the headphones going stopped it. Only then may a late answer carry the music on.
+    public var ranOut: Bool { hasEnded && !stoppedOnPurpose }
+    @ObservationIgnored private var stoppedOnPurpose = false
     /// The last song that failed to transcode and fell back to its original (Task 7).
     public private(set) var lastFallbackSongId: String?
     /// Round 27 P (owner item 11, 2026-11-14): the song whose dropped connection is being picked up (Now Playing's
@@ -123,6 +127,9 @@ public final class Player {
     /// unplayable song passed over), newest last, at most 50; cleared by `play`. A builder tells a song ending from a skip
     /// by it.
     @ObservationIgnored public private(set) var leftNaturally: [UUID] = []
+    /// Round 41 A4 (D616): the entries the listener moved in the queue; cleared by `play`. A lined-up song they moved is
+    /// theirs from then on.
+    @ObservationIgnored public private(set) var movedByHand: Set<UUID> = []
     /// Round 30 A (owner item 10, 2026-11-30; D401): bumped each time `play` replaces the queue, so the app can tell
     /// the queue a page started from any later one (Quick access follows plays of the songs a page queued).
     @ObservationIgnored public private(set) var queueGeneration = 0
@@ -244,6 +251,7 @@ public final class Player {
                      seed: UInt64 = .random(in: .min ... .max)) {
         queueGeneration &+= 1   // Round 30 A (D401)
         leftNaturally = []
+        movedByHand = []
         let shuffled = !songs.isEmpty && (shuffle == .once || modes.shuffle)
         let start = startAt ?? (shuffled ? Int.random(in: songs.indices) : 0)
         queue.replace(with: songs, startAt: start)
@@ -549,7 +557,30 @@ public final class Player {
 
     public func move(id: UUID, to index: Int) {
         queue.move(id: id, to: index)
+        movedByHand.insert(id)
         syncEngine()
+    }
+
+    /// Round 41 A4 (D616): these upcoming entries go behind the rest of the queue (keep playing's, after the user adds
+    /// songs), also in the order turning Shuffle off restores. One re-send of the engine's list, none when nothing moved.
+    public func keepLast(_ ids: Set<UUID>) {
+        guard let current = queue.currentIndex else { return }
+        let coming = Set(queue.main[(current + 1)...].map(\.id)).intersection(ids)
+        guard !coming.isEmpty else { return }
+        let moved = queue.keepLast(coming)
+        if let order = unshuffledOrder {
+            // Entries added since the shuffle aren't in the order: named now, so the user's come back before these.
+            let listed = Set(order)
+            let all = order + queue.main.map(\.id).filter { !listed.contains($0) }
+            unshuffledOrder = all.filter { !coming.contains($0) } + all.filter(coming.contains)
+        }
+        if moved { syncEngine() }
+    }
+
+    /// Round 41 A4 (D616): these upcoming entries leave the queue (keep playing's, when repeat comes on); the current song
+    /// and Play next stay. One re-send of the engine's list, none when nothing went. No mode is saved.
+    public func removeUpcoming(_ ids: Set<UUID>) {
+        if queue.removeUpcoming(ids) { syncEngine() }
     }
 
     public func shuffle(seed: UInt64 = .random(in: .min ... .max)) {
@@ -723,6 +754,7 @@ public final class Player {
             guard id == sent.last?.id else { return }
             isPlaying = false
             needsReload = true
+            stoppedOnPurpose = false   // Round 41 A4 (D617)
             if continueAfterWindow() { return }
             if stopsAfterCurrent {
                 stopsAfterCurrent = false
@@ -738,6 +770,7 @@ public final class Player {
             }
         case .playing(let playing):
             isPlaying = playing
+            if !playing { stoppedOnPurpose = true }   // Round 41 A4 (D617): a call, or the headphones gone
         }
     }
 
@@ -992,6 +1025,7 @@ public final class Player {
     private func stopOnNext() {
         guard queue.advance() != nil else {
             hasEnded = true
+            stoppedOnPurpose = true   // Round 41 A4 (D617)
             return
         }
         position = 0
