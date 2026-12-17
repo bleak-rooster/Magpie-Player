@@ -77,6 +77,7 @@ import Testing
             #expect(model.aurralFeeds.liveChartBook == LiveChartBook() && model.chartFlow(for: .worldwide) == nil)
             #expect(model.liveChartsMadeHere.isEmpty, "nothing saved")
             #expect(model.liveChartProgress(for: .worldwide) == .failed)
+            #expect(!model.discover.needsSignIn, "R40 A3 (m2): a partial status is no server fault (noted as nothing)")
             #expect(model.canMakeLive(.worldwide), "try again")
             transport.partialStatus(false)
             _ = try await model.makeLive(page)
@@ -162,7 +163,9 @@ import Testing
         await #expect(throws: AurralError.runActive, "no step started, so not .migrating (I3)") {
             _ = try await model.makeLive(page)
         }
-        #expect(model.liveChartProgress(for: .worldwide) == .failed && deletes.isEmpty)
+        // R40 A3 (m1): busy isn't a failure: no "Couldn't make it live just now", the screen says to try again when it's done.
+        #expect(model.liveChartProgress(for: .worldwide) == nil && deletes.isEmpty)
+        #expect(model.canMakeLive(.worldwide), "try again when it's done")
         transport.holdWrites(false)
         _ = try await refresh.value
         await accept.value

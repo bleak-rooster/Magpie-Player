@@ -52,6 +52,7 @@ struct TrendingView: View {
         .navigationTitle(DiscoverPagesCopy.trending)
         .navigationBarTitleDisplayMode(.inline)
         .magpieScreen()
+        .liveChartMigrationSheet()   // Round 40 A3 (D597): asked once on each device
         .task {
             await feeds.refresh(.trending)
             await feeds.refresh(.editorial)
@@ -71,6 +72,7 @@ struct TrendingView: View {
     }
 
     @ViewBuilder private func content(_ t: TrendingSnapshot) -> some View {
+        LiveChartsSection()   // Round 40 A3 (D595): "Your live charts", when there are any
         chartBar(t)
         if let picked, picked != t.chart {
             if let page = pickedPage, page.chart == picked, let first = page.songs.first {

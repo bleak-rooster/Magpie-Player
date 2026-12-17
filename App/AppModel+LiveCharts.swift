@@ -163,6 +163,7 @@ extension AppModel {
         aurralFeeds.liveActivity.asking.insert(key)
         aurralFeeds.liveActivity.makeFailed.remove(key)
         defer { aurralFeeds.liveActivity.asking.remove(key) }
+        var busy = false   // R40 A3 (m1): a refusal because something is being sent isn't a failure
         do {
             let status = try await client.status()   // when in doubt, read: never a second playlist for the chart
             guard isWholeList(status) else { throw AurralError.decoding }   // I1: "none found" would prove nothing
@@ -176,6 +177,7 @@ extension AppModel {
                         throw AurralError.runActive   // M6: not saved, so nothing is sent
                     }
                     guard await migrateLiveChartInTurn(oldId, status: status) else {
+                        busy = true
                         throw AurralError.runActive   // saved, but nothing went (its flow is being sent, or Aurral refused)
                     }
                     return .migrating
@@ -194,7 +196,9 @@ extension AppModel {
             aurralFeeds.liveActivity.accepted[key] = aurralFeeds.now()
             return .created(playlistId: flow.playlistId)
         } catch {
-            aurralFeeds.liveActivity.makeFailed.insert(key)
+            // m1: busy says so (the screen: "Try again when it's done"); m2: noteAurralError only reacts to a sign-in
+            // refusal, so the partial status's `decoding` raises no banner and keeps the try-again state.
+            if !busy { aurralFeeds.liveActivity.makeFailed.insert(key) }
             noteAurralError(error)
             throw error
         }

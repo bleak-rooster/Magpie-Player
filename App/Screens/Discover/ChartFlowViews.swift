@@ -30,9 +30,15 @@ struct ChartFlowControl: View {
     }
 
     var body: some View {
-        if model.aurralCanAddFlow, !page.songs.isEmpty {
+        // Round 40 A3 (D595): a chart with a live playlist shows it (read only without the playlist permission);
+        // one without offers Make a live playlist (beside Create flow…, whose Songs: N is for the flows that aren't live).
+        let live = model.shownLiveChart(for: page.chart)
+        if live != nil || (model.aurralCanAddFlow && !page.songs.isEmpty) {
             VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
-                if let flow {
+                if let live {
+                    LiveChartCard(live: live, status: label)
+                    if let flow, flow.confirmed, case .live(let p)? = phase { SyncedFailures(playlistId: flow.playlistId, phase: p) }
+                } else if let flow {
                     if phase == .couldntCreate {
                         HStack(spacing: Tokens.Spacing.s) {
                             Label(DiscoverPagesCopy.couldntCreateFlow, systemImage: DiscoverPagesCopy.couldntDownloadSymbol)
@@ -64,12 +70,16 @@ struct ChartFlowControl: View {
                                 .font(.footnote).foregroundStyle(themed.palette.ink2Color)
                                 .accessibilityIdentifier("chart-flow-keeps-up")
                         }
+                        LiveChartMakeControl(page: page)   // a chart flow Magpie keeps becomes live on this tap
                     }
                 } else {
-                    CapsuleButton(DiscoverPagesCopy.createFlow, symbol: "plus.circle") {
-                        if model.aurralHasDownloader == false { explaining = true } else { editing = true }
+                    LiveChartMakeControl(page: page)
+                    if model.liveChartControl(for: page.chart) != .making {
+                        CapsuleButton(DiscoverPagesCopy.createFlow, symbol: "plus.circle") {
+                            if model.aurralHasDownloader == false { explaining = true } else { editing = true }
+                        }
+                        .accessibilityIdentifier("chart-flow-create-open")
                     }
-                    .accessibilityIdentifier("chart-flow-create-open")
                 }
             }
             .sheet(isPresented: $editing) {

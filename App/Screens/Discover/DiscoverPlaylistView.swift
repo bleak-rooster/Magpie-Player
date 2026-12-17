@@ -441,6 +441,7 @@ struct DiscoverListView: View {
         .navigationTitle(DiscoverCopy.title)
         .navigationBarTitleDisplayMode(.inline)
         .magpieScreen()
+        .liveChartMigrationSheet()   // Round 40 A3 (D597): asked once on each device
         .sheet(item: $editingFlow) { RecipeFlowEditor(target: $0) }
         .confirmationDialog(RecipeFlowCopy.deleteQuestion, isPresented: Binding(get: { deletingFlow != nil },
                                                                                 set: { if !$0 { deletingFlow = nil } }),
@@ -485,6 +486,7 @@ struct DiscoverListView: View {
                     Text(playlist.name).font(.body)
                     // Round 24 (D205): another user's, under everyone's: who made it ("made by sam").
                     OwnerCaption(owner: model.discoverOwnerCaption(playlistId: playlist.id), signedInUser: nil)
+                    if let live = model.discoverLiveChart(row: row) { LiveChartRowLine(live: live) }   // R40 A3 (D596)
                     if let download {
                         Label(download.text, systemImage: "arrow.down.circle.dotted")
                             .font(.footnote).foregroundStyle(themed.palette.ink2Color)
@@ -535,6 +537,7 @@ struct DiscoverListView: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(item.name).font(.body)
                 OwnerCaption(owner: model.discoverOwnerCaption(row: row), signedInUser: nil)
+                if let live = model.discoverLiveChart(row: row) { LiveChartRowLine(live: live) }   // R40 A3 (D596)
                 Label(state.text, systemImage: state.symbol)
                     .font(.footnote).foregroundStyle(themed.palette.ink2Color)
                 // Round 29 E2 (B's D364, Q7; plan §8): under the user's own item, while Aurral only can be chosen.

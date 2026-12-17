@@ -39,7 +39,9 @@ extension AppModel {
     /// The chart's confirmed flow and its Navidrome playlist, when Discover knows it.
     func chartFlowPlaylist(for chart: TrendingChart) -> (flow: ChartFlow, playlistId: String)? {
         guard aurralSetUp, let flow = chartFlow(for: chart), flow.confirmed,
-              let playlist = discover.playlists.first(where: { $0.flow.id == flow.playlistId })?.playlist else { return nil }
+              let playlist = discover.playlists.first(where: { $0.flow.id == flow.playlistId })?.playlist else {
+            return liveChartRowsPlaylist(for: chart)   // Round 40 A3 (D598): a chart Aurral keeps matches rows the same way
+        }
         return (flow, playlist.id)
     }
 
