@@ -849,6 +849,8 @@ public final class Player {
         if needsReload || !isPlayable(current.song) {
             guard loadCurrent() else { return }
         }
+        // R42 fix round 1 (D638): paused on a stream whose song is on the phone by now: offline, Play takes the file.
+        if preferPhoneFile(play: true) { return }
         engine.play()
         isPlaying = true
     }

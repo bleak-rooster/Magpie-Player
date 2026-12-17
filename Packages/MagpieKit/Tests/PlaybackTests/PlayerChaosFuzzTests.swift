@@ -19,17 +19,36 @@ import MagpieCore
         private(set) var wantsToPlay = false
         private(set) var volumes: [UUID: Float] = [:]
         private(set) var volume: Float = 1
-        var enqueued: [UUID: URL] = [:]
+        /// R42 fix round 1 (D638): the items held, as `AVQueueEngine` holds them: the one playing, then the next. One let
+        /// go is forgotten (remembering its first URL for good let a removed file "play" offline). Both engines are held
+        /// to this by `EngineHoldsTests`.
+        private(set) var held: [(id: UUID, url: URL)] = []
         init() { events = AsyncStream { $0.finish() } }
         func setItems(_ urls: [(UUID, URL)], startAt: Int) {
             items = urls
-            // A real engine keeps an enqueued item when only its URL changed; remember the first URL it got.
-            for (id, url) in urls where enqueued[id] == nil { enqueued[id] = url }
+            guard let first = urls.first else { held = []; return }
+            // The playing item is kept on the same URL, and the one after it when it is still next, even on another URL.
+            let keeps = held.first.map { $0.id == first.0 && $0.url == first.1 } ?? false
+            let keptNext = keeps && held.count > 1 ? held[1] : nil
+            held = [(first.0, first.1)]
+            if urls.count > 1 {
+                held.append(keptNext.flatMap { $0.id == urls[1].0 ? $0 : nil } ?? (urls[1].0, urls[1].1))
+            }
         }
+        /// The engine moves on to the next item it holds, and takes the one after it from its list.
+        private func moveOn() {
+            guard held.count > 1 else { return }
+            held.removeFirst()
+            if let i = items.firstIndex(where: { $0.0 == held[0].id }), items.indices.contains(i + 1) {
+                held.append((items[i + 1].0, items[i + 1].1))
+            }
+        }
+        /// What an entry plays from: the URL of the item held, which can be older than the one last sent.
+        func playingURL(for id: UUID) -> URL? { enqueuedURL(for: id) ?? items.first { $0.0 == id }?.1 }
         func play() { wantsToPlay = true }
         func pause() { wantsToPlay = false }
         func seek(to t: TimeInterval) { precondition(t.isFinite, "a non-number seek reached the engine") }
-        func next() {}
+        func next() { moveOn() }
         func setVolumes(_ volumes: [UUID: Float]) {
             precondition(volumes.values.allSatisfy { $0.isFinite && $0 >= 0 && $0 <= 1 }, "volume out of range")
             self.volumes = volumes
@@ -38,12 +57,17 @@ import MagpieCore
             precondition(volume.isFinite && volume >= 0 && volume <= 1, "overall volume out of range")
             self.volume = volume
         }
-        func enqueuedURL(for id: UUID) -> URL? { enqueued[id] }
+        func enqueuedURL(for id: UUID) -> URL? { held.first { $0.id == id }?.url }
         /// Like `AVQueueEngine`: the end of its list, or a failure of an item it holds, stops it wanting to play.
         func willReport(_ event: EngineEvent) {
             switch event {
-            case .ended(let id) where id == items.last?.0: wantsToPlay = false
-            case .failed(let id, _, _) where items.contains(where: { $0.0 == id }): wantsToPlay = false
+            case .ended(let id) where id == items.last?.0:
+                wantsToPlay = false
+                held = []
+            case .failed(let id, _, _) where items.contains(where: { $0.0 == id }):
+                wantsToPlay = false
+                if held.first?.id == id { held = [] } else { held.removeAll { $0.id == id } }
+            case .itemChanged(let id) where held.count > 1 && held[1].id == id: moveOn()
             default: break
             }
         }
