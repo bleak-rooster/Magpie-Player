@@ -2,6 +2,8 @@ import AudioMuseKit
 import Foundation
 import MagpieCore
 import MagpieTestSupport
+import Observation
+import os
 import Testing
 @testable import Magpie
 
@@ -45,10 +47,10 @@ import Testing
         let model = try await rig.signedIn()
         #expect(model.suggestionsState.smartLength == 25)
         // The state the page reads is an observed property, not UserDefaults read in a body (today's sheet bug).
-        var changed = false
-        withObservationTracking { _ = model.suggestionsState.smartLength } onChange: { changed = true }
+        let changed = OSAllocatedUnfairLock(initialState: false)
+        withObservationTracking { _ = model.suggestionsState.smartLength } onChange: { changed.withLock { $0 = true } }
         model.suggestionsState.smartLength = 40
-        #expect(changed)
+        #expect(changed.withLock { $0 })
         #expect(rig.defaults.object(forKey: "magpie.smartPlaylist.length") as? Int == 40)
         model.suggestionsState.smartLength = 41   // not a step of 5: kept at 25
         #expect(model.suggestionsState.smartLength == 25)
@@ -101,6 +103,25 @@ import Testing
         #expect(maker.phase == .signedOut)
     }
 
+    @Test func onlyFromTheStartingSongsLibraryAndNeverAurralsFolders() async throws {
+        let model = try await rig.signedIn()
+        let scope = try #require(model.navidromeScope)
+        model.appDefaults.set([1, 2], forKey: AppModel.musicFoldersKey(scope))
+        for id in SuggestionsRig.ids(10...30) { rig.places.withLock { $0[id] = .init(library: 2, root: "/music/other", path: "") } }
+        for id in SuggestionsRig.ids(31...40) { rig.places.withLock { $0[id] = .init(path: "_flows/Daily/\(id).mp3") } }
+        rig.similar(SuggestionsRig.ids(10...90), of: ["s1"])
+        let maker = model.makeSmartPlaylist(from: rig.songs(["s1"])[0])
+        await maker.make()
+        guard case .ready(let songs) = maker.phase else { Issue.record("\(maker.phase)"); return }
+        let ids = Set(songs.map(\.id))
+        #expect(ids.isDisjoint(with: Set(SuggestionsRig.ids(10...40))) && songs.count == 25 && songs[0].id == "s1")
+        // The starting song itself in Aurral's folder: nothing to offer.
+        rig.places.withLock { $0["s1"] = .init(path: "_playlists/Mix/s1.mp3") }
+        let barred = model.makeSmartPlaylist(from: rig.songs(["s1"])[0])
+        await barred.make()
+        #expect(barred.phase == .none)
+    }
+
     @Test func saveSendsOnce() async throws {
         let (_, maker) = try await made()
         #expect(maker.name == "Like Title s1")
@@ -108,10 +129,9 @@ import Testing
         async let b: Void = maker.save()
         _ = await (a, b)
         #expect(maker.saved == "Like Title s1")
-        let creates = rig.library.inner.requests.filter { $0.url?.path.hasSuffix("/rest/createPlaylist") == true }
-        #expect(creates.count == 1)
+        #expect(rig.sent("/rest/createPlaylist") == 1)
         await maker.save()   // after it, the button is the saved line: nothing more is sent
-        #expect(rig.library.inner.requests.filter { $0.url?.path.hasSuffix("/rest/createPlaylist") == true }.count == 1)
+        #expect(rig.sent("/rest/createPlaylist") == 1)
         let ids = rig.server.list("new1")?.songs ?? []
         #expect(ids.first == "s1" && ids.count == 25)
     }
@@ -125,13 +145,13 @@ import Testing
         #expect(maker.saved == nil && maker.saveNotice == SmartPlaylistCopy.saveUnknown)
         // Save again while still unreadable: nothing is sent.
         await maker.save()
-        #expect(rig.library.inner.requests.filter { $0.url?.path.hasSuffix("/rest/createPlaylist") == true }.count == 1)
+        #expect(rig.sent("/rest/createPlaylist") == 1)
         #expect(maker.saved == nil)
         // Readable again: it is read back, found, and saved without a second send.
         rig.readsAllowed.withLock { $0 = nil }
         await maker.save()
         #expect(maker.saved == "Like Title s1")
-        #expect(rig.library.inner.requests.filter { $0.url?.path.hasSuffix("/rest/createPlaylist") == true }.count == 1)
+        #expect(rig.sent("/rest/createPlaylist") == 1)
     }
 
     @Test func aLostAnswerThatNeverArrivedMayBeSentAgain() async throws {

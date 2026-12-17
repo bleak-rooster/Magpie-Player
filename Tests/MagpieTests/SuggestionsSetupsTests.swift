@@ -12,13 +12,13 @@ import Testing
             for withLidarr in [false, true] {
                 for connected in [false, true] {
                     let rig = SuggestionsRig()
-                    let model = try await rig.signedIn(connected: connected)
+                    let model = try await rig.signedIn(connected: connected, lidarr: withLidarr)
                     let scope = try #require(model.navidromeScope)
                     if withAurral {
                         model.discover.connection = AurralConnection(base: URL(string: "https://aurral.example")!, username: "jordan")
                         model.appDefaults.set(["flow-1"], forKey: AppModel.discoverPlaylistsKey(scope))
                     }
-                    if withLidarr { model.lidarr = LidarrConnection(base: URL(string: "http://127.0.0.1:8686")!, apiKey: "k") }
+                    #expect((model.lidarr != nil) == withLidarr)
                     let label = "aurral \(withAurral) lidarr \(withLidarr) muse \(connected)"
                     let own = rig.playlist("own", songs: ["s1", "s2"])
                     rig.playlist("flow-1", songs: ["s1"], path: "")

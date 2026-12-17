@@ -102,6 +102,12 @@ if [ "${MAGPIE_IT:-}" = "1" ] && [ "$dry_run" != 1 ]; then
     http://127.0.0.1:*) export TEST_RUNNER_MAGPIE_AURRAL3_STUB_URL="$aurral3_stub_url" ;;
     *) echo "the Aurral 3 stub ($aurral3_stub_url) is not local; refusing" >&2; exit 1 ;;
   esac
+  # Round 41 A3: a localhost stub AudioMuse-AI (dev/audiomuse-stub), for SuggestionsUITests; 127.0.0.1 only.
+  muse_stub_url="$(dev/audiomuse-stub/start.sh)"
+  case "$muse_stub_url" in
+    http://127.0.0.1:*) export TEST_RUNNER_MAGPIE_AUDIOMUSE_STUB_URL="$muse_stub_url" ;;
+    *) echo "the AudioMuse-AI stub ($muse_stub_url) is not local; refusing" >&2; exit 1 ;;
+  esac
 fi
 
 # C-I1 (G0): hosted tests launch the real app and UI tests reset its Keychain, so they run only on the dedicated

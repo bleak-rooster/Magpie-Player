@@ -15,12 +15,17 @@ final class RoutingTransport: HTTPTransport, @unchecked Sendable {
     /// Held for every request to either, so overlapping ones show.
     private let slow: OSAllocatedUnfairLock<Bool> = .init(initialState: true)
 
+    /// A native read of songs by id.
+    nonisolated static func isSongRead(_ request: URLRequest) -> Bool {
+        request.url?.path.hasSuffix("/api/song") == true && (request.url?.query ?? "").contains("id=")
+    }
+
     init(am: StubAudioMuse, library: HostSwitchTransport) { self.am = am; self.library = library }
 
     var mostAtOnce: Int { counts.withLock { $0.most } }
 
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        let counted = request.url?.host == "music.example" || request.url?.path.hasSuffix("/rest/getSong") == true
+        let counted = request.url?.host == "music.example" || Self.isSongRead(request)
         if counted {
             counts.withLock { $0.now += 1; $0.most = max($0.most, $0.now) }
             for _ in 0..<3 { await Task.yield() }
@@ -44,9 +49,18 @@ final class RoutingTransport: HTTPTransport, @unchecked Sendable {
     let keychain = SessionStore(keychain: KeychainStore(service: "com.bleak-rooster.magpie.tests.\(UUID().uuidString)"))
     let defaults = UserDefaults(suiteName: "SuggestionsRig.\(UUID().uuidString)")!
     /// Songs the library has by id; the rest answer "not found" (code 70).
-    var gone: Set<String> = []
+    let goneIds = OSAllocatedUnfairLock<Set<String>>(initialState: [])
+    var gone: Set<String> {
+        get { goneIds.withLock { $0 } }
+        set { goneIds.withLock { $0 = newValue } }
+    }
     /// Lookups that fail as an outage does.
     let broken = OSAllocatedUnfairLock(initialState: false)
+    struct Place { var library = 1; var root = "/music/main"; var path = "" }
+    /// Where songs lie, when not in library 1 under the main folder.
+    let places = OSAllocatedUnfairLock<[String: Place]>(initialState: [:])
+    /// Native reads of songs by id so far.
+    var songReads: Int { library.inner.requests.filter { RoutingTransport.isSongRead($0) }.count }
     /// How many reads of the playlist list may still answer; nil: all. After that they fail as an outage does.
     let readsAllowed = OSAllocatedUnfairLock<Int?>(initialState: nil)
     /// Native playlist rows: id → file path ("" none; nil unknown).
@@ -60,25 +74,34 @@ final class RoutingTransport: HTTPTransport, @unchecked Sendable {
         try? FileManager.default.removeItem(at: tmp)
     }
 
-    static func ok(_ body: String = "") -> Data {
+    nonisolated static func ok(_ body: String = "") -> Data {
         Data(#"{"subsonic-response":{"status":"ok","version":"1.16.1"\#(body.isEmpty ? "" : "," + body)}}"#.utf8)
     }
-    static let notFound = Data(#"{"subsonic-response":{"status":"failed","version":"1.16.1","error":{"code":70,"message":"not found"}}}"#.utf8)
+    nonisolated static let notFound = Data(#"{"subsonic-response":{"status":"failed","version":"1.16.1","error":{"code":70,"message":"not found"}}}"#.utf8)
 
-    private func query(_ request: URLRequest, _ name: String) -> String? {
+    nonisolated private static func query(_ request: URLRequest, _ name: String) -> String? {
         request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }?.queryItems?.first { $0.name == name }?.value
     }
 
     /// `connected`: AudioMuse-AI saved and ready. Songs are `s1…s80`, each "Title sN" by "Artist sN".
-    func signedIn(connected: Bool = true) async throws -> AppModel {
+    func signedIn(connected: Bool = true, lidarr: Bool = false) async throws -> AppModel {
         let t = library.inner
         t.stub(pathSuffix: "/rest/ping", body: Self.ok())
         t.stub(method: "POST", pathSuffix: "/auth/login", body: Data(#"{"id":"u1","isAdmin":true,"name":"Admin","subsonicSalt":"s","subsonicToken":"t","token":"jwt","username":"admin"}"#.utf8))
-        t.stub(pathSuffix: "/api/song", body: Data("[]".utf8), headers: ["X-Total-Count": "0"])
-        t.stub(pathSuffix: "/rest/getSong") { [self] r in
+        // Navidrome's native song list: several ids in one read, each with its library and path; unknown ones are left out.
+        t.stub(pathSuffix: "/api/song") { [self] r in
+            let ids = URLComponents(url: r.url!, resolvingAgainstBaseURL: false)?.queryItems?.filter { $0.name == "id" }.compactMap(\.value) ?? []
+            if ids.isEmpty { return .init(status: 200, body: Data("[]".utf8), headers: ["X-Total-Count": "0"]) }
             if broken.withLock({ $0 }) { throw URLError(.timedOut) }
-            guard let id = query(r, "id"), !gone.contains(id) else { return .init(status: 200, body: Self.notFound) }
-            return .init(status: 200, body: Self.ok(#""song":{"id":"\#(id)","title":"Title \#(id)","artist":"Artist \#(id)","album":"An Album","duration":200}"#))
+            let rows = ids.compactMap { id -> [String: Any]? in
+                if goneIds.withLock({ $0.contains(id) }) { return nil }
+                let place = places.withLock { $0[id] } ?? Place()
+                return ["id": id, "title": "Title \(id)", "artist": "Artist \(id)", "album": "An Album", "duration": 200,
+                        "libraryId": place.library, "libraryPath": place.root, "path": place.path.isEmpty ? "Artist/\(id).flac" : place.path,
+                        "missing": false]
+            }
+            return .init(status: 200, body: (try? JSONSerialization.data(withJSONObject: rows)) ?? Data("[]".utf8),
+                         headers: ["X-Total-Count": "\(rows.count)"])
         }
         t.stub(pathSuffix: "/rest/getPlaylists") { [self] _ in
             let allowed = readsAllowed.withLock { left -> Bool in
@@ -102,7 +125,9 @@ final class RoutingTransport: HTTPTransport, @unchecked Sendable {
             return .init(status: 200, body: (try? JSONSerialization.data(withJSONObject: rows)) ?? Data("[]".utf8),
                          headers: ["X-Total-Count": "\(rows.count)"])
         }
-        let model = AppModel(store: keychain, lidarrStore: MemoryLidarrStore(), tokenStore: MemoryTokenStore(),
+        let lidarrStore = MemoryLidarrStore()
+        if lidarr { try lidarrStore.save(LidarrConnection(base: URL(string: "http://127.0.0.1:8686")!, apiKey: "k")) }
+        let model = AppModel(store: keychain, lidarrStore: lidarrStore, tokenStore: MemoryTokenStore(),
                              matchIndexDirectory: nil, dataDirectory: tmp, transport: route, probeTransport: route,
                              engine: FakeEngine(), defaults: defaults, systemNowPlaying: false, notifications: false,
                              network: FakeNetwork(.wifi), audioFetcher: FakeFetcher())
@@ -129,7 +154,12 @@ final class RoutingTransport: HTTPTransport, @unchecked Sendable {
     /// AudioMuse-AI knows `ids` like each of `of`, best first.
     func similar(_ ids: [String], of seeds: [String]) { for seed in seeds { am.setSimilar(ids, to: seed) } }
 
-    static func ids(_ prefix: String = "s", _ range: ClosedRange<Int>) -> [String] { range.map { "\(prefix)\($0)" } }
+    /// Requests to the library whose path ends `suffix`.
+    func sent(_ suffix: String) -> Int {
+        library.inner.requests.filter { $0.url?.path.hasSuffix(suffix) == true }.count
+    }
+
+    static func ids(_ range: ClosedRange<Int>, prefix: String = "s") -> [String] { range.map { "\(prefix)\($0)" } }
 
     func songs(_ ids: [String]) -> [Song] {
         ids.map { Song(id: $0, title: "Title \($0)", artist: "Artist \($0)", album: "An Album", duration: 200) }

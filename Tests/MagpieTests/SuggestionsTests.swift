@@ -31,7 +31,7 @@ import Testing
         // Opening the playlist's page reads the page and nothing else.
         _ = try await model.readPlaylistPage(id: playlist.id)
         #expect(rig.am.requests.isEmpty && entry.phase == .idle)
-        #expect(rig.library.inner.requests.filter { $0.url?.path.hasSuffix("/rest/getSong") == true }.isEmpty)
+        #expect(rig.songReads == 0)
         // The section showing is what starts it.
         _ = await model.startSuggestions(for: playlist, songs: rig.songs(["s1", "s2", "s3"]))
         await entry.settle()
@@ -103,7 +103,11 @@ import Testing
 
     @Test func anOutageIsNotNoSuggestions() async throws {
         let (model, playlist, _) = try await setUp()
-        rig.am.override { _ in throw URLError(.notConnectedToInternet) }
+        // The reads fail as an outage does (the sign-in, shared and waited on for 30 s after a failure, is fine).
+        rig.am.override { r in
+            if r.url?.path.hasSuffix("/api/similar_tracks") == true, r.url?.query != nil { throw URLError(.notConnectedToInternet) }
+            return nil
+        }
         let entry = await start(model, playlist)
         #expect(entry.phase == .failed)
         // Try again works once it is back.
@@ -175,7 +179,7 @@ import Testing
         #expect(rig.server.list("pl1")?.songs.last == added)
         // The added song left the set; the next unused one took its place; the set is still eight.
         #expect(!entry.songs.map(\.id).contains(added) && entry.songs.count == 8)
-        #expect(Array(entry.songs.map(\.id).prefix(7)) == Array(before.dropFirst()).prefix(7).map { $0 })
+        #expect(Array(entry.songs.map(\.id).dropFirst()) == Array(before.dropFirst()), "it took the added song's place; the others stayed")
         let asks = rig.am.requests.count
         // The page re-reads (the revision moved) and the section starts again: nothing is rebuilt or asked.
         let shown = entry.songs.map(\.id)
@@ -196,8 +200,7 @@ import Testing
         async let one = model.addSuggestion(song, to: playlist, in: entry)
         async let two = model.addSuggestion(song, to: playlist, in: entry)
         _ = await (one, two)
-        let sends = rig.library.inner.requests.filter { $0.url?.path.hasSuffix("/rest/updatePlaylist") == true }
-        #expect(sends.count == 1)
+        #expect(rig.sent("/rest/updatePlaylist") == 1)
         #expect(rig.server.list("pl1")?.songs.filter { $0 == song.id }.count == 1)
         #expect(entry.addingId == nil)
     }
@@ -210,6 +213,69 @@ import Testing
         let message = await model.addSuggestion(song, to: playlist, in: entry)
         #expect(message != nil)
         #expect(entry.songs.contains(song) && entry.addingId == nil)
+    }
+
+    /// Every song shown in the four sets.
+    func everyShown(_ entry: SuggestionEntry) async -> Set<String> {
+        var all = Set<String>()
+        for _ in 0..<4 { all.formUnion(entry.songs.map(\.id)); entry.newSongs(); await entry.settle() }
+        return all
+    }
+
+    @Test func aSetIsOneReadNotEight() async throws {
+        let (model, playlist, _) = try await setUp()
+        let entry = await start(model, playlist)
+        #expect(entry.songs.count == 8)
+        // The playlist's places, the first set, and the one ahead: three reads, never one per song.
+        #expect(rig.songReads == 3, "reads: \(rig.songReads)")
+    }
+
+    @Test func twoLibrariesOnlySuggestFromThePlaylistsOwn() async throws {
+        let (model, playlist, _) = try await setUp()
+        let scope = try #require(model.navidromeScope)
+        model.appDefaults.set([1, 2], forKey: AppModel.musicFoldersKey(scope))
+        for id in SuggestionsRig.ids(10...35) { rig.places.withLock { $0[id] = .init(library: 2, root: "/music/other", path: "") } }
+        let entry = await start(model, playlist)
+        let all = await everyShown(entry)
+        #expect(!all.isEmpty && all.isDisjoint(with: Set(SuggestionsRig.ids(10...35))), "none from the other library")
+        #expect(all.contains { Int($0.dropFirst()) ?? 0 > 35 })
+    }
+
+    @Test func aurralsFolderInsideTheMainLibraryIsNeverSuggestedOrASeed() async throws {
+        let (model, playlist, _) = try await setUp()
+        for id in SuggestionsRig.ids(10...30) { rig.places.withLock { $0[id] = .init(path: "_flows/Daily/\(id).mp3") } }
+        rig.places.withLock { $0["s3"] = .init(path: "_playlists/Mix/s3.mp3") }
+        let entry = await start(model, playlist)
+        let all = await everyShown(entry)
+        #expect(!all.isEmpty && all.isDisjoint(with: Set(SuggestionsRig.ids(10...30))))
+        let asked = rig.am.calls.filter { $0.contains("item_id=") }.compactMap { $0.components(separatedBy: "item_id=").last?.components(separatedBy: "&").first }
+        #expect(Set(asked) == ["s1", "s2"], "an Aurral copy in the playlist never seeds")
+    }
+
+    @Test func aFindsLibraryIsNeverSuggestedFrom() async throws {
+        let (model, playlist, _) = try await setUp()
+        let scope = try #require(model.navidromeScope)
+        model.appDefaults.set(5, forKey: AppModel.findsLibraryKey(scope))
+        model.appDefaults.set([1, 5], forKey: AppModel.musicFoldersKey(scope))
+        for id in SuggestionsRig.ids(10...30) { rig.places.withLock { $0[id] = .init(library: 5, root: "/music/samples", path: "") } }
+        let entry = await start(model, playlist)
+        let all = await everyShown(entry)
+        #expect(!all.isEmpty && all.isDisjoint(with: Set(SuggestionsRig.ids(10...30))))
+    }
+
+    @Test func aLongPlaylistsSeedIsReadBeforeItSeeds() async throws {
+        let model = try await rig.signedIn()
+        let ids = SuggestionsRig.ids(100...260)   // 161 songs: those from the 101st on are read only when they would seed
+        let playlist = rig.playlist("long", songs: ids)
+        let flows = Set(ids[101..<159])
+        for id in flows { rig.places.withLock { $0[id] = .init(path: "_flows/Daily/\(id).mp3") } }
+        rig.similar(SuggestionsRig.ids(10...60), of: ids)
+        _ = await model.startSuggestions(for: playlist, songs: rig.songs(ids))
+        let entry = model.suggestionEntry(for: "long")
+        await entry.settle()
+        let asked = Set(rig.am.calls.filter { $0.contains("item_id=") }.compactMap { $0.components(separatedBy: "item_id=").last?.components(separatedBy: "&").first })
+        #expect(!asked.isEmpty && asked.isDisjoint(with: flows), "a seed in Aurral's folder is dropped: \(asked.intersection(flows))")
+        #expect(entry.phase == .ready)
     }
 
     @Test func smartPlaylistHasNoPlus() async throws {
@@ -237,7 +303,7 @@ import Testing
         // An add refused in the model too: nothing is sent.
         let message = await model.addSuggestion(entry.songs[0], to: others, in: entry)
         #expect(message == PlaylistEditError.notYours.message)
-        #expect(rig.library.inner.requests.filter { $0.url?.path.hasSuffix("/rest/updatePlaylist") == true }.isEmpty)
+        #expect(rig.sent("/rest/updatePlaylist") == 0)
     }
 
     @Test func libraryRuleDecidesOnKnownLibraries() {

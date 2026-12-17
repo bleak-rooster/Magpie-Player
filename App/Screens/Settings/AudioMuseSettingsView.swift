@@ -210,6 +210,6 @@ struct AudioMuseSettingsView: View {
 /// Two empty places on the page, for A3 (smart playlist length) and A4 (keep playing). Each shows nothing until its
 /// feature exists.
 enum SettingsSlots {
-    @ViewBuilder static var audioMuseFirst: some View { EmptyView() }
+    @ViewBuilder static var audioMuseFirst: some View { SmartPlaylistLengthSection() }   // Round 41 A3 (D613)
     @ViewBuilder static var audioMuseSecond: some View { EmptyView() }
 }

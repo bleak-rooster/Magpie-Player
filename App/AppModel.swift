@@ -148,6 +148,8 @@ final class AppModel {
     let slskdKeep = SlskdKeepConnectedState()
     /// Round 41 A2 (D605): the optional AudioMuse-AI connection (AppModel+AudioMuse).
     let audioMuseState = AudioMuseState()
+    /// Round 41 A3 (D608–D613): the sets under playlists and the smart playlist's length and sheet (AppModel+Suggestions).
+    let suggestionsState = SuggestionsState()
     // Round 32 K1
     /// Round 32 K1 (owner, 2026-12-06, Q3; D436): this device's "Share sign-ins with your other devices" and the moves
     /// it makes (Accounts/AppModel+SignInSharing.swift), and the choice as the switch shows it.
@@ -519,6 +521,7 @@ final class AppModel {
         readLidarrPermissions()
         readSlskdConnection()   // R23 (D192)
         readAudioMuseConnection()   // R41 A2 (D605)
+        suggestionsState.attach(appDefaults)   // R41 A3 (D613)
         watchLyrics()   // Round 27 L (D310)
         watchAurralConnection()   // Round 29 E1 (D378)
     }
@@ -972,6 +975,7 @@ final class AppModel {
         lidarrStatus = nil
         disconnectSlskd()   // R23 (D192)
         disconnectAudioMuse()   // R41 A2 (D605)
+        forgetAllSuggestions()   // R41 A3 (D608)
         // Round 29 E1 (D378): everything, Navidrome kept beside Aurral only too (`store.clear()` above)
         librarySource.navidromeBeside = nil
         librarySource.refused = false
