@@ -16,7 +16,7 @@ struct AudioMuseConnection: Codable, Sendable, Equatable, CustomStringConvertibl
     // Never prints the name or the password.
     var description: String { "AudioMuseConnection(\(Redactor.sanitize(base)))" }
     var debugDescription: String { description }
-    var customMirror: Mirror { Mirror(self, children: ["base": Redactor.sanitize(base)]) }
+    var customMirror: Mirror { Mirror(self, children: [:]) }
 }
 
 /// Where the AudioMuse-AI connection is kept. Tests substitute their own.

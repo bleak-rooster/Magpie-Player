@@ -8,7 +8,7 @@ enum AudioMuseCopy {
     static let symbol = "waveform.badge.magnifyingglass"
     static let intro = "Finds songs that sound alike in your own library, for suggestions under playlists, smart playlists and music that keeps playing."
     static let footer = "An ordinary account is enough; it doesn't need to be an administrator. Leave the username and password empty if yours has no sign-in."
-    static let connect = "Test and connect"
+    static let connectButton = "Test and connect"
     static let testing = "Testing…"
     static let disconnect = "Disconnect"
     static let connected = "Connected"
@@ -149,7 +149,7 @@ struct AudioMuseSettingsView: View {
                 Task { await connect() }
             } label: {
                 HStack {
-                    Text(isWorking ? AudioMuseCopy.testing : AudioMuseCopy.connect)
+                    Text(isWorking ? AudioMuseCopy.testing : AudioMuseCopy.connectButton)
                     if isWorking { Spacer(); ProgressView() }
                 }
             }
@@ -199,6 +199,8 @@ struct AudioMuseSettingsView: View {
             password = ""
         } catch is PlainHTTPConsentRequired {
             unencrypted = url
+        } catch is CancellationError {
+            // The owner left: not a failure, nothing to say.
         } catch {
             self.error = AudioMuseCopy.message(for: error, url: url, filledIn: !username.isEmpty && !password.isEmpty)
         }

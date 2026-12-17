@@ -22,7 +22,7 @@ struct AudioMuseSettingsTests {
         #expect(AudioMuseCopy.message(for: AudioMuseError.notAudioMuse, url: url, filledIn: true) == "AudioMuse-AI isn't there. Check the address.")
         #expect(AudioMuseCopy.message(for: AudioMuseError.notSetUp, url: url, filledIn: true) == "AudioMuse-AI needs its own setup finished first.")
         #expect(AudioMuseCopy.message(for: AudioMuseError.network, url: url, filledIn: true) == "Couldn't reach music.example.")
-        #expect(AudioMuseCopy.connect == "Test and connect" && AudioMuseCopy.testing == "Testing…" && AudioMuseCopy.disconnect == "Disconnect")
+        #expect(AudioMuseCopy.connectButton == "Test and connect" && AudioMuseCopy.testing == "Testing…" && AudioMuseCopy.disconnect == "Disconnect")
         #expect(!AudioMuseCopy.intro.isEmpty && !AudioMuseCopy.footer.isEmpty && !AudioMuseCopy.offline.isEmpty)
         #expect(SettingsPage.accountsAndServers.last == .audioMuse, "the sixth row")
         #expect(SettingsView.identifier(.audioMuse) == "settings-audiomuse")

@@ -122,6 +122,33 @@ import Testing
         #expect(store.load()?.password == "test-key" && !model.audioMuseNeedsSignIn)
     }
 
+    @Test func readsReportWhatTheyLearned() async throws {
+        let model = makeModel()
+        model.noteAudioMuse(.failure(.notReady))
+        #expect(model.audioMuseState.finding == .listening, "nothing connected: nothing kept")
+        _ = try await model.connectAudioMuse(base: Self.base, username: "jordan", password: "test-key")
+        model.noteAudioMuse(.failure(.notReady))
+        #expect(model.audioMuseState.finding == .notListenedYet)
+        model.noteAudioMuse(.failure(.network))
+        #expect(model.audioMuseState.finding == .notListenedYet, "another failure says nothing")
+        model.noteAudioMuse(.success(()))
+        #expect(model.audioMuseState.finding == .listening)
+        model.disconnectAudioMuse()
+        model.noteAudioMuse(.failure(.notReady))
+        #expect(model.audioMuseState.finding == .listening)
+    }
+
+    @Test func aCancelledTestSavesNothingAndIsNotAFailure() async throws {
+        let slow = StubAudioMuse()
+        slow.override { _ in try await Task.sleep(for: .seconds(30)); return nil }
+        let model = makeModel(stub: slow)
+        let task = Task { try await model.connectAudioMuse(base: Self.base, username: "jordan", password: "test-key") }
+        for _ in 0..<500 where slow.requests.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        task.cancel()
+        await #expect(throws: CancellationError.self) { _ = try await task.value }
+        #expect(store.load() == nil && model.audioMuse == nil)
+    }
+
     @Test func signOutForgetsIt() async throws {
         let model = makeModel()
         _ = try await model.connectAudioMuse(base: Self.base, username: "jordan", password: "test-key")

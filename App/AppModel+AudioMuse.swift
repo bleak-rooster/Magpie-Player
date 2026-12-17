@@ -34,7 +34,7 @@ extension AppModel {
     var audioMuse: AudioMuseClient? {
         guard let connection = audioMuseState.connection, plainHTTPConsent.allows(connection.base) else { return nil }
         if let kept = audioMuseState.client { return kept }
-        let made = makeAudioMuseClient(connection, forgetting: true)
+        let made = audioMuseClientFor(connection, forgetting: true)
         audioMuseState.client = made
         return made
     }
@@ -64,7 +64,7 @@ extension AppModel {
         guard plainHTTPConsent.allows(base) else { throw PlainHTTPConsentRequired(urls: [base]) }
         let connection = AudioMuseConnection(base: base, username: username.trimmingCharacters(in: .whitespacesAndNewlines),
                                              password: password)
-        let client = makeAudioMuseClient(connection, forgetting: false)
+        let client = audioMuseClientFor(connection, forgetting: false)
         var finding = AudioMuseFinding.notListenedYet
         do {
             try await client.check()
@@ -72,9 +72,20 @@ extension AppModel {
         } catch AudioMuseError.notReady {}   // it answered, signed in, and hasn't listened yet
         try audioMuseState.store.save(connection)
         audioMuseState.connection = connection
-        audioMuseState.client = makeAudioMuseClient(connection, forgetting: true)
+        audioMuseState.client = audioMuseClientFor(connection, forgetting: true)
         audioMuseState.finding = finding
         return finding
+    }
+
+    /// What A3 and A4 learned from their own reads, so the page's words follow the account (D606): a success means it
+    /// knows this music; `notReady` that it hasn't listened yet. A cancelled read and every other failure say nothing.
+    func noteAudioMuse(_ outcome: Result<Void, AudioMuseError>) {
+        guard audioMuseState.connection != nil else { return }
+        switch outcome {
+        case .success: audioMuseState.finding = .listening
+        case .failure(.notReady): audioMuseState.finding = .notListenedYet
+        case .failure: break
+        }
     }
 
     /// Forgets the address, name and password on this iPhone. Nothing in AudioMuse-AI changes.
@@ -87,7 +98,7 @@ extension AppModel {
 
     /// The one place a client is made, for the test and for the saved connection (check-writes pins this line). The saved
     /// one forgets the password the moment AudioMuse-AI refuses it; the test's refusal is thrown to the page instead.
-    private func makeAudioMuseClient(_ connection: AudioMuseConnection, forgetting: Bool) -> AudioMuseClient {
+    private func audioMuseClientFor(_ connection: AudioMuseConnection, forgetting: Bool) -> AudioMuseClient {
         var onRefused: @Sendable () -> Void = {}
         if forgetting {
             onRefused = { [weak self] in
