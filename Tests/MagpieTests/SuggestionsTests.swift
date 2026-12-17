@@ -336,6 +336,7 @@ import Testing
         let message = await model.addSuggestion(second, to: playlist, in: entry)
         #expect(message == PlaylistCopy.alreadyIn(playlist.name))
         #expect(rig.sent("/rest/updatePlaylist") == 0, "nothing was sent")
+        await entry.settle()
         #expect(!entry.songs.contains(second))
     }
 
@@ -360,12 +361,16 @@ import Testing
     @Test func newSongsThatFailsSaysSoAndKeepsTheSet() async throws {
         let (model, playlist, _) = try await setUp()
         let entry = await start(model, playlist)
-        let shown = entry.songs.map(\.id)
-        // The next set is found missing from the library's reach (an outage).
+        let first = try #require(entry.songs.first)
+        // An added song's replacement can't be found while the library is down: it is met again when its set is shown.
         rig.broken.withLock { $0 = true }
-        entry.newSongs()
+        entry.took(first.id)
         await entry.settle()
-        #expect(entry.refreshFailed && entry.phase == .ready && entry.songs.map(\.id) == shown)
+        for _ in 0..<3 { entry.newSongs(); await entry.settle() }   // the other three sets were found already
+        let shown = entry.songs.map(\.id)
+        entry.newSongs()   // back to the first set, whose replacement needs the library
+        await entry.settle()
+        #expect(entry.refreshFailed && entry.phase == .ready && entry.songs.map(\.id) == shown, "said so, set kept")
         rig.broken.withLock { $0 = false }
         entry.newSongs()   // Try again
         await entry.settle()
