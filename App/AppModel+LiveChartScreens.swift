@@ -21,17 +21,29 @@ extension AppModel {
     func liveChartControl(for chart: TrendingChart) -> LiveChartControl {
         if shownLiveChart(for: chart) != nil { return .hidden }
         if aurralFeeds.liveActivity.asking.contains(chart.key) || liveChartProgress(for: chart) == .making { return .making }
+        // M5: not while the chart's flow is still being made on the server (it isn't listed or confirmed yet).
+        if let flow = chartFlow(for: chart), !flow.confirmed { return .hidden }
         guard canMakeLive(chart) else { return .hidden }
         return liveChartProgress(for: chart) == .failed ? .failed : .make
     }
 
-    /// The user's live charts, not the ones being deleted (they leave at once, D575), in "Your live charts" order.
-    var shownLiveCharts: [LiveChart] { liveCharts.filter { discover.removing[$0.playlistId] == nil } }
+    /// The user's live charts in "Your live charts" order. Fix round 1 (I2, D600): one being deleted stays here, saying
+    /// "Removing it…", until Aurral's status settles it (the words, the follow-up and a lost answer's note live on it).
+    var shownLiveCharts: [LiveChart] { liveCharts }
 
     func shownLiveChart(for chart: TrendingChart) -> LiveChart? { shownLiveCharts.first { $0.chart == chart } }
 
     /// A live chart being deleted (queued, not yet gone): its card says so and offers nothing.
     func liveChartIsRemoving(_ live: LiveChart) -> Bool { discover.removing[live.playlistId] != nil }
+
+    /// Fix round 1 (I2, D600): one follow-up for every live chart being deleted: Aurral's status is read, a chart it no
+    /// longer lists is gone (D212's rule), and one it still lists after the time D212 allows is back, to Delete again.
+    /// Trending's one "Your live charts" section runs this every 5 s while any is being removed.
+    func checkLiveChartRemovals() async {
+        for live in liveCharts where discover.removing[live.playlistId] != nil {
+            _ = await checkAurralRemoval(itemId: live.playlistId)
+        }
+    }
 
     /// The Navidrome playlist a live chart opens (Aurral publishes it there); nil until it is there (Open is hidden:
     /// no dead button).
@@ -43,9 +55,9 @@ extension AppModel {
     func liveChartRowsPlaylist(for chart: TrendingChart) -> (flow: ChartFlow, playlistId: String)? {
         guard aurralSetUp, let live = shownLiveChart(for: chart), live.keeper == .server,
               let playlistId = liveChartPlaylistId(live) else { return nil }
-        let now = aurralFeeds.now()
+        let stamp = live.updatedAt ?? .distantPast   // M4: the same value on every call (it is Aurral's own, not now)
         return (ChartFlow(chartKey: chart.key, playlistId: live.playlistId, name: live.name, count: ChartFlowPlan.maxSongs,
-                          createdAt: now, refreshedAt: now, confirmed: true), playlistId)
+                          createdAt: stamp, refreshedAt: stamp, confirmed: true), playlistId)
     }
 }
 

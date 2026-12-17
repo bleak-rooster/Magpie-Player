@@ -46,6 +46,20 @@ final class ChartFlowUITests: XCTestCase {
         return object?["deletedFiles"] as? [String] ?? []
     }
 
+    /// Round 40 A3 fix round 1 (M6): the stub's own POST control routes (reset; seed an old chart flow), for this test
+    /// class and `TrendingLiveUITests`, so the one allowlisted verb line stays here. Never the app's.
+    static func stubPost(_ root: URL, _ path: String, query: [URLQueryItem] = [], on test: XCTestCase) {
+        var parts = URLComponents(url: root.appending(path: path), resolvingAgainstBaseURL: false)
+        if !query.isEmpty { parts?.queryItems = query }
+        guard let url = parts?.url else { return }
+        var request = URLRequest(url: url)
+        // G1 allowlist: stub reset (the localhost stub's own control route, checked local by stack(); never the app's)
+        request.httpMethod = "POST"
+        let done = test.expectation(description: "stub \(path)")
+        URLSession.shared.dataTask(with: request) { _, _, _ in done.fulfill() }.resume()
+        test.wait(for: [done], timeout: 10)
+    }
+
     private func resetStub(_ root: URL) {
         var request = URLRequest(url: root.appending(path: "__stub/reset"))
         // G1 allowlist: stub reset (the localhost stub's own control route, checked local by stack(); never the app's)
@@ -163,38 +177,34 @@ final class ChartFlowUITests: XCTestCase {
         XCTAssertTrue(picker.label.contains("Worldwide"), "opens on the default: \(picker.label)")
         XCTAssertTrue(again.descendants(matching: .any)["trending-default-badge"].waitForExistence(timeout: 10))
 
-        // Create flow… with Songs: 10.
-        let create = element(again, "chart-flow-create-open")
-        XCTAssertTrue(create.exists, "Create flow…")
-        create.tap()
-        let ten = again.buttons["chart-flow-preset-10"]
-        XCTAssertTrue(ten.waitForExistence(timeout: 10))
-        ten.tap()
-        XCTAssertTrue(again.staticTexts["Songs: 10"].waitForExistence(timeout: 5))
-        again.buttons["chart-flow-create"].tap()
-        XCTAssertTrue(again.descendants(matching: .any)["chart-flow-edit"].waitForExistence(timeout: 20), "Edit flow shows")
-        XCTAssertEqual(try waitForShared(s.aurral, name: "Top Worldwide", count: 10), 10, "the server's playlist holds 10")
-
-        // Edit flow shows 10 (once the server lists the flow: fix round M2); change it to 5.
-        let edit = element(again, "chart-flow-edit")
+        // Create flow… is gone (a static playlist): a chart playlist made before live charts is found by its name and
+        // stays an ordinary flow until the owner says "Not now" to the live sheet. Edit flow shows its 3 songs.
+        again.terminate()
+        ChartFlowUITests.stubPost(s.aurral, "__stub/seed-chart-flow", query: [URLQueryItem(name: "name", value: "Top Worldwide")], on: self)
+        let seeded = XCUIApplication()
+        seeded.launchArguments = ["-MagpieUITesting", "YES", "-MagpieNetwork", "wifi"]
+        seeded.launch()
+        openTrending(seeded)
+        XCTAssertFalse(seeded.buttons["chart-flow-create-open"].exists, "no Create flow…")
+        let notNow = seeded.buttons["live-migration-not-now"]
+        if notNow.waitForExistence(timeout: 20) { notNow.tap() }
+        let edit = element(seeded, "chart-flow-edit")
         let enabledBy = Date().addingTimeInterval(20)
         while Date() < enabledBy, !edit.isEnabled { Thread.sleep(forTimeInterval: 0.5) }
         XCTAssertTrue(edit.isEnabled, "Edit flow once the server lists the flow")
         edit.tap()
-        XCTAssertTrue(again.staticTexts["Songs: 10"].waitForExistence(timeout: 10), "Edit flow shows 10")
-        let stepper = again.steppers["chart-flow-count"]
+        XCTAssertTrue(seeded.staticTexts["Songs: 3"].waitForExistence(timeout: 10), "Edit flow shows 3")
+        let stepper = seeded.steppers["chart-flow-count"]
         XCTAssertTrue(stepper.waitForExistence(timeout: 5))
-        let decrement = stepper.buttons.element(boundBy: 0)
-        for _ in 0..<5 { decrement.tap() }
-        XCTAssertTrue(again.staticTexts["Songs: 5"].waitForExistence(timeout: 5))
-        again.buttons["chart-flow-save"].tap()
-        XCTAssertEqual(try waitForShared(s.aurral, name: "Top Worldwide", count: 5), 5, "the playlist has 5")
-        XCTAssertEqual(try deletedFiles(s.aurral).count, 5, "the five songs that left had their files deleted (I2)")
-        XCTAssertTrue(again.descendants(matching: .any)["chart-flow-count-label"].waitForExistence(timeout: 10))
-        XCTAssertEqual(again.descendants(matching: .any)["chart-flow-count-label"].label, "Songs: 5")
-
+        stepper.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(seeded.staticTexts["Songs: 2"].waitForExistence(timeout: 5))
+        seeded.buttons["chart-flow-save"].tap()
+        XCTAssertEqual(try waitForShared(s.aurral, name: "Top Worldwide", count: 2), 2, "the playlist has 2")
+        XCTAssertEqual(try deletedFiles(s.aurral).count, 1, "the song that left had its file deleted (I2)")
+        XCTAssertTrue(seeded.descendants(matching: .any)["chart-flow-count-label"].waitForExistence(timeout: 10))
+        XCTAssertEqual(seeded.descendants(matching: .any)["chart-flow-count-label"].label, "Songs: 2")
         // Never the server's name on Trending.
-        let labels = (again.staticTexts.allElementsBoundByIndex + again.buttons.allElementsBoundByIndex).map(\.label)
+        let labels = (seeded.staticTexts.allElementsBoundByIndex + seeded.buttons.allElementsBoundByIndex).map(\.label)
         XCTAssertTrue(labels.allSatisfy { !$0.localizedCaseInsensitiveContains("Aurral") }, "\(labels)")
     }
 }

@@ -174,11 +174,16 @@ extension AppModel {
                 let old = found.first { if case .oldChartFlow = $0.role { true } else { false } }?.item.id
                 if let oldId = old ?? liveChartMigrationLeft(key, status: status) {
                     guard beginLiveChartMigration([LiveChartMigration.Entry(chartKey: key, oldId: oldId)]) else {
-                        throw AurralError.runActive   // M6: not saved, so nothing is sent
+                        throw AurralError.aurralChanged   // M6: not saved, so nothing is sent (A3 M3: a failure, not busy)
                     }
                     guard await migrateLiveChartInTurn(oldId, status: status) else {
-                        busy = true
-                        throw AurralError.runActive   // saved, but nothing went (its flow is being sent, or Aurral refused)
+                        // Saved, but nothing went. A3 fix round 1 (M3): busy only while the old flow is really being sent
+                        // (held in D319's guard, a Refresh now); Aurral refusing is a failure with its own words.
+                        if chartFlowsSending.contains(oldId) {
+                            busy = true
+                            throw AurralError.runActive
+                        }
+                        throw AurralError.aurralChanged
                     }
                     return .migrating
                 }

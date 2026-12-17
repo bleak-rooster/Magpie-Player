@@ -175,6 +175,24 @@ import Testing
         #expect(model.chartFlowsSending.isEmpty)
     }
 
+    /// Fix round 1 (M3, D600): when nothing could go and the old flow isn't being sent (here: its step is marked as sent
+    /// after this status was read, so it waits for a newer one), that is a failure with the failure's words, not "a
+    /// refresh is already under way" (only for a flow really being sent: `aFlowBeingSentWaits`).
+    @Test func nothingSentAndNotBusyIsAFailure() async throws {
+        let model = try await model()
+        defer { model.signOut() }
+        let old = try await oldWorldwide(model)
+        let page = try await model.chartPage(.worldwide)
+        let ahead = start.addingTimeInterval(3600)
+        #expect(model.aurralFeeds.setLiveChartBook(LiveChartBook(migration: [
+            old: .init(chartKey: "worldwide", oldId: old, sentAt: ahead)])))
+        let before = writes
+        await #expect(throws: AurralError.aurralChanged) { _ = try await model.makeLive(page) }
+        #expect(writes == before && model.chartFlowsSending.isEmpty)
+        #expect(model.liveChartProgress(for: .worldwide) == .failed, "a failure, with Make a live playlist to try again")
+        #expect(LiveChartWords.makeMessage(for: AurralError.aurralChanged).text == LiveChartCopy.makeFailed)
+    }
+
     /// While its delete is going the old flow is held, so Refresh now is refused; a delete that fails lets it go.
     @Test(.timeLimit(.minutes(1))) func theDeleteHoldsTheFlow() async throws {
         let model = try await model()

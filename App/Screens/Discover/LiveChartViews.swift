@@ -50,7 +50,7 @@ struct LiveChartRowLine: View {
     var deleteWorking = false
 
     func update(_ live: LiveChart, model: AppModel, confirmed: Bool = false) async {
-        guard !updating else { return }
+        guard !updating, !deleteWorking else { return }   // M2: not during a delete
         updating = true
         note = nil
         defer { updating = false }
@@ -69,7 +69,7 @@ struct LiveChartRowLine: View {
     }
 
     func delete(_ live: LiveChart, confirmed: AurralItemToDelete, model: AppModel) async {
-        guard !deleteWorking else { return }
+        guard !deleteWorking, !updating else { return }   // M2: not during an update
         deleteWorking = true
         note = nil
         defer { deleteWorking = false }
@@ -113,13 +113,6 @@ private struct LiveChartDialogs: ViewModifier {
             } message: { item in
                 Text(LiveChartWords.deleteConfirmation(item))
             }
-            // A queued delete is followed until it has run (D212's follow-up, as a page's ⋯ does).
-            .task(id: model.liveChartIsRemoving(live)) {
-                while !Task.isCancelled, model.liveChartIsRemoving(live) {
-                    _ = await model.checkAurralRemoval(itemId: live.playlistId)
-                    do { try await Task.sleep(for: .seconds(5)) } catch { return }
-                }
-            }
     }
 }
 
@@ -151,6 +144,10 @@ struct LiveChartCard: View {
                 Text(changed).font(.footnote).foregroundStyle(themed.palette.ink2Color)
                     .accessibilityIdentifier("live-chart-changed")
             }
+            if let note = actions.note {   // outside the branch: a lost delete's note stays with the chart being removed
+                Label(note.text, systemImage: note.symbol).font(.footnote.weight(.semibold))
+                    .accessibilityIdentifier("live-chart-note")
+            }
             if removing {
                 Label(LiveChartWords.removing, systemImage: "trash").font(.footnote.weight(.semibold))
                     .accessibilityIdentifier("live-chart-removing")
@@ -163,9 +160,9 @@ struct LiveChartCard: View {
                     Label(failure, systemImage: LiveChartWords.failedSymbol).font(.footnote.weight(.semibold))
                         .accessibilityIdentifier("live-chart-failure")
                 }
-                if let note = actions.note {
-                    Label(note.text, systemImage: note.symbol).font(.footnote.weight(.semibold))
-                        .accessibilityIdentifier("live-chart-note")
+                if model.liveChartPlaylistId(live) == nil {   // M1: why there is no Open yet
+                    Label(LiveChartWords.notReady, systemImage: LiveChartWords.busySymbol).font(.footnote.weight(.semibold))
+                        .accessibilityIdentifier("live-chart-not-ready")
                 }
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: Tokens.Spacing.s) { buttons }
@@ -195,7 +192,7 @@ struct LiveChartCard: View {
                       systemImage: "arrow.triangle.2.circlepath").frame(minHeight: Tokens.minHitSize)
             }
             .buttonStyle(.bordered)
-            .disabled(actions.updating || live.busy)
+            .disabled(actions.updating || live.busy || actions.deleteWorking)   // M2
             .accessibilityLabel("\(LiveChartWords.updateNow): \(live.name)")
             .accessibilityIdentifier("live-chart-update")
             if let item = model.liveChartToDelete(live) {
@@ -205,7 +202,7 @@ struct LiveChartCard: View {
                     Label(AurralDeleteCopy.confirm, systemImage: "trash").frame(minHeight: Tokens.minHitSize)
                 }
                 .buttonStyle(.bordered)
-                .disabled(actions.deleteWorking)
+                .disabled(actions.deleteWorking || actions.updating || live.busy)   // M2
                 .accessibilityLabel("\(AurralDeleteCopy.confirm) \(live.name)")
                 .accessibilityIdentifier("live-chart-delete")
             }
@@ -222,6 +219,7 @@ struct LiveChartMakeControl: View {
     @Environment(AppModel.self) private var model
     let page: ChartPage
     @State private var asking = false
+    @State private var explaining = false
     @State private var busy = false
     @State private var note: (text: String, symbol: String)?
     private let themed = Themed()
@@ -244,7 +242,9 @@ struct LiveChartMakeControl: View {
                             .accessibilityIdentifier("live-chart-make-note")
                     }
                     Button {
-                        if note != nil || control == .failed { Task { await make() } } else { asking = true }
+                        if note != nil || control == .failed { Task { await make() } }
+                        else if model.aurralHasDownloader == false { explaining = true }   // D94 / A4's words, as Create flow… had
+                        else { asking = true }
                     } label: {
                         Label(note != nil || control == .failed ? LiveChartWords.tryAgain : LiveChartCopy.makeLive,
                               systemImage: "plus.circle").frame(minHeight: Tokens.minHitSize)
@@ -252,6 +252,12 @@ struct LiveChartMakeControl: View {
                     .buttonStyle(.bordered)
                     .accessibilityIdentifier("live-chart-make")
                 }
+            }
+            .alert(DiscoverPagesCopy.noDownloaderTitle, isPresented: $explaining) {
+                Button(LiveChartCopy.makeLive) { asking = true }
+                Button(LiveChartWords.cancel, role: .cancel) {}
+            } message: {
+                Text(DiscoverPagesCopy.noDownloader)
             }
             .sheet(isPresented: $asking) {
                 LiveChartMakeSheet(chartName: model.chartTitle(page.chart), keepsSongs: model.aurralPlaylistDeleteKeepsSongs) {
@@ -327,6 +333,14 @@ struct LiveChartsSection: View {
                 .padding(.horizontal, Tokens.Spacing.margin)
             }
             .accessibilityIdentifier("live-charts-section")
+            // Fix round 1 (I2, D600): the one follow-up for every chart being removed (D212's, as a page's ⋯ does):
+            // Aurral's status every 5 s until it has settled them.
+            .task(id: charts.filter { model.liveChartIsRemoving($0) }.map(\.playlistId)) {
+                while !Task.isCancelled, charts.contains(where: { model.liveChartIsRemoving($0) }) {
+                    await model.checkLiveChartRemovals()
+                    do { try await Task.sleep(for: .seconds(5)) } catch { return }
+                }
+            }
         }
     }
 }
@@ -366,10 +380,11 @@ private struct LiveChartRow: View {
                     Button(LiveChartWords.updateNow, systemImage: "arrow.triangle.2.circlepath") {
                         Task { await actions.update(live, model: model) }
                     }
-                    .disabled(actions.updating || live.busy)
+                    .disabled(actions.updating || live.busy || actions.deleteWorking)
                 }
                 if let deletable {
                     Button(AurralDeleteCopy.confirm, systemImage: "trash", role: .destructive) { actions.deleting = deletable }
+                        .disabled(actions.deleteWorking || actions.updating || live.busy)
                 }
             }
             if let note = actions.note {

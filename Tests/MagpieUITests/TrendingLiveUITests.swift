@@ -31,14 +31,12 @@ final class TrendingLiveUITests: XCTestCase {
         return Stack(url: url, user: user, password: password, aurral: aurral)
     }
 
-    /// The stub's own control routes (GETs, never the app's): reset, seed an old chart flow, read what it holds and was asked.
-    private func control(_ root: URL, _ path: String, query: [URLQueryItem] = []) -> [String: Any] {
-        var parts = URLComponents(url: root.appending(path: path), resolvingAgainstBaseURL: false)
-        if !query.isEmpty { parts?.queryItems = query }
-        guard let url = parts?.url else { return [:] }
+    /// The stub's own control routes (the localhost stub's, never the app's): its POSTs are `ChartFlowUITests.stubPost`'s
+    /// (the one allowlisted verb line); the reads are GETs.
+    private func control(_ root: URL, _ path: String) -> [String: Any] {
         var answer: [String: Any] = [:]
         let done = expectation(description: "stub \(path)")
-        URLSession.shared.dataTask(with: url) { data, _, _ in
+        URLSession.shared.dataTask(with: root.appending(path: path)) { data, _, _ in
             answer = (data.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]) ?? [:]
             done.fulfill()
         }.resume()
@@ -116,7 +114,7 @@ final class TrendingLiveUITests: XCTestCase {
     @MainActor func testMakeLive() throws {
         let s = try stack()
         continueAfterFailure = false
-        _ = control(s.aurral, "__stub/reset")
+        ChartFlowUITests.stubPost(s.aurral, "__stub/reset", on: self)
         let app = XCUIApplication()
         app.launchArguments = ["-MagpieResetState", "YES", "-MagpieUITesting", "YES", "-MagpieNetwork", "wifi",
                                "-MagpieResetLayouts", "YES"]
@@ -166,8 +164,8 @@ final class TrendingLiveUITests: XCTestCase {
     @MainActor func testMigrationSheetOnce() throws {
         let s = try stack()
         continueAfterFailure = false
-        _ = control(s.aurral, "__stub/reset")
-        _ = control(s.aurral, "__stub/seed-chart-flow", query: [URLQueryItem(name: "name", value: "Top Worldwide")])
+        ChartFlowUITests.stubPost(s.aurral, "__stub/reset", on: self)
+        ChartFlowUITests.stubPost(s.aurral, "__stub/seed-chart-flow", query: [URLQueryItem(name: "name", value: "Top Worldwide")], on: self)
         let app = XCUIApplication()
         app.launchArguments = ["-MagpieResetState", "YES", "-MagpieUITesting", "YES", "-MagpieNetwork", "wifi",
                                "-MagpieResetLayouts", "YES"]

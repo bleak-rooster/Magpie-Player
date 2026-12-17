@@ -90,4 +90,78 @@ import Testing
         #expect(model.liveChartPlaylistId(live) == nil, "no Open until Aurral has published it")
         #expect(model.liveChartRowsPlaylist(for: .worldwide) == nil, "nor rows matched to a playlist that isn't there")
     }
+
+    /// 2.13: Make a live playlist on Worldwide, listed by a status read.
+    private func liveWorldwide(_ model: AppModel) async throws -> LiveChart {
+        _ = try await model.makeLive(try await model.chartPage(.worldwide))
+        await model.readStatusAndSettleLiveCharts()
+        return try #require(model.shownLiveChart(for: .worldwide))
+    }
+
+    /// Fix round 1 (I2, D600): a chart being deleted stays in the card and the row ("Removing it…") until Aurral's status
+    /// settles it, then it is gone and Make a live playlist is back.
+    @Test func deleteKeepsTheChartUntilAurralSettlesIt() async throws {
+        aurral.useAurral213()
+        aurral.setSyncedCreationDelay(reads: 0)
+        aurral.setDeleteDelay(reads: 1)
+        let model = try await device.signedIn(aurral: aurral, now: start)
+        defer { model.signOut() }
+        let live = try await liveWorldwide(model)
+        let item = try #require(model.liveChartToDelete(live))
+        let state = try await model.deleteLiveChart(live, confirmed: item)
+        #expect(state != .unheard)
+        #expect(model.shownLiveChart(for: .worldwide) != nil && model.liveChartIsRemoving(live), "still shown, removing")
+        #expect(model.liveChartControl(for: .worldwide) == .hidden, "no second playlist made under it")
+        for _ in 0..<5 where model.shownLiveChart(for: .worldwide) != nil { await model.checkLiveChartRemovals() }
+        #expect(model.shownLiveChart(for: .worldwide) == nil && !model.liveChartIsRemoving(live), "settled")
+        #expect(model.liveChartControl(for: .worldwide) == .make)
+    }
+
+    /// Fix round 1 (I2): a delete whose answer is lost leaves the chart shown, says so, and the one follow-up settles it.
+    @Test func lostDeleteAnswerSaysSoAndIsChecked() async throws {
+        aurral.useAurral213()
+        aurral.setSyncedCreationDelay(reads: 0)
+        aurral.setDeleteDelay(reads: 0)
+        let model = try await device.signedIn(aurral: aurral, now: start)
+        defer { model.signOut() }
+        let live = try await liveWorldwide(model)
+        let item = try #require(model.liveChartToDelete(live))
+        transport.lose([live.playlistId])
+        let actions = LiveChartActions()
+        await actions.delete(live, confirmed: item, model: model)
+        #expect(actions.note?.text == LiveChartWords.unheard, "the note lives on a card that is still there")
+        #expect(model.shownLiveChart(for: .worldwide) != nil && model.liveChartIsRemoving(live))
+        for _ in 0..<5 where model.shownLiveChart(for: .worldwide) != nil { await model.checkLiveChartRemovals() }
+        #expect(model.shownLiveChart(for: .worldwide) == nil, "Aurral had done it: checked, and gone")
+    }
+
+    /// Fix round 1 (M2): Update now waits for a delete and Delete waits for an update; nothing is sent.
+    @Test func updateAndDeleteDoNotOverlap() async throws {
+        aurral.useAurral3()
+        aurral.setSyncedCreationDelay(reads: 0)
+        let model = try await device.signedIn(aurral: aurral, now: start)
+        defer { model.signOut() }
+        let live = try await liveWorldwide(model)
+        let item = try #require(model.liveChartToDelete(live))
+        let before = transport.writes.count
+        let actions = LiveChartActions()
+        actions.deleteWorking = true
+        await actions.update(live, model: model)
+        #expect(actions.note == nil && !actions.updating && transport.writes.count == before, "no update during a delete")
+        actions.deleteWorking = false
+        actions.updating = true
+        await actions.delete(live, confirmed: item, model: model)
+        #expect(!actions.deleteWorking && transport.writes.count == before && model.discover.removing[live.playlistId] == nil,
+                "no delete during an update")
+    }
+
+    /// Fix round 1 (M5): no Make a live playlist while the chart's flow isn't confirmed (still being made).
+    @Test func noMakeWhileAFlowIsUnconfirmed() async throws {
+        aurral.useAurral213()
+        let model = try await device.signedIn(aurral: aurral, now: start)
+        defer { model.signOut() }
+        _ = try await model.createChartFlow(try await model.chartPage(.worldwide), count: 10)
+        #expect(model.chartFlow(for: .worldwide)?.confirmed == false)
+        #expect(model.liveChartControl(for: .worldwide) == .hidden)
+    }
 }
