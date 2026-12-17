@@ -626,7 +626,7 @@ final class AppModel {
         if resets, uiTesting {
             model.resumeSavedSession()
             if model.session != nil { model.signOut() }
-            Self.forgetLiveChartMemory(defaults)   // Round 40 A3 fix round 2 (D636)
+            Self.forgetLiveChartMemory(defaults)   // Round 40 A3 fix round 2 (D637)
             store.clear()
             LidarrConnectionStore.standard.clear()
             SlskdConnectionStore.standard.clear()

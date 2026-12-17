@@ -433,7 +433,7 @@ extension View {
 private struct LiveChartMigrationHost: ViewModifier {
     @Environment(AppModel.self) private var model
     @State private var inFront = false
-    /// Fix round 2 (D636): the owner's answer is in UserDefaults, which Observation can't see, so nothing re-drew the
+    /// Fix round 2 (D637): the owner's answer is in UserDefaults, which Observation can't see, so nothing re-drew the
     /// screen after "Not now" and the sheet stayed. The sheet says when it is answered, and this screen closes it.
     @State private var answered = false
 

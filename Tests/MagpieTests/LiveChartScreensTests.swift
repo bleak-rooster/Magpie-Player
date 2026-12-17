@@ -166,7 +166,7 @@ import Testing
     }
 }
 
-/// Round 40 A3 fix round 2 (D636): the owner's word on a device ("Not now", the charts made live here) is kept over a
+/// Round 40 A3 fix round 2 (D637): the owner's word on a device ("Not now", the charts made live here) is kept over a
 /// sign-out on purpose (D593), but a UI test's full reset (`-MagpieResetState` with `-MagpieUITesting`) starts from
 /// nothing: otherwise the first test to answer the migration sheet silences it for every test after.
 @MainActor struct LiveChartResetTests {
