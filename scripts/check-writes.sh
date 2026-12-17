@@ -150,17 +150,22 @@ clean_lines() {
 # R24H fix round 3 N1: the Lidarr checks read a normalised copy of the product tree, in which a line that starts with
 # `.` or `:` is joined to the line before it (so `gate` / `.send(` or `confinedAs` / `: .trialDelete` across two lines
 # reads as one). `ngrep` greps it and answers with the product's own paths.
-norm_root=""
-ngrep() {
-  if [ -z "$norm_root" ]; then
-    norm_root=$(mktemp -d "${TMPDIR:-/tmp}/check-writes-norm.XXXXXX")
-    while IFS= read -r f; do
-      mkdir -p "$norm_root/$(dirname "$f")"
-      perl -0777 -pe 's/\n[ \t]*(?=[.:])/ /g' "$f" > "$norm_root/$f"
-    done < <(find "${product[@]}" -name '*.swift')
-  fi
-  (cd "$norm_root" && grep -rnE --include='*.swift' "$@" "${product[@]}") || true
-}
+# Round 40 (2026-12-17): the copy is made once, here, in one perl process. Made on first use inside `ngrep`, it was lost
+# with each `$(ngrep …)` subshell: every call made it again (91 of a run's 117 s) and none was ever removed.
+norm_root=$(mktemp -d "${TMPDIR:-/tmp}/check-writes-norm.XXXXXX")
+trap 'rm -rf "$norm_root"' EXIT   # cleanup_norm takes over below
+find "${product[@]}" -name '*.swift' | perl -MFile::Path=make_path -MFile::Basename=dirname -e '
+  my $root = shift @ARGV; my %made;
+  while (my $f = <STDIN>) {
+    chomp $f; my $dir = "$root/" . dirname($f);
+    $made{$dir}++ or make_path($dir);
+    open(my $in, "<", $f) or die "check-writes: $f: $!\n"; local $/; my $t = <$in>; close $in;
+    $t = "" unless defined $t;
+    $t =~ s/\n[ \t]*(?=[.:])/ /g;
+    open(my $out, ">", "$root/$f") or die "check-writes: $root/$f: $!\n"; print {$out} $t; close $out or die "check-writes: $!\n";
+    $/ = "\n";
+  }' "$norm_root"
+ngrep() { (cd "$norm_root" && grep -rnE --include='*.swift' "$@" "${product[@]}") || true; }
 # Round 28 O1 fix round 3 (security SN16): the offline-gate check's copy (og_root) goes with it.
 cleanup_norm() { [ -n "$norm_root" ] && rm -rf "$norm_root"; [ -n "${og_root:-}" ] && rm -rf "$og_root"; return 0; }
 trap cleanup_norm EXIT
