@@ -28,13 +28,23 @@ public final class Player {
     public private(set) var isPlaying = false
     public private(set) var position: TimeInterval = 0
     public private(set) var duration: TimeInterval?
-    /// Repeat is in-memory: a new launch starts with it off.
+    /// Round 42 (D630): Repeat is remembered on this device; only this control sets it, so every change is saved.
     public var repeatMode: RepeatMode = .off {
         // Repeat one holds back the upcoming items (no gapless prefetch of the next song), so
         // switching into or out of it re-sends the engine's list.
-        didSet { if oldValue != repeatMode, queue.current != nil { syncEngine() } }
+        didSet {
+            guard oldValue != repeatMode else { return }
+            modes.repeatMode = repeatMode
+            modeStore.save(modes)
+            if queue.current != nil { syncEngine() }
+        }
     }
     public private(set) var isShuffled = false
+    /// Round 42 (D630): the remembered Shuffle and Repeat, and where they are kept.
+    @ObservationIgnored private var modes: PlaybackModes
+    /// What is remembered now (a one-off shuffled play leaves it alone).
+    public var rememberedModes: PlaybackModes { modes }
+    @ObservationIgnored private let modeStore: PlaybackModeStore
     /// Last playback error for the current entry, if any (cleared when a new entry starts).
     public private(set) var lastError: String?
     /// The current song played to its end and nothing followed (final fix 2 B-M3): it was heard, so whatever jumps
@@ -200,7 +210,13 @@ public final class Player {
                 now: @escaping () -> Date = { Date() },
                 gain: @escaping (Song) -> Float = { _ in 1 },
                 scrobbleRule: @escaping () -> ScrobbleRule = { .standard },
-                sleep: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }) {
+                sleep: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) },
+                modes modeStore: PlaybackModeStore = .memory()) {
+        self.modeStore = modeStore
+        let remembered = modeStore.load()
+        self.modes = remembered
+        self.repeatMode = remembered.repeatMode
+        self.isShuffled = remembered.shuffle
         self.engine = engine
         self.sleep = sleep
         self.scrobbler = scrobbler
@@ -220,12 +236,23 @@ public final class Player {
 
     // MARK: - Transport
 
-    public func play(_ songs: [Song], startAt: Int) {
+    /// Round 42 (D630, D631): a new play uses the remembered Shuffle (a tapped song stays first and the rest is
+    /// shuffled after it; `startAt: nil`, a Play button with no chosen song, starts at a random song when shuffled).
+    /// `.once` (a Shuffle button) shuffles this play only and remembers nothing. One shuffle, one engine load.
+    /// `play([])` (sign-out, clearing) leaves what is remembered alone.
+    public func play(_ songs: [Song], startAt: Int?, shuffle: PlayShuffle = .remembered,
+                     seed: UInt64 = .random(in: .min ... .max)) {
         queueGeneration &+= 1   // Round 30 A (D401)
         leftNaturally = []
-        queue.replace(with: songs, startAt: startAt)
-        isShuffled = false
+        let shuffled = !songs.isEmpty && (shuffle == .once || modes.shuffle)
+        let start = startAt ?? (shuffled ? Int.random(in: songs.indices) : 0)
+        queue.replace(with: songs, startAt: start)
         unshuffledOrder = nil
+        if shuffled {
+            unshuffledOrder = queue.main.map(\.id)
+            queue.shuffle(seed: seed)
+        }
+        isShuffled = shuffled || modes.shuffle
         fellBack = []
         loadCurrent()
         resume()
@@ -531,7 +558,12 @@ public final class Player {
     }
 
     /// Shuffle on/off. On shuffles `main` (current stays first); off restores the order it had.
+    /// Round 42 (D630): this is the Shuffle control, so the choice is remembered (also during a one-off shuffled play).
     public func setShuffled(_ on: Bool, seed: UInt64 = .random(in: .min ... .max)) {
+        if modes.shuffle != on {
+            modes.shuffle = on
+            modeStore.save(modes)
+        }
         guard on != isShuffled else { return }
         if on {
             unshuffledOrder = queue.main.map(\.id)
