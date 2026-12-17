@@ -790,17 +790,17 @@ final class BrowseFlowTests: XCTestCase {
         done.tap()
         XCTAssertTrue(app.buttons["library-requests"].waitForExistence(timeout: 10), "Requests shows once Lidarr is connected")
 
-        // T21b: Home's Finish setting up › Review opens Settings on the Requests page (changes are still off).
+        // T21b, D560: Home's Finish setting up › Review opens the checklist of steps left here (changes are still off).
         let card = app.buttons["finish-setting-up"]
         for _ in 0..<3 where !card.exists {
             app.tabBars.buttons["Home"].tap()
             _ = card.waitForExistence(timeout: 5)
         }
         card.tap()
-        XCTAssertTrue(app.switches["settings-allow-changes"].waitForExistence(timeout: 10), "Review lands on Lidarr")
-        XCTAssertTrue(app.navigationBars["Lidarr"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["setup-intro"].waitForExistence(timeout: 10), "Review opens the checklist")
+        XCTAssertTrue(app.descendants(matching: .any)["setup-allow-changes"].firstMatch.exists, "with Allow changes still to do")
         app.navigationBars.buttons.firstMatch.tap()   // › Settings
-        XCTAssertTrue(app.buttons["settings-account"].waitForExistence(timeout: 10), "Settings lies under Lidarr")
+        XCTAssertTrue(app.buttons["settings-account"].waitForExistence(timeout: 10), "Settings lies under the checklist")
         app.buttons["settings-done"].tap()
     }
 

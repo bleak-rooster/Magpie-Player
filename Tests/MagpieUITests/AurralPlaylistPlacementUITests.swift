@@ -64,9 +64,24 @@ final class AurralPlaylistPlacementUITests: XCTestCase {
         app.textFields["aurral-username"].typeText("magpie")
         app.secureTextFields["aurral-password"].tap()
         app.secureTextFields["aurral-password"].typeText("stub-aurral-password")
-        app.buttons["aurral-sign-in"].tap()
+        let signIn = app.buttons["aurral-sign-in"]   // at the largest text sizes it lies below the keyboard
+        for _ in 0..<6 where !signIn.exists || !signIn.isHittable { app.swipeUp() }
+        signIn.tap()
         if notNow.waitForExistence(timeout: 4) { notNow.tap() }
-        XCTAssertTrue(app.descendants(matching: .any)["aurral-user"].waitForExistence(timeout: 20), "signed in to the stub")
+        XCTAssertTrue(signIn.waitForNonExistence(timeout: 20), "the form goes once signed in")
+        let user = app.descendants(matching: .any)["aurral-user"]   // above what shows, at the largest text sizes
+        for _ in 0..<6 where !user.waitForExistence(timeout: 3) { app.swipeDown() }
+        XCTAssertTrue(user.exists, "signed in to the stub")
+    }
+
+    /// At the largest text sizes the rows and the footer don't fit together: a short drag at a time until `element` shows.
+    @MainActor private func nudge(_ app: XCUIApplication, up: Bool, until element: XCUIElement) {
+        _ = element.waitForExistence(timeout: 2)
+        for _ in 0..<6 where !element.exists || !element.isHittable {
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: up ? 0.7 : 0.5))
+            let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: up ? 0.5 : 0.7))
+            from.press(forDuration: 0.05, thenDragTo: to)
+        }
     }
 
     @MainActor private func checkPicker(_ extra: [String]) throws {
@@ -86,13 +101,19 @@ final class AurralPlaylistPlacementUITests: XCTestCase {
         }
         XCTAssertTrue(rows[0].isSelected, "In Discover is chosen by default")
         let footer = app.staticTexts["Flows and Aurral playlists live in Discover."]
+        nudge(app, up: true, until: footer)
         XCTAssertTrue(footer.exists, "the footer says what In Discover does")
+        nudge(app, up: false, until: rows[1])
         rows[1].tap()
-        let moved = app.staticTexts[
-            "Flows stay in Discover. Your Aurral playlists move to Library \u{203A} Playlists, Home\u{2019}s Playlists shelf and the car\u{2019}s Playlists. They can\u{2019}t be changed there."]
+        // By its label: XCUITest takes an identifier of at most 128 characters.
+        let moved = app.staticTexts.matching(NSPredicate(format: "label == %@",
+            "Flows stay in Discover. Your Aurral playlists move to Library \u{203A} Playlists, Home\u{2019}s Playlists shelf and the car\u{2019}s Playlists. They can\u{2019}t be changed there.")).firstMatch
+        nudge(app, up: true, until: moved)
         XCTAssertTrue(moved.waitForExistence(timeout: 5), "the footer follows the choice")
+        nudge(app, up: false, until: rows[0])
         XCTAssertTrue(rows[1].isSelected && !rows[0].isSelected, "the chosen row is marked (text plus a checkmark)")
         rows[0].tap()
+        nudge(app, up: true, until: footer)
         XCTAssertTrue(footer.waitForExistence(timeout: 5))
     }
 
