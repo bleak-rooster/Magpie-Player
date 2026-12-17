@@ -32,7 +32,7 @@ import Testing
         return model
     }
 
-    static func song(_ id: String) -> Song { Song(id: id, title: "Song " + id, artist: "Artist", album: "Album", duration: 180) }
+    nonisolated static func song(_ id: String) -> Song { Song(id: id, title: "Song " + id, artist: "Artist", album: "Album", duration: 180) }
 
     @Test func savedOnlyAfterTheTest() async throws {
         stub.setSimilar(["s9"], to: "s1")
