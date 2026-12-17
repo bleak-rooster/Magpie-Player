@@ -179,6 +179,27 @@ let ask = SimilarRequest(id: "s1", n: 24)
         #expect(stub.requests.count == 2)
     }
 
+    /// Fix round 1 (M4): a caller that left hears only that it left, however the sign-in it waited for ended.
+    @Test(arguments: [401, 500]) func leavingIsACancellationWhenTheSignInFails(_ status: Int) async throws {
+        let stub = Self.stub(), client = client(stub)
+        let held = OSAllocatedUnfairLock(initialState: true)
+        stub.override { request in
+            guard request.httpMethod != "GET" else { return nil }
+            await Self.until { !held.withLock { $0 } }
+            return StubAudioMuse.says(status)
+        }
+        let starting = Task { try await client.similar(ask) }
+        await Self.until { stub.requests.count == 1 }
+        let waiting = Task { try await client.similar(ask) }
+        let staying = Task { await failure { _ = try await client.similar(ask) } }
+        starting.cancel()
+        waiting.cancel()
+        held.withLock { $0 = false }
+        for left in [starting, waiting] { await #expect(throws: CancellationError.self) { _ = try await left.value } }
+        #expect(await staying.value == (status == 401 ? .needsSignIn : .network))
+        #expect(stub.requests.count == 1)
+    }
+
     @Test func theTokenIsReadByItsExactNameAndShape() {
         let read = AudioMuseSession.token(fromSetCookie:)
         #expect(read("audiomuse_jwt=a-_.B9.c; HttpOnly; SameSite=Strict") == "a-_.B9.c")

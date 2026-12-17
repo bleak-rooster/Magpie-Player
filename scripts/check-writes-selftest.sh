@@ -1141,6 +1141,12 @@ am_inplace=(
   "App/AppModel+Home.swift|append|func planted(_ u: URL, _ t: any HTTPTransport) { let c: AudioMuseClient = .init(base: u, username: \"\", password: \"\", transport: t); _ = c }"
   "TV/TVModel.swift|append|func planted(_ u: URL, _ t: any HTTPTransport) { _ = AudioMuseClient.init(base: u, username: \"\", password: \"\", transport: t) }"
   "App/AppModel+Home.swift|append|let planted = \"https://music.example/api/similar_tracks?n=5000\""
+  # Fix round 1 (M1): an address not from the allow-list, or changed after; a client by a bare .init; a cookie in lower case.
+  "$am_dir/AudioMuseClient.swift|sed|s#guard let url = route.url(base: base) else#guard let url = URL(string: base.absoluteString + \"/api/analysis/start\") else#"
+  "$am_dir/AudioMuseClient.swift|sed|s#^        prepare(&built)#        prepare(\&built)\n        built.url = base.appending(path: \"api/analysis/start\")#"
+  "App/AppModel+Home.swift|append|func planted(_ u: URL, _ t: any HTTPTransport) -> AudioMuseClient { .init(base: u, username: \"\", password: \"\", transport: t) }"
+  "App/AppModel+Home.swift|append|func planted(_ u: URL, _ t: any HTTPTransport) -> AudioMuseClient? {"$'\n'"    return .init(base: u, username: \"\", password: \"\", transport: t)"$'\n'"}"
+  "$am_dir/AudioMuseSession.swift|append|func planted(_ r: inout URLRequest, _ t: String) { r.setValue(t, forHTTPHeaderField: \"cookie\") }"
 )
 for entry in "${am_inplace[@]}"; do
   rel="${entry%%|*}" rest="${entry#*|}"
