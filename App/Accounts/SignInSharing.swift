@@ -25,7 +25,8 @@ struct SignInSharing: @unchecked Sendable {   // immutable; `UserDefaults` is th
     /// Every sign-in item that moves (one Keychain service): Navidrome's address and credentials, Lidarr, ListenBrainz,
     /// slskd and Aurral. The Aurral session (`AurralConnectionStore.sessionKey`) is not among them.
     static let signInKeys = [SessionStore.endpointKey, SessionStore.credentialsKey, LidarrConnectionStore.key,
-                             ListenBrainzTokenStore.key, SlskdConnectionStore.key, AurralConnectionStore.key]
+                             ListenBrainzTokenStore.key, SlskdConnectionStore.key, AurralConnectionStore.key,
+                             AudioMuseConnectionStore.key]
 
     /// The sign-ins' Keychain store (its mode follows `defaults`).
     let keychain: KeychainStore
@@ -194,6 +195,8 @@ struct SignInSharing: @unchecked Sendable {   // immutable; `UserDefaults` is th
             return (try? decoder.decode(LidarrConnection.self, from: data)).map { SignInItems.isServer($0.base) } ?? false
         case SlskdConnectionStore.key:
             return (try? decoder.decode(SlskdConnection.self, from: data)).map { SignInItems.isServer($0.base) } ?? false
+        case AudioMuseConnectionStore.key:
+            return (try? decoder.decode(AudioMuseConnection.self, from: data)).map { SignInItems.isServer($0.base) } ?? false
         case AurralConnectionStore.key:
             return (try? decoder.decode(AurralConnection.self, from: data)).map { SignInItems.isServer($0.base) } ?? false
         case ListenBrainzTokenStore.key:

@@ -146,6 +146,8 @@ final class AppModel {
     @ObservationIgnored var slskdStore: any SlskdConnectionStoring = SlskdConnectionStore.standard
     /// Round 24 (D217–D221): "Keep Soulseek connected" (AppModel+SlskdKeepConnected).
     let slskdKeep = SlskdKeepConnectedState()
+    /// Round 41 A2 (D605): the optional AudioMuse-AI connection (AppModel+AudioMuse).
+    let audioMuseState = AudioMuseState()
     // Round 32 K1
     /// Round 32 K1 (owner, 2026-12-06, Q3; D436): this device's "Share sign-ins with your other devices" and the moves
     /// it makes (Accounts/AppModel+SignInSharing.swift), and the choice as the switch shows it.
@@ -516,6 +518,7 @@ final class AppModel {
         wireAurralFeeds()   // round 14 A4
         readLidarrPermissions()
         readSlskdConnection()   // R23 (D192)
+        readAudioMuseConnection()   // R41 A2 (D605)
         watchLyrics()   // Round 27 L (D310)
         watchAurralConnection()   // Round 29 E1 (D378)
     }
@@ -593,6 +596,7 @@ final class AppModel {
             listenBrainzTokenChanged()
         }
         if slskd == nil { readSlskdConnection() }   // R23 (D192)
+        if audioMuseState.connection == nil { readAudioMuseConnection() }   // R41 A2 (D605)
         guard lidarr == nil, let saved = lidarrStore.load() else { return false }
         lidarr = saved
         readLidarrPermissions()
@@ -616,6 +620,7 @@ final class AppModel {
             store.clear()
             LidarrConnectionStore.standard.clear()
             SlskdConnectionStore.standard.clear()
+            AudioMuseConnectionStore.standard.clear()   // R41 A2 (D605)
         }
         let model = AppModel(store: store, defaults: defaults, theme: savedTheme(defaults))
         // Round 32 K1
@@ -629,6 +634,7 @@ final class AppModel {
             store.clear()
             LidarrConnectionStore.standard.clear()
             SlskdConnectionStore.standard.clear()
+            AudioMuseConnectionStore.standard.clear()   // R41 A2 (D605)
         }
         // UI tests only (with `-MagpieUITesting YES`): Home and Library back to their default layout, so a layout test
         // that failed half-way never leaves a section hidden for the next test.
@@ -965,6 +971,7 @@ final class AppModel {
         lidarrSetup = nil
         lidarrStatus = nil
         disconnectSlskd()   // R23 (D192)
+        disconnectAudioMuse()   // R41 A2 (D605)
         // Round 29 E1 (D378): everything, Navidrome kept beside Aurral only too (`store.clear()` above)
         librarySource.navidromeBeside = nil
         librarySource.refused = false

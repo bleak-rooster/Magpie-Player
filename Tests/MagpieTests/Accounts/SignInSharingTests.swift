@@ -12,7 +12,7 @@ import Testing
 /// iPhones and iPads that choose it. In-memory keychains only (D436–D442).
 @MainActor
 @Suite(.serialized) struct SignInSharingTests {
-    static let everySignIn = ["aurral.connection", "lidarr.connection", "listenbrainz.token", "navidrome.credentials",
+    static let everySignIn = ["audiomuse.connection", "aurral.connection", "lidarr.connection", "listenbrainz.token", "navidrome.credentials",
                               "navidrome.endpoint", "slskd.connection"]
 
     private func text(_ cloud: InMemoryKeychain.Cloud) -> String {
