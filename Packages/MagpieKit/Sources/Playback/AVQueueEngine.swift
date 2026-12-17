@@ -584,7 +584,11 @@ public final class AVQueueEngine: PlaybackEngine {
             MainActor.assumeIsolated {
                 // Headphones unplugged, Bluetooth or the car gone, an AirPlay speaker dropped: pause rather than play
                 // out of the speaker, and don't resume on our own. A new route keeps playing (R21, D168).
-                guard pauses, let self, self.wantsToPlay else { return }
+                guard pauses, let self else { return }
+                guard self.wantsToPlay else {
+                    self.continuation.yield(.outputLost)   // Round 41 A4 fix round 1 (I1)
+                    return
+                }
                 self.pause()
                 self.continuation.yield(.playing(false))
             }

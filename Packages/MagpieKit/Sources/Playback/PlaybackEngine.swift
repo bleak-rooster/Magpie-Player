@@ -9,6 +9,9 @@ public enum EngineEvent: Sendable, Equatable {
     /// transcodes). Carries the id so a tick buffered from the previous item can be dropped.
     case time(UUID, TimeInterval, duration: TimeInterval?)
     case stalled
+    /// Round 41 A4 fix round 1 (I1; D617): the headphones or the car went while nothing was playing. Nothing stops; but what
+    /// would have started by itself mustn't, out of the phone's speaker.
+    case outputLost
     /// The item with this id can't play. `undecodable`: the file itself is damaged or not audio (a format or decode
     /// error), as opposed to a failure that may pass (an interruption, a media-services reset, the network).
     case failed(UUID, String, undecodable: Bool = false)

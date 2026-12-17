@@ -283,7 +283,7 @@ public final class NowPlayingBridge {
         add(c.playCommand, refusesWhileHeld: true) { p, _ in
             if !Self.previewTakes(.play, preview), !p.isPlaying { p.toggle() }
         }
-        add(c.pauseCommand) { p, _ in if !Self.previewTakes(.pause, preview), p.isPlaying { p.toggle() } }
+        add(c.pauseCommand) { p, _ in if !Self.previewTakes(.pause, preview) { if p.isPlaying { p.toggle() } else { p.stayStopped() } } }
         add(c.togglePlayPauseCommand, refusesWhileHeld: true) { p, _ in
             if !Self.previewTakes(.togglePlayPause, preview) { p.toggle() }
         }

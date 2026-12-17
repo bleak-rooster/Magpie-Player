@@ -211,5 +211,5 @@ struct AudioMuseSettingsView: View {
 /// feature exists.
 enum SettingsSlots {
     @ViewBuilder static var audioMuseFirst: some View { SmartPlaylistLengthSection() }   // Round 41 A3 (D613)
-    @ViewBuilder static var audioMuseSecond: some View { EmptyView() }
+    @ViewBuilder static var audioMuseSecond: some View { KeepPlayingSection() }   // Round 41 A4 (D615)
 }

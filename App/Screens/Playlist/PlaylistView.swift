@@ -43,6 +43,7 @@ struct PlaylistView: View {
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
         }
+        .environment(\.queueOrigin, .playlist(playlistId))   // Round 41 A4 (D619): also from Downloads, which Quick access skips
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         // Y3 (item 4): the playlist again, its cover colours forgotten, after a quick scan picks up new downloads.
@@ -158,7 +159,7 @@ struct PlaylistView: View {
             VStack(spacing: 0) {
                 Button {
                     if !fromPhone { model.noteRecentlyPlayed(.playlist(page.playlist)) }   // round 14: the quick grid
-                    model.play(songs, startAt: index)
+                    model.play(songs, startAt: index, from: .playlist(playlistId))
                 } label: {
                     Artwork(song.coverArtId, side: 48) { image in
                         SongRow(song: song, state: .library, artwork: image)

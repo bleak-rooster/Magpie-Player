@@ -118,6 +118,27 @@ public struct PlayQueue: Codable, Sendable {
         return changed
     }
 
+    /// Round 41 A4 (D616): the entries `ids` among what's to come in `main` go behind the rest of it, order kept. Played
+    /// songs, the current one and Up Next stay. Returns whether anything moved.
+    @discardableResult
+    public mutating func keepLast(_ ids: Set<UUID>) -> Bool {
+        guard let i = currentIndex else { return false }
+        let rest = main[(i + 1)...]
+        let sorted = rest.filter { !ids.contains($0.id) } + rest.filter { ids.contains($0.id) }
+        guard sorted.map(\.id) != rest.map(\.id) else { return false }
+        main.replaceSubrange((i + 1)..., with: sorted)
+        return true
+    }
+
+    /// Round 41 A4 (D616): the entries `ids` among what's to come in `main` leave it. Played songs, the current one and
+    /// Up Next stay. Returns whether anything went.
+    @discardableResult
+    public mutating func removeUpcoming(_ ids: Set<UUID>) -> Bool {
+        guard let i = currentIndex, main[(i + 1)...].contains(where: { ids.contains($0.id) }) else { return false }
+        main.replaceSubrange((i + 1)..., with: main[(i + 1)...].filter { !ids.contains($0.id) })
+        return true
+    }
+
     private mutating func startIdle(with songs: [Song]) {
         let first = main.count
         main.append(contentsOf: songs.map { QueueEntry(song: $0) })

@@ -81,6 +81,7 @@ struct DiscoverPlaylistView: View {
                     .listRowBackground(Color.clear)
             }
         }
+        .environment(\.queueOrigin, .discover)   // Round 41 A4 (D619)
         // Fix round 2 (N1): keyed on the failure's kind; only a read that got no answer shows the phone's copy.
         .task(id: Self.phoneCopyKey(failed ? pageModel.failure : nil)) {
             phoneCopy = await Self.phoneCopy(model, playlistId: playlistId, failure: failed ? pageModel.failure : nil)
@@ -170,7 +171,7 @@ struct DiscoverPlaylistView: View {
             // Y7 phase 2: the same ActionBars as every page: Play and Shuffle, then this page's own actions (tinted).
             VStack(spacing: Tokens.Spacing.s) {
                 ActionBar {
-                    PlayShuffleButtons(songs: songs, recent: .playlist(page.playlist))   // round 14: quick grid
+                    PlayShuffleButtons(songs: songs, recent: .playlist(page.playlist), fromDiscover: true)   // round 14: quick grid
                     if Self.showsDownloadToPhone(model) { downloadToPhone(page) }   // round 28 O3 (D343)
                 }
                 if Self.showsDownloadToPhone(model), !page.songs.isEmpty { flowDownloadNote(page) }   // fix round 1 (M2)
@@ -225,7 +226,7 @@ struct DiscoverPlaylistView: View {
             VStack(alignment: .leading, spacing: 0) {
                 Button {
                     model.noteRecentlyPlayed(.playlist(page.playlist))   // round 14: Home's quick grid
-                    model.play(songs, startAt: index)
+                    model.playFromDiscover(songs, startAt: index)
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
                         Artwork(entry.song.coverArtId, side: 48) { image in
@@ -319,7 +320,7 @@ struct DiscoverPlaylistView: View {
                 .accessibilityAddTraits(.isHeader)
             OwnerCaption(owner: copy.playlist.owner, signedInUser: nil)
             OnPhoneCountLine(onPhone: copy.onPhone, total: copy.total)
-            ActionBar { PlayShuffleButtons(songs: copy.songs, recent: .playlist(copy.playlist)) }
+            ActionBar { PlayShuffleButtons(songs: copy.songs, recent: .playlist(copy.playlist), fromDiscover: true) }
         }
         .padding(.horizontal, Tokens.Spacing.largeTitleMargin)
         .padding(.vertical, Tokens.Spacing.l)
@@ -327,7 +328,7 @@ struct DiscoverPlaylistView: View {
         .foregroundStyle(p.inkColor)
         ForEach(Array(copy.songs.enumerated()), id: \.offset) { index, song in
             VStack(spacing: 0) {
-                Button { model.play(copy.songs, startAt: index) } label: {
+                Button { model.playFromDiscover(copy.songs, startAt: index) } label: {
                     Artwork(song.coverArtId, side: 48) { SongRow(song: song, state: .library, artwork: $0) }
                 }
                 .buttonStyle(.plain)

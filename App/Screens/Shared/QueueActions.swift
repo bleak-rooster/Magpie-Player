@@ -22,6 +22,35 @@ enum CollectionRef: Hashable {
     case downloadedArtist(String)
 }
 
+// Round 41 A4 (D619): the playlist a queue starts from, for keep playing.
+extension CollectionRef {
+    var playlistId: String? {
+        switch self {
+        case .playlist(let id), .downloadedPlaylist(let id): id
+        case .album, .artist, .downloadedArtist: nil
+        }
+    }
+}
+
+/// Round 41 A4 fix round 1 (I2, I3; D619): where the songs put in the queue come from, for keep playing; it counts only for
+/// the songs that start a queue. A page sets it once for its rows' menus and swipes (`\.queueOrigin`).
+struct QueueOrigin: Equatable {
+    var playlistId: String?
+    /// The list came through Aurral, whatever its songs are.
+    var fromAurral = false
+
+    static let discover = QueueOrigin(fromAurral: true)
+    static func playlist(_ id: String) -> QueueOrigin { QueueOrigin(playlistId: id) }
+}
+
+extension EnvironmentValues {
+    @Entry var queueOrigin: QueueOrigin? = nil
+}
+
+extension RecentPlay {
+    var playlistId: String? { kind == .playlist ? itemId : nil }
+}
+
 enum QueueCopy {
     static let playingNext = "Playing next"
     static let addedToQueue = "Added to queue"
@@ -107,6 +136,8 @@ struct SwipeLayout: Equatable {
         let queueCount: Int
         /// Round 30 A (D401): the page's tap these songs came from, armed when the answer queues them.
         var quickAccess: RecentPlay? = nil
+        /// Round 41 A4 (D619): whose list they came from.
+        var origin: QueueOrigin? = nil
     }
 
     /// A collection swiped: asks In order or Shuffled.
@@ -128,20 +159,30 @@ extension AppModel {
     /// than one song; then it asks first (Replace / Play next / Cancel).
     /// Round 42 (D630, D631): `startAt` nil is a Play button, and `.once` a Shuffle button; the Player applies the
     /// remembered Shuffle (and this one's choice) once, so there is no second shuffle here.
-    func play(_ songs: [Song], startAt: Int?, shuffle: PlayShuffle = .remembered) {
+    func play(_ songs: [Song], startAt: Int?, shuffle: PlayShuffle = .remembered, from: QueueOrigin? = nil) {
         let quickAccess = takeQuickAccessPlay()   // Round 30 A (D401): consumed whatever happens next
+        let origin = from ?? quickAccess?.playlistId.map(QueueOrigin.playlist)   // Round 41 A4 (D619)
         guard !songs.isEmpty else { return }
         if preferences.playback.askBeforeReplacingQueue, queuedSongCount > 1 {
             queueActions.pendingReplace = .init(songs: songs, startAt: startAt, shuffle: shuffle,
-                                                queueCount: queuedSongCount, quickAccess: quickAccess)
+                                                queueCount: queuedSongCount, quickAccess: quickAccess,
+                                                origin: origin)
             return
         }
         player.play(songs, startAt: startAt, shuffle: shuffle)
         armQuickAccess(quickAccess, songs: songs)
+        keepPlaying.noteStarted(from: origin, model: self)   // Round 41 A4 (D619)
     }
 
     func shuffle(_ songs: [Song]) {
         play(songs, startAt: nil, shuffle: .once)
+    }
+
+    /// Round 41 A4 (ruling, 2026-12-18; D619): a play from a Discover page (Trending, a chart, a genre chart, an editorial
+    /// list, an Aurral playlist's page): its list came through Aurral, so keep playing leaves the queue alone, also when
+    /// every song is the user's own file.
+    func playFromDiscover(_ songs: [Song], startAt: Int?, shuffle: PlayShuffle = .remembered) {
+        play(songs, startAt: startAt, shuffle: shuffle, from: .discover)
     }
 
     enum ReplaceChoice { case replace, playNext }
@@ -153,6 +194,7 @@ extension AppModel {
         case .replace:
             player.play(pending.songs, startAt: pending.startAt, shuffle: pending.shuffle)
             armQuickAccess(pending.quickAccess, songs: pending.songs)   // Round 30 A (D401)
+            keepPlaying.noteStarted(from: pending.origin, model: self)   // Round 41 A4 (D619)
         case .playNext:
             let from = min(max(pending.startAt ?? 0, 0), pending.songs.count - 1)
             // Round 42 (D631): a Shuffle button's Play next still puts them in shuffled order.
@@ -164,18 +206,21 @@ extension AppModel {
     }
 
     /// Play next or Add to queue, with the toast.
-    func place(_ songs: [Song], _ placement: QueuePlacement) {
+    func place(_ songs: [Song], _ placement: QueuePlacement, from: QueueOrigin? = nil) {
         guard !songs.isEmpty else { return }
+        let startsQueue = player.queue.current == nil
         placement == .next ? player.playNext(songs) : player.addToEnd(songs)
+        keepPlaying.noteAdded(songs, atEnd: placement == .end, model: self)   // Round 41 A4 (D616): the user's songs first
+        if startsQueue, let from { keepPlaying.noteStarted(from: from, model: self) }   // fix round 1 (I2): the queue is the page's
         libraryEdits.notify(QueueCopy.toast(placement),
                           symbol: QueueCopy.symbol(placement == .next ? .playNext : .addToQueue), shown: LibraryNotice.quick)
     }
 
     /// A song row's swipe.
-    func performSwipe(_ action: SwipeAction, on song: Song) {
+    func performSwipe(_ action: SwipeAction, on song: Song, from: QueueOrigin? = nil) {
         switch action {
-        case .playNext: place([song], .next)
-        case .addToQueue: place([song], .end)
+        case .playNext: place([song], .next, from: from)
+        case .addToQueue: place([song], .end, from: from)
         case .addToPlaylist: askToAddToPlaylist([song.id])
         case .download:
             download([song], reason: .song)
@@ -234,7 +279,7 @@ extension AppModel {
         do {
             let songs = try await songs(of: collection)
             guard !songs.isEmpty else { return }
-            place(shuffled ? songs.shuffled() : songs, placement)
+            place(shuffled ? songs.shuffled() : songs, placement, from: collection.playlistId.map(QueueOrigin.playlist))
         } catch {
             libraryEdits.notify(QueueCopy.couldntLoad, symbol: "exclamationmark.triangle")
         }
@@ -291,6 +336,7 @@ enum SongSwipe {
 
 private struct SongSwipeModifier: ViewModifier {
     @Environment(AppModel.self) private var model
+    @Environment(\.queueOrigin) private var origin
     let song: Song
     let host: SwipeHost
     let destructive: RowDestructiveAction?
@@ -326,7 +372,7 @@ private struct SongSwipeModifier: ViewModifier {
             let favourite = action == .favourite && model.isFavourite(.song(song.id))
             return SwipeButtonModel(id: QueueCopy.title(action), title: QueueCopy.title(action, favourite: favourite),
                                     symbol: QueueCopy.symbol(action, favourite: favourite), tint: Self.tint(action)) {
-                model.performSwipe(action, on: song)
+                model.performSwipe(action, on: song, from: origin)
             }
         }
     }

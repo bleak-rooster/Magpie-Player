@@ -77,7 +77,10 @@ extension AppModel {
     func wirePreviews() {
         previewPlayer.lookup = { [weak self] id in await self?.lookUpPreview(id) ?? .unavailable }
         // The sleep timer firing stops a preview too (it pauses the main player, already paused under a preview).
-        sleepTimer.onFire = { [weak self] in self?.previewPlayer.stop() }
+        sleepTimer.onFire = { [weak self] in
+            self?.previewPlayer.stop()
+            self?.keepPlaying.noteSleepTimerFired()   // R41 A4 (D617): a late answer doesn't start the music again
+        }
         previewWatch = Task { [weak self] in
             let available = Observations { @MainActor [weak self] in self?.previewsAvailable ?? false }
             for await on in available where !on {

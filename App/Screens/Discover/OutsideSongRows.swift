@@ -267,7 +267,7 @@ struct ChartSongList: View {
     /// The shown playable rows, from the tapped one.
     private func play(from index: Int) {
         guard let order = rows.playOrder(from: index) else { return }
-        model.play(order.songs, startAt: order.start)
+        model.playFromDiscover(order.songs, startAt: order.start)
     }
 }
 

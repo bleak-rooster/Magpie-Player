@@ -2109,6 +2109,7 @@ App/Downloads/DownloadManager+Removal.swift|data = try Data(contentsOf: url)
 App/LibrarySwitchJournal.swift|do { data = try Data(contentsOf: url) } catch {
 App/LidarrConnectionStore.swift|var customMirror: Mirror { Mirror(self, children: ["": Redactor.sanitize(base)]) }
 App/Network/NWBrowserLocalNetworkProber.swift|let connection = NWConnection(host: NWEndpoint.Host(host), port: port, using: .tcp)
+App/Playback/RecentSongMemory.swift|guard let data = try? Data(contentsOf: url), data.count <= HomeShelfCache.maxBytes,
 App/Screens/Artist/LidarrTopSongs.swift|guard let data = try? Data(contentsOf: url), data.count <= Self.maxBytes,
 App/Screens/Artist/PopularSongs.swift|guard let data = try? Data(contentsOf: url), data.count <= Self.maxBytes,
 App/Screens/Discover/DiscoverSnapshotStore.swift|guard let data = try? Data(contentsOf: url) else { return nil }

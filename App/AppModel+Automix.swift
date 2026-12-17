@@ -87,7 +87,7 @@ enum AutomixCopy {
 /// songs' fill. It adds songs behind what's playing, and only while the queue is still its own: its current entry or the
 /// last entry it added is still there (a new play from anywhere replaces both, so it stops). A new build cancels the
 /// running one; sign-out cancels it.
-@MainActor final class QueueBuilder {
+@MainActor @Observable final class QueueBuilder {
     /// The longest Automix waits for Navidrome's similar songs (then the fallbacks), and each other read the builders make.
     nonisolated static let readWait: Duration = .seconds(20)
     /// Songs are added this many at a time.
@@ -98,23 +98,29 @@ enum AutomixCopy {
     nonisolated static let genreSongs = 100
 
     /// The running build (tests await it).
-    private(set) var task: Task<Void, Never>?
+    @ObservationIgnored private(set) var task: Task<Void, Never>?
+    /// Round 41 A4 (D615): a build is under way (observed): keep playing waits for it.
+    private(set) var isBuilding = false
     /// Bumped by every build and every cancel: a build only changes the queue while it is the newest.
-    private(set) var generation = 0
+    @ObservationIgnored private(set) var generation = 0
     /// The queue entries the running build owns, and the last one it added.
-    var entries: Set<UUID> = []
-    var anchor: UUID?
+    @ObservationIgnored var entries: Set<UUID> = []
+    @ObservationIgnored var anchor: UUID?
     /// Tests: the deadlines' clock, the mix's random seed (nil: random) and each batch as it is added.
-    var sleep: Deadline.Sleep = { try await Task.sleep(for: $0) }
-    var seed: UInt64?
-    var onAppend: (([Song]) -> Void)?
+    @ObservationIgnored var sleep: Deadline.Sleep = { try await Task.sleep(for: $0) }
+    @ObservationIgnored var seed: UInt64?
+    @ObservationIgnored var onAppend: (([Song]) -> Void)?
 
     /// Starts `work` as the builder (cancelling the one running) and returns its generation.
     @discardableResult
     func start(_ work: @escaping @MainActor (_ generation: Int) async -> Void) -> Int {
         cancel()
         let mine = generation
-        task = Task { @MainActor in await work(mine) }
+        isBuilding = true
+        task = Task { @MainActor [weak self] in
+            await work(mine)
+            if let self, self.generation == mine { self.isBuilding = false }
+        }
         return mine
     }
 
@@ -122,6 +128,7 @@ enum AutomixCopy {
     func cancel() {
         task?.cancel()
         task = nil
+        isBuilding = false
         generation += 1
         entries = []
         anchor = nil

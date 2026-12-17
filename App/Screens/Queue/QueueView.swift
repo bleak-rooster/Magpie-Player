@@ -109,6 +109,7 @@ struct QueueView: View {
                     } header: { header("Playing next") }
                     .environment(\.editMode, $editMode)
                 }
+                if let line = model.keepPlaying.line { keepPlayingLine(line) }   // Round 41 A4 (D620)
                 if queue.current == nil {
                     ContentUnavailableView("Nothing in the queue", systemImage: "list.bullet")
                         .listRowBackground(Color.clear)
@@ -205,6 +206,25 @@ struct QueueView: View {
         .listRowInsets(EdgeInsets())
         .listRowBackground(Color.clear)
         .accessibilityAction(named: "Remove") { QueueRowEdits.remove(entry.id, player: model.player) }
+    }
+
+    /// Round 41 A4 (plan decision 24; D620): the queue's one line about keep playing, text plus symbol, after the last song.
+    private func keepPlayingLine(_ line: KeepPlaying.Line) -> some View {
+        Section {
+            Group {
+                switch line {
+                case .coming: Label(KeepPlayingCopy.coming, systemImage: KeepPlayingCopy.comingSymbol)
+                case .noneFound: Label(KeepPlayingCopy.noneFound, systemImage: KeepPlayingCopy.noneFoundSymbol)
+                }
+            }
+            .font(.footnote)
+            .foregroundStyle(themed.palette.ink2Color)
+            .accessibilityIdentifier("queue-keep-playing")
+        }
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+        .moveDisabled(true)
+        .deleteDisabled(true)
     }
 
     private func modes(_ player: Player) -> some View {

@@ -247,14 +247,17 @@ struct PlayShuffleButtons: View {
     let songs: [Song]
     /// Round 14 A6: the album, playlist or flow this plays, for Home's quick grid.
     var recent: RecentPlay?
+    /// Round 41 A4 (D619): on a Discover page.
+    var fromDiscover = false
+    @Environment(\.queueOrigin) private var origin
 
     var body: some View {
         PlayShuffleActions(disabled: songs.isEmpty) {
             model.noteRecentlyPlayed(recent)
-            model.play(songs, startAt: nil)   // Round 42 (D631): a Play button chooses no song
+            model.play(songs, startAt: nil, from: fromDiscover ? .discover : origin)   // Round 42 (D631): a Play button chooses no song
         } shuffle: {
             model.noteRecentlyPlayed(recent)
-            model.shuffle(songs)
+            model.play(songs, startAt: nil, shuffle: .once, from: fromDiscover ? .discover : origin)
         }
     }
 }
