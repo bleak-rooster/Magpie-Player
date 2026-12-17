@@ -183,7 +183,10 @@ final class SuggestionsUITests: XCTestCase {
         plus.tap()
         let add = app.buttons["suggest-add-confirm"]
         XCTAssertTrue(add.waitForExistence(timeout: 5), "a confirmation before anything is added")
-        app.buttons["Cancel"].firstMatch.tap()
+        // The dialog's Cancel (a popover button on some layouts), found by its words wherever it is.
+        let cancel = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Cancel")).firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5), "Cancel in the confirmation")
+        cancel.tap()
         XCTAssertTrue(add.waitForNonExistence(timeout: 5))
         XCTAssertEqual(playlistSongCount(s, name: name), 3, "cancelled: nothing was added")
         plus.tap()
