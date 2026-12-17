@@ -148,6 +148,8 @@ final class AppModel {
     let slskdKeep = SlskdKeepConnectedState()
     /// Round 41 A2 (D605): the optional AudioMuse-AI connection (AppModel+AudioMuse).
     let audioMuseState = AudioMuseState()
+    /// Round 41 A4 (D615–D620): lines songs up behind a queue that is nearly done (AppModel+KeepPlaying).
+    let keepPlaying = KeepPlaying()
     // Round 32 K1
     /// Round 32 K1 (owner, 2026-12-06, Q3; D436): this device's "Share sign-ins with your other devices" and the moves
     /// it makes (Accounts/AppModel+SignInSharing.swift), and the choice as the switch shows it.
@@ -522,6 +524,7 @@ final class AppModel {
         readAudioMuseConnection()   // R41 A2 (D605)
         watchLyrics()   // Round 27 L (D310)
         watchAurralConnection()   // Round 29 E1 (D378)
+        keepPlaying.attach(self, defaults: defaults)   // Round 41 A4 (D615)
     }
 
     isolated deinit {
@@ -804,6 +807,7 @@ final class AppModel {
         sleepTimer.cancel()
         queueBuilder.cancel()
         player.play([], startAt: 0)
+        keepPlaying.forget()   // R41 A4 (D618)
         playbackHint = nil
         stopDownloads(erase: false)
         stopMatchIndex(erase: false)
@@ -921,6 +925,7 @@ final class AppModel {
         sleepTimer.cancel()
         queueBuilder.cancel()   // Round 27 A (D307): nothing more is added to the queue
         player.play([], startAt: 0)
+        keepPlaying.forget()   // R41 A4 (D618): its file goes with Home's folder below
         playbackHint = nil
         if let navidromeScope {
             findsStore.clear(navidromeScope: navidromeScope)

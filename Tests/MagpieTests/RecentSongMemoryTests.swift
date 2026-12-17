@@ -29,8 +29,12 @@ import Testing
         let model = try await rig.signedIn()
         let scope = try #require(model.navidromeScope)
         model.play(KeepPlayingRig.songs(1...12), startAt: 0)
+        rig.sounds()
         await rig.keeper.settle()
         rig.songEnds()
+        rig.sounds()
+        await rig.keeper.settle()
+        rig.songEnds()   // the queue moves to s3, and no sound comes: it hasn't been played
         await rig.keeper.settle()
         let file = RecentSongStore(root: rig.tmp, scope: scope)
         #expect(file.load(now: rig.clock).plays.map(\.id) == ["s1", "s2"])

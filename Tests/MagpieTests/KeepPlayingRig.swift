@@ -45,7 +45,8 @@ final class AnswerGate: Sendable {
 @MainActor final class KeepPlayingRig {
     static let home = URL(string: "http://192.168.1.2:4533")!
     static let muse = AudioMuseConnection(base: URL(string: "https://music.example/muse")!, username: "jordan", password: "test-key")
-    struct Place: Sendable { var library = 1; var root = "/music/main"; var path = "Artist/song.flac" }
+    /// nil: the server doesn't say.
+    struct Place: Sendable { var library: Int? = 1; var root: String? = "/music/main"; var path: String? = "Artist/song.flac" }
 
     let am = StubAudioMuse()
     let library = HostSwitchTransport()
@@ -62,6 +63,8 @@ final class AnswerGate: Sendable {
     let places = OSAllocatedUnfairLock<[String: Place]>(initialState: [:])
     let files = OSAllocatedUnfairLock<[String: String?]>(initialState: [:])
     let broken = OSAllocatedUnfairLock(initialState: false)
+    /// The libraries the server lists; nil: it doesn't answer.
+    let folders = OSAllocatedUnfairLock<[Int]?>(initialState: [1])
     var clock = Date(timeIntervalSince1970: 1_800_000_000)
     var model: AppModel!
     var keeper: KeepPlaying { model.keepPlaying }
@@ -94,11 +97,17 @@ final class AnswerGate: Sendable {
             let rows = ids.compactMap { id -> [String: Any]? in
                 if gone.withLock({ $0.contains(id) }) { return nil }
                 let place = places.withLock { $0[id] } ?? Place()
-                return ["id": id, "title": "Title \(id)", "artist": "Artist \(id)", "album": "An Album", "duration": 200,
-                        "libraryId": place.library, "libraryPath": place.root, "path": place.path, "missing": false]
+                let row: [String: Any?] = ["id": id, "title": "Title \(id)", "artist": "Artist \(id)", "album": "An Album", "duration": 200,
+                                           "libraryId": place.library, "libraryPath": place.root, "path": place.path, "missing": false]
+                return row.compactMapValues { $0 }
             }
             return .init(status: 200, body: (try? JSONSerialization.data(withJSONObject: rows)) ?? Data("[]".utf8),
                          headers: ["X-Total-Count": "\(rows.count)"])
+        }
+        t.stub(pathSuffix: "/rest/getMusicFolders") { [folders] _ in
+            guard let ids = folders.withLock({ $0 }) else { throw URLError(.timedOut) }
+            let rows = ids.map { #"{"id":\#($0),"name":"Library \#($0)"}"# }.joined(separator: ",")
+            return .init(status: 200, body: Self.ok(#""musicFolders":{"musicFolder":[\#(rows)]}"#))
         }
         playlists.install(on: t)
         t.stub(pathSuffix: "/api/playlist") { [files] _ in
@@ -120,6 +129,7 @@ final class AnswerGate: Sendable {
                              probeTransport: route, engine: engine, defaults: defaults, systemNowPlaying: false,
                              notifications: false, network: FakeNetwork(.wifi), audioFetcher: FakeFetcher())
         model.audioMuseState.store = muses
+        model.readAudioMuseConnection()   // this rig's, not what the simulator's Keychain holds
         model.keepPlaying.now = { [unowned self] in self.clock }
         self.model = model
         return model
@@ -159,6 +169,11 @@ final class AnswerGate: Sendable {
         am.requests.compactMap { r in
             r.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }?.queryItems?.first { $0.name == "item_id" }?.value
         }
+    }
+
+    /// Sound comes: the song playing really plays.
+    func sounds() {
+        if let id = player.queue.current?.id { player.handle(.time(id, 1, duration: nil)) }
     }
 
     /// The song playing ends and the next one starts, as the engine says.

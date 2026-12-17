@@ -28,7 +28,9 @@ extension AppModel {
     /// order the next time Home shows (`reorderWhenShown`): nothing is read again, and nothing moves under the owner's
     /// eyes. Fix round 2 (R1): a flow the loaded shelf doesn't hold (past its first `homeShelfSize`, or a shelf not
     /// read yet) can't be brought in by a new order, so the shelf is read again then instead (`readAgainWhenShown`).
+    /// Round 41 A4 (D619): and, whatever playlist it is, keep playing learns which one the next queue is from.
     func noteFlowPlayed(playlistId: String, at date: Date = Date()) {
+        keepPlaying.notePlaylist(playlistId, model: self)
         guard let scope = navidromeScope, isDiscoverPlaylist(id: playlistId) else { return }
         let plays = FlowPlays.noting(playlistId, at: date, in: flowPlays)
         flowPlaysSlot = (scope, plays)

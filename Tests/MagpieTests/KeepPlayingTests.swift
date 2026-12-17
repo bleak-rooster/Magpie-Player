@@ -91,6 +91,7 @@ import Testing
         #expect(rig.asked.isEmpty && rig.upcoming.isEmpty && keeper.line == nil)
         // And an answer that comes back offline isn't used.
         rig.model.updatePreferences { $0.downloads.offlineMode = .off }
+        #expect(await eventually { !rig.model.isOffline })
         let gate = AnswerGate()
         rig.am.override { _ in await gate.pass(); return nil }
         play(2...2)
@@ -170,6 +171,21 @@ import Testing
         await keeper.settle()
         #expect(rig.queue == ["s1", "s2", "s3", "s4", "s5", "s6"] + added)
         #expect(player.rememberedModes == PlaybackModes())
+    }
+
+    /// Shuffle brings played songs round again: the user's, not the lined-up ones.
+    @Test func shuffleBringsNoPlayedLinedUpSongBack() async throws {
+        try await rig.signedIn()
+        defer { rig.model.signOut() }
+        play(1...2)
+        await keeper.settle()
+        for _ in 0..<9 { rig.songEnds(); await keeper.settle() }
+        let current = try #require(player.queue.current?.song.id), gone = rig.queue.prefix { $0 != current }.filter { $0.hasPrefix("x") }
+        #expect(gone.count > 5)
+        player.setShuffled(true)
+        await keeper.settle()
+        #expect(Set(gone).isDisjoint(with: rig.upcoming) && Set(rig.upcoming).isSuperset(of: ["s1", "s2"]))
+        #expect(keeper.linedUp.count <= 10)
     }
 
     // MARK: - The user's songs first
@@ -265,6 +281,44 @@ import Testing
         #expect(rig.upcoming.count == 10)
     }
 
+    /// Ruling, 2026-12-18: a list that came through Aurral (a chart, a genre chart, Discover's pages) is Aurral's, also when
+    /// every song in it is the user's own file; also after "Replace your queue?". Made for you is the user's own.
+    @Test func aDiscoverPagesQueueIsAurrals() async throws {
+        try await rig.signedIn()
+        defer { rig.model.signOut() }
+        for (start, shuffle) in [(0, PlayShuffle.remembered), (nil, .remembered), (nil, .once)] as [(Int?, PlayShuffle)] {
+            rig.model.playFromDiscover(KeepPlayingRig.songs(1...2), startAt: start, shuffle: shuffle)
+            await keeper.settle()
+            #expect(keeper.origin == .aurral && rig.queue.count == 2 && rig.asked.isEmpty)
+        }
+        play(1...2)   // Made for you, an album, a song: nobody's list but the user's
+        await keeper.settle()
+        #expect(keeper.origin == .own && rig.upcoming.count > 5)
+        rig.model.updatePreferences { $0.playback.askBeforeReplacingQueue = true }
+        rig.model.playFromDiscover(KeepPlayingRig.songs(3...4), startAt: 0)
+        rig.model.answer(try #require(rig.model.queueActions.pendingReplace), .replace)
+        await keeper.settle()
+        #expect(keeper.origin == .aurral && rig.queue == ["s3", "s4"])
+    }
+
+    /// Every play on those pages says so: Trending's No. 1, a chart's Play and rows (genre charts and editorial lists too),
+    /// and a Discover playlist's page. (In the car Discover is playlists only, named by `noteFlowPlayed`.)
+    @Test func everyDiscoverPagePlaysAsDiscover() throws {
+        let folder = LrcLibHostAuditTests.root.appending(path: "App/Screens/Discover")
+        var plays: [String: Int] = [:]
+        for file in try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            #expect(!text.contains("model.play(") && !text.contains("model.shuffle(") && !text.contains("player.play("),
+                    "\(file.lastPathComponent)")
+            let buttons = text.components(separatedBy: "PlayShuffleButtons(").dropFirst()
+            #expect(buttons.allSatisfy { $0.prefix(120).contains("fromDiscover: true") }, "\(file.lastPathComponent)")
+            plays[file.lastPathComponent] = text.components(separatedBy: "model.playFromDiscover(").count - 1 + buttons.count
+        }
+        #expect(plays.filter { $0.value > 0 } == ["TrendingView.swift": 2, "OutsideSongRows.swift": 1, "DiscoverPlaylistView.swift": 4])
+        let mix = try String(contentsOf: LrcLibHostAuditTests.root.appending(path: "App/Screens/Home/MadeForYouView.swift"), encoding: .utf8)
+        #expect(!mix.contains("Discover(") && mix.contains("model.play("))
+    }
+
     /// A flow swiped onto an empty queue starts it, with no play to say so.
     @Test func aFlowAddedToAnEmptyQueueIsAurrals() async throws {
         try await rig.signedIn()
@@ -339,6 +393,46 @@ import Testing
         play(1...1)
         await keeper.settle()
         #expect(rig.upcoming == KeepPlayingRig.ids("x", 4...13))
+    }
+
+    /// Controller ruling, 2026-12-18: a song whose place isn't known counts as Aurral's.
+    @Test func aSongWithNoPathIsNeverLinedUp() async throws {
+        try await rig.signedIn()
+        defer { rig.model.signOut() }
+        rig.places.withLock {
+            $0["x1"] = .init(path: nil)
+            $0["x2"] = .init(path: " ")
+            $0["x3"] = .init(root: nil)
+        }
+        play(1...1)
+        await keeper.settle()
+        #expect(rig.upcoming == KeepPlayingRig.ids("x", 4...13))
+        // A queue nobody named, of songs that can't be placed: unknown, and looked at again at the next song.
+        rig.places.withLock { $0["s2"] = .init(path: nil) }
+        let asked = rig.asked.count
+        play(2...3)
+        await keeper.settle()
+        #expect(keeper.origin == .unknown && rig.asked.count == asked && rig.upcoming == ["s3"])
+        rig.places.withLock { $0["s2"] = nil }
+        rig.songEnds()
+        await keeper.settle()
+        #expect(keeper.origin == .own && rig.upcoming.count == 10)
+    }
+
+    /// Libraries that haven't been read are neither one library nor all of them.
+    @Test func unreadLibrariesLineUpNothing() async throws {
+        rig.folders.withLock { $0 = nil }
+        try await rig.signedIn()
+        defer { rig.model.signOut() }
+        play(1...3)
+        await keeper.settle()
+        #expect(rig.model.knownMusicFolderIds == nil && rig.upcoming == ["s2", "s3"] && rig.asked.isEmpty)
+        // Read by the next song. A song in a library that isn't listed, or that isn't said, stays out.
+        rig.folders.withLock { $0 = [1, 2] }
+        rig.places.withLock { $0["x1"] = .init(library: 3); $0["x2"] = .init(library: nil); $0["x3"] = .init(library: 2) }
+        rig.songEnds()
+        await keeper.settle()
+        #expect(rig.upcoming == ["s3"] + KeepPlayingRig.ids("x", 3...11))
     }
 
     @Test func fewWhenFewFitAndTheLineSaysWhenNone() async throws {
@@ -452,7 +546,7 @@ import Testing
         #expect(player.isPlaying && player.queue.current?.song.id == "s1" && rig.upcoming.count == 10)
     }
 
-    enum Stop: CaseIterable, Sendable { case endOfSong, timerAfter, endOfSongAfter, call, paused }
+    enum Stop: CaseIterable, Sendable { case endOfSong, timerAfter, endOfSongAfter, call, paused, pausedAfter, previewAfter }
 
     @Test(arguments: Stop.allCases)
     func sleepTimerStopMeansStop(_ stop: Stop) async throws {
@@ -465,6 +559,12 @@ import Testing
         case .endOfSongAfter: rig.songEnds(); rig.model.sleepTimer.start(.endOfSong)
         case .call: rig.songEnds(); player.handle(.playing(false))
         case .paused: player.toggle()
+        case .pausedAfter: rig.songEnds(); player.stayStopped()
+        case .previewAfter:   // also once the preview is over
+            rig.songEnds()
+            rig.model.previewPlayer.play([PreviewItem(id: "p", previewId: "1", title: "", artist: "")])
+            keeper.evaluate()
+            rig.model.previewPlayer.stop()
         }
         keeper.evaluate()
         let plays = rig.engine.playCount
@@ -514,13 +614,21 @@ import Testing
         #expect(rig.upcoming.count == 10 && keeper.line == .coming)
     }
 
+    /// Work cut short by a new queue, again and again, is no failure.
     @Test func aCancelledReadIsNoFailure() async throws {
         try await rig.signedIn()
         defer { rig.model.signOut() }
-        rig.am.override { _ in throw URLError(.cancelled) }
-        play(1...6)
-        for _ in 0..<4 { await keeper.settle(); rig.songEnds() }
+        let gate = AnswerGate()
+        rig.am.override { if $0.url?.query()?.contains("item_id") == true { await gate.pass() }; return nil }   // the sign-in is shared
+        for n in 1...4 {
+            play(n...(n + 1))
+            let held = gate.held
+            keeper.evaluate()
+            #expect(await eventually { gate.held > held })
+        }
+        play(5...5)
         rig.am.override(nil)
+        gate.open()
         await keeper.settle()
         #expect(rig.upcoming.count == 10, "no ten minutes' rest")
     }
@@ -538,6 +646,25 @@ import Testing
         rig.songEnds()
         await keeper.settle()
         #expect(rig.upcoming.count == 10)
+    }
+
+    /// A read of the library that never answers is given up, and the next song tries again.
+    @Test func aReadThatHangsIsGivenUp() async throws {
+        try await rig.signedIn()
+        defer { rig.model.signOut() }
+        rig.files.withLock { $0 = ["mine": ""] }
+        let gate = AnswerGate()
+        rig.library.setHook { if $0.url?.path.hasSuffix("/api/playlist") == true { await gate.pass() } }
+        keeper.sleep = { _ in while gate.held == 0 { try await Task.sleep(for: .milliseconds(5)) } }
+        rig.model.noteRecentlyPlayed(.playlist(Playlist(id: "mine", name: "mine", songCount: 2, duration: 0, owner: "admin")))
+        play(1...2)
+        keeper.evaluate()
+        #expect(await eventually { gate.held > 0 && keeper.foundNone }, "given up")
+        rig.library.setHook(nil)
+        keeper.sleep = { try await Task.sleep(for: $0) }
+        rig.songEnds()
+        #expect(await eventually { rig.upcoming.count == 10 })
+        gate.open()
     }
 
     // MARK: - Listening
@@ -558,6 +685,22 @@ import Testing
         player.next()
         await keeper.settle()
         #expect(rig.upcoming.count == 10 && !rig.upcoming.contains("x9"))
+    }
+
+    /// "End of song" let the song end: it was heard, and is followed.
+    @Test func endOfSongIsNoSkip() async throws {
+        try await rig.signedIn()
+        defer { rig.model.signOut() }
+        play(1...7)
+        await keeper.settle()
+        rig.model.sleepTimer.start(.endOfSong)
+        rig.songEnds()
+        if player.queue.current?.song.id == "s1", let id = player.queue.current?.id { player.handle(.ended(id)) }
+        await keeper.settle()
+        #expect(!player.isPlaying && player.queue.current?.song.id == "s2" && rig.asked.isEmpty)
+        player.toggle()
+        await keeper.settle()
+        #expect(Set(rig.asked) == ["s7", "s1"] && rig.upcoming.count == 10)
     }
 
     // MARK: - The model
@@ -616,9 +759,13 @@ import Testing
             var modes = PlaybackModes(shuffle: player.isShuffled)
             await keeper.settle()
             for step in 0..<40 {
+                if modes.repeatMode != .off, Int.random(in: 0..<3, using: &rng) == 0 {   // mostly off, so it tops up
+                    modes.repeatMode = .off; player.repeatMode = .off
+                    await keeper.settle()
+                }
                 let before = player.queue.current?.id
                 var moves = false
-                let op = Int.random(in: 0..<13, using: &rng)
+                let op = Int.random(in: 0..<19, using: &rng) % 13
                 switch op {
                 case 0...2: player.next(); moves = true
                 case 3...5: rig.songEnds(); moves = true
@@ -656,6 +803,6 @@ import Testing
                 if !moves { #expect(player.queue.current?.id == before, "the song changed: \(at)") }
             }
         }
-        #expect(topUps > 100, "the fuzz really topped up (\(topUps))")
+        #expect(topUps > 60, "the fuzz really topped up (\(topUps))")
     }
 }

@@ -22,6 +22,20 @@ enum CollectionRef: Hashable {
     case downloadedArtist(String)
 }
 
+// Round 41 A4 (D619): the playlist a queue starts from, for keep playing.
+extension CollectionRef {
+    var playlistId: String? {
+        switch self {
+        case .playlist(let id), .downloadedPlaylist(let id): id
+        case .album, .artist, .downloadedArtist: nil
+        }
+    }
+}
+
+extension RecentPlay {
+    var playlistId: String? { kind == .playlist ? itemId : nil }
+}
+
 enum QueueCopy {
     static let playingNext = "Playing next"
     static let addedToQueue = "Added to queue"
@@ -107,6 +121,8 @@ struct SwipeLayout: Equatable {
         let queueCount: Int
         /// Round 30 A (D401): the page's tap these songs came from, armed when the answer queues them.
         var quickAccess: RecentPlay? = nil
+        /// Round 41 A4 (D619): they came from a Discover page.
+        var fromAurral = false
     }
 
     /// A collection swiped: asks In order or Shuffled.
@@ -128,20 +144,29 @@ extension AppModel {
     /// than one song; then it asks first (Replace / Play next / Cancel).
     /// Round 42 (D630, D631): `startAt` nil is a Play button, and `.once` a Shuffle button; the Player applies the
     /// remembered Shuffle (and this one's choice) once, so there is no second shuffle here.
-    func play(_ songs: [Song], startAt: Int?, shuffle: PlayShuffle = .remembered) {
+    func play(_ songs: [Song], startAt: Int?, shuffle: PlayShuffle = .remembered, fromAurral: Bool = false) {
         let quickAccess = takeQuickAccessPlay()   // Round 30 A (D401): consumed whatever happens next
         guard !songs.isEmpty else { return }
         if preferences.playback.askBeforeReplacingQueue, queuedSongCount > 1 {
             queueActions.pendingReplace = .init(songs: songs, startAt: startAt, shuffle: shuffle,
-                                                queueCount: queuedSongCount, quickAccess: quickAccess)
+                                                queueCount: queuedSongCount, quickAccess: quickAccess,
+                                                fromAurral: fromAurral)
             return
         }
         player.play(songs, startAt: startAt, shuffle: shuffle)
         armQuickAccess(quickAccess, songs: songs)
+        keepPlaying.noteStarted(playlistId: quickAccess?.playlistId, fromAurral: fromAurral, model: self)   // Round 41 A4 (D619)
     }
 
     func shuffle(_ songs: [Song]) {
         play(songs, startAt: nil, shuffle: .once)
+    }
+
+    /// Round 41 A4 (ruling, 2026-12-18; D619): a play from a Discover page (Trending, a chart, a genre chart, an editorial
+    /// list, an Aurral playlist's page): its list came through Aurral, so keep playing leaves the queue alone, also when
+    /// every song is the user's own file.
+    func playFromDiscover(_ songs: [Song], startAt: Int?, shuffle: PlayShuffle = .remembered) {
+        play(songs, startAt: startAt, shuffle: shuffle, fromAurral: true)
     }
 
     enum ReplaceChoice { case replace, playNext }
@@ -153,6 +178,7 @@ extension AppModel {
         case .replace:
             player.play(pending.songs, startAt: pending.startAt, shuffle: pending.shuffle)
             armQuickAccess(pending.quickAccess, songs: pending.songs)   // Round 30 A (D401)
+            keepPlaying.noteStarted(playlistId: pending.quickAccess?.playlistId, fromAurral: pending.fromAurral, model: self)   // Round 41 A4 (D619)
         case .playNext:
             let from = min(max(pending.startAt ?? 0, 0), pending.songs.count - 1)
             // Round 42 (D631): a Shuffle button's Play next still puts them in shuffled order.
@@ -167,6 +193,7 @@ extension AppModel {
     func place(_ songs: [Song], _ placement: QueuePlacement) {
         guard !songs.isEmpty else { return }
         placement == .next ? player.playNext(songs) : player.addToEnd(songs)
+        keepPlaying.noteAdded(songs, atEnd: placement == .end, model: self)   // Round 41 A4 (D616): the user's songs first
         libraryEdits.notify(QueueCopy.toast(placement),
                           symbol: QueueCopy.symbol(placement == .next ? .playNext : .addToQueue), shown: LibraryNotice.quick)
     }
@@ -234,7 +261,9 @@ extension AppModel {
         do {
             let songs = try await songs(of: collection)
             guard !songs.isEmpty else { return }
+            let startsQueue = player.queue.current == nil
             place(shuffled ? songs.shuffled() : songs, placement)
+            if startsQueue { keepPlaying.noteStarted(playlistId: collection.playlistId, model: self) }   // Round 41 A4 (D619)
         } catch {
             libraryEdits.notify(QueueCopy.couldntLoad, symbol: "exclamationmark.triangle")
         }

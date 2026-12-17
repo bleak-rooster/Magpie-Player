@@ -204,7 +204,7 @@ struct TrendingView: View {
                 }
                 // Fix round 1 (I1): the No. 1 plays in full when the list has it (the library's or the chart flow's).
                 if let order = rows.playOrder(from: 0) {
-                    CapsuleButton(ChartFlowRowCopy.play, symbol: "play.fill") { model.play(order.songs, startAt: order.start) }
+                    CapsuleButton(ChartFlowRowCopy.play, symbol: "play.fill") { model.playFromDiscover(order.songs, startAt: order.start) }
                         .accessibilityLabel("\(ChartFlowRowCopy.play) \(song.title)")
                         .accessibilityIdentifier("trending-spotlight-play")
                 } else {
@@ -376,7 +376,7 @@ struct ChartPlayButtons: View {
         HStack(spacing: Tokens.Spacing.s) {
             if let order = Self.playOrder(rows) {
                 // Round 42 (D634): Play has no chosen song, so a remembered Shuffle may start anywhere.
-                CapsuleButton(ChartFlowRowCopy.play, symbol: "play.fill", style: .fill) { model.play(order.songs, startAt: nil) }
+                CapsuleButton(ChartFlowRowCopy.play, symbol: "play.fill", style: .fill) { model.playFromDiscover(order.songs, startAt: nil) }
                     .accessibilityIdentifier("chart-play")
             }
             PlayPreviewsButton(items: Self.previewSongs(songs, rows).map(model.previewItem(for:)))
