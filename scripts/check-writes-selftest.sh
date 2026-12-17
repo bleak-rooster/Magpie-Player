@@ -1118,5 +1118,52 @@ for entry in "${a1_inplace[@]}"; do
 done
 planted+=("${a1_inplace[@]}")
 
+# BEGIN R41 A1: AudioMuse-AI
+# Round 41 A1 (owner, 2026-12-16; D600): a third route, a verb, path, query name or cap changed; a second request, send
+# or sign-in; a bearer; the session sent elsewhere or redirected; a second client; the route named outside the kit.
+am_dir="Packages/MagpieKit/Sources/AudioMuseKit"
+am_inplace=(
+  "$am_dir/AudioMuseRoute.swift|sed|s/^    case probe\$/    case probe\n    case analyse/"
+  "$am_dir/AudioMuseRoute.swift|sed|s/case .similar, .probe: \"GET\"/case .similar: \"GET\"\n        case .probe: Self.signInMethod/"
+  "$am_dir/AudioMuseRoute.swift|sed|s#\"api/similar_tracks\"#\"api/create_playlist\"#"
+  "$am_dir/AudioMuseRoute.swift|sed|s/static let maxSongs = 200/static let maxSongs = 2000/"
+  "$am_dir/AudioMuseRoute.swift|sed|s/name: \"radius_similarity\"/name: \"server\"/"
+  "$am_dir/AudioMuseRoute.swift|append|extension AudioMuseRoute { static let logoutPath = \"logout\" }"
+  "$am_dir/AudioMuseClient.swift|sed|s/built.httpMethod = route.method/built.httpMethod = AudioMuseRoute.signInMethod/"
+  "$am_dir/AudioMuseClient.swift|append|func planted(_ u: URL, _ t: any HTTPTransport) async throws { _ = try await t.send(URLRequest(url: u)) }"
+  "$am_dir/KeepPlayingPlan.swift|append|func planted(_ r: URLRequest, _ t: any HTTPTransport) async throws { _ = try await t.\`send\`(r) }"
+  "$am_dir/AudioMuseSession.swift|append|func planted(_ r: URLRequest) async throws { _ = try await URLSession.shared.data(for: r) }"
+  "$am_dir/AudioMuseClient.swift|sed|s/            request.httpBody = body/            request.httpBody = body\n            request.setValue(\"Bearer \" + password, forHTTPHeaderField: \"Authorization\")/"
+  "$am_dir/AudioMuseSession.swift|append|let planted = \"API_TOKEN\""
+  "$am_dir/AudioMuseSession.swift|append|func planted(_ r: inout URLRequest, _ t: String) { r.setValue(t, forHTTPHeaderField: \"Cookie\") }"
+  "Packages/MagpieKit/Sources/MagpieCore/RedirectPolicy.swift|sed|s/, \"cookie\"\]/]/"
+  "App/AppModel+Home.swift|append|func planted(_ u: URL, _ t: any HTTPTransport) { _ = AudioMuseClient(base: u, username: \"\", password: \"\", transport: t) }"
+  "App/AppModel+Home.swift|append|func planted(_ u: URL, _ t: any HTTPTransport) { let c: AudioMuseClient = .init(base: u, username: \"\", password: \"\", transport: t); _ = c }"
+  "TV/TVModel.swift|append|func planted(_ u: URL, _ t: any HTTPTransport) { _ = AudioMuseClient.init(base: u, username: \"\", password: \"\", transport: t) }"
+  "App/AppModel+Home.swift|append|let planted = \"https://music.example/api/similar_tracks?n=5000\""
+  # Fix round 1 (M1): an address not from the allow-list, or changed after; a client by a bare .init; a cookie in lower case.
+  "$am_dir/AudioMuseClient.swift|sed|s#guard let url = route.url(base: base) else#guard let url = URL(string: base.absoluteString + \"/api/analysis/start\") else#"
+  "$am_dir/AudioMuseClient.swift|sed|s#^        prepare(&built)#        prepare(\&built)\n        built.url = base.appending(path: \"api/analysis/start\")#"
+  "App/AppModel+Home.swift|append|func planted(_ u: URL, _ t: any HTTPTransport) -> AudioMuseClient { .init(base: u, username: \"\", password: \"\", transport: t) }"
+  "App/AppModel+Home.swift|append|func planted(_ u: URL, _ t: any HTTPTransport) -> AudioMuseClient? {"$'\n'"    return .init(base: u, username: \"\", password: \"\", transport: t)"$'\n'"}"
+  "$am_dir/AudioMuseSession.swift|append|func planted(_ r: inout URLRequest, _ t: String) { r.setValue(t, forHTTPHeaderField: \"cookie\") }"
+)
+for entry in "${am_inplace[@]}"; do
+  rel="${entry%%|*}" rest="${entry#*|}"
+  mode="${rest%%|*}" text="${rest#*|}"
+  file="$work/$rel"
+  cp "$file" "$file.orig"
+  if [ "$mode" = append ]; then printf '%s\n' "$text" >> "$file"; else sed -i '' "$text" "$file"; fi
+  if cmp -s "$file.orig" "$file"; then echo "selftest: the plant didn't apply: $entry" >&2; failed=1
+  elif out=$("$work/scripts/check-writes.sh" 2>&1); then
+    echo "selftest: NOT caught: $entry" >&2; failed=1
+  elif ! grep -qE 'G1:.*D600' <<< "$out"; then
+    echo "selftest: failed without a D600 reason: $entry" >&2; failed=1
+  fi
+  cp "$file.orig" "$file"; rm -f "$file.orig"
+done
+planted+=("${am_inplace[@]}")
+# END R41 A1
+
 [ "$failed" = 0 ] || exit 1
 echo "check-writes selftest: all ${#planted[@]} planted violations and ${#weakened[@]} allow-list weakenings caught; the clean tree passes"
