@@ -15,7 +15,7 @@ import Playback
 /// - Every state has a way on: `Phase.failed` (Try again) and `.signedOut` (Open Settings); an outage is never "none".
 /// - Everything that changes the sets runs one after another (`SuggestionEntry.queue`), so two quick presses of New songs
 ///   move two sets and the fourth press is back at the first.
-/// - One gate of two over every AudioMuse-AI read and library lookup of both paths (`WorkGate`).
+/// - One limiter of two over every AudioMuse-AI read and library lookup of both paths (`WorkGate`).
 @MainActor @Observable final class SuggestionsState {
     /// How long a playlist's sets stay put (plan decision 10).
     static let keep: TimeInterval = 6 * 60 * 60
@@ -23,7 +23,7 @@ import Playback
 
     @ObservationIgnored private var entries: [String: SuggestionEntry] = [:]
     /// Never more than two reads or lookups at once, over every path.
-    @ObservationIgnored let gate = WorkGate(limit: 2)
+    @ObservationIgnored let limiter = WorkGate(limit: 2)
     @ObservationIgnored var now: () -> Date = { Date() }
     /// A seed for the choice of seeds (tests fix it).
     @ObservationIgnored var seed: () -> UInt32 = { UInt32.random(in: .min ... .max) }
@@ -123,10 +123,12 @@ struct SuggestionLibraryRule: Equatable {
     var own: Set<Int>
 
     func allows(libraryId: Int?) -> Bool {
-        guard let id = libraryId else { return true }
+        // A count of 0 is "not read", never one library: the song must then name a library the playlist's own songs
+        // come from.
+        guard let id = libraryId else { return libraryCount > 0 }
         if separate.contains(id) { return false }
         if let listed, !listed.contains(id) { return false }
-        return libraryCount <= 1 || own.isEmpty || own.contains(id)
+        return libraryCount == 0 ? own.contains(id) : (libraryCount <= 1 || own.isEmpty || own.contains(id))
     }
 }
 
@@ -146,13 +148,13 @@ struct SuggestionDeps: Sendable {
     var report: @MainActor (Result<Void, AudioMuseError>) -> Void
 }
 
-/// One library read for either path, through the gate of two: the places of the songs it has. A song it hasn't (not
+/// One library read for either path, through the limiter of two: the places of the songs it has. A song it hasn't (not
 /// found, or marked missing) is left out, which the callers read as gone; every failure is an outage and is thrown: a
 /// failed lookup isn't a missing song (plan decision 30).
 enum SuggestionLookup {
-    @MainActor static func places(_ ids: [String], deps: SuggestionDeps, gate: WorkGate) async throws -> [String: SongPlace] {
+    @MainActor static func places(_ ids: [String], deps: SuggestionDeps, limiter: WorkGate) async throws -> [String: SongPlace] {
         guard !ids.isEmpty else { return [:] }
-        let found = try await gate.run { try await deps.places(ids) }
+        let found = try await limiter.run { try await deps.places(ids) }
         return Dictionary(found.map { ($0.song.id, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
@@ -280,7 +282,7 @@ enum SuggestionLookup {
             let ids = playlist.map(\.id)
             // Where the playlist's own songs lie (one read: its first 100 and its last two): their libraries are the only
             // ones suggestions may come from, and a find or an Aurral copy among them never seeds.
-            let sample = try await SuggestionLookup.places(SuggestionLookup.sample(ids), deps: deps, gate: state.gate)
+            let sample = try await SuggestionLookup.places(SuggestionLookup.sample(ids), deps: deps, limiter: state.limiter)
             rule = deps.libraryRule(Array(sample.values))
             var barred = deps.barredIds.union(sample.values.filter { deps.barredByPlace($0) }.map(\.song.id))
             var looked = Set(sample.keys)
@@ -320,7 +322,7 @@ enum SuggestionLookup {
         for _ in 0..<12 {
             let unseen = seeds.filter { !looked.contains($0) }
             if unseen.isEmpty { break }
-            let read = try await SuggestionLookup.places(unseen, deps: deps, gate: state.gate)
+            let read = try await SuggestionLookup.places(unseen, deps: deps, limiter: state.limiter)
             looked.formUnion(unseen)
             let bad = Set(unseen.filter { id in
                 read[id].map { deps.barredByPlace($0) || !rule.allows(libraryId: $0.song.libraryId) } ?? true
@@ -357,7 +359,7 @@ enum SuggestionLookup {
         while true {
             let missing = built.songs.filter { resolved[$0.id] == nil }
             if missing.isEmpty { return }
-            let found = try await SuggestionLookup.places(missing.map(\.id), deps: deps, gate: state.gate)
+            let found = try await SuggestionLookup.places(missing.map(\.id), deps: deps, limiter: state.limiter)
             for item in missing {
                 if let place = found[item.id], !deps.barredByPlace(place), rule.allows(libraryId: place.song.libraryId) {
                     resolved[item.id] = place.song
@@ -511,7 +513,7 @@ extension AppModel {
     /// by id, or lying in one of Aurral's folders, whichever library holds them), or a phone-only song.
     func suggestionBarsPlace(_ place: SongPlace, aurral: Set<String>) -> Bool {
         isFind(place.song) || aurral.contains(place.song.id) || OfflineCatalog.isLocalId(place.song.id)
-            || place.lies(inFolderNamed: Self.aurralSongFolders)
+            || place.mayLie(inFolderNamed: Self.aurralSongFolders)   // a place not fully known counts as Aurral's
             || separateLibraryIds.contains(place.song.libraryId ?? -1)
     }
 
@@ -529,11 +531,11 @@ extension AppModel {
     func suggestionDeps() -> SuggestionDeps? {
         guard let client = audioMuse else { return nil }
         let aurral = knownAurralSongIds
-        let gate = suggestionsState.gate
+        let limiter = suggestionsState.limiter
         let libraries = knownMusicFolderIds ?? []
         let connection = audioMuseConnection   // taken before any read
         return SuggestionDeps(
-            similar: { request in try await gate.run { try await client.similar(request) } },
+            similar: { request in try await limiter.run { try await client.similar(request) } },
             places: { [weak self] ids in
                 guard let self else { throw CancellationError() }
                 return try await self.request { try await $0.songPlaces(ids: ids, libraries: libraries) }

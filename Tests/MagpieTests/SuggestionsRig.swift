@@ -56,7 +56,7 @@ final class RoutingTransport: HTTPTransport, @unchecked Sendable {
     }
     /// Lookups that fail as an outage does.
     let broken = OSAllocatedUnfairLock(initialState: false)
-    struct Place { var library = 1; var root = "/music/main"; var path = "" }
+    struct Place { var library = 1; var root: String? = "/music/main"; var path = "" }
     /// Where songs lie, when not in library 1 under the main folder.
     let places = OSAllocatedUnfairLock<[String: Place]>(initialState: [:])
     /// Native reads of songs by id so far.
@@ -97,8 +97,8 @@ final class RoutingTransport: HTTPTransport, @unchecked Sendable {
                 if goneIds.withLock({ $0.contains(id) }) { return nil }
                 let place = places.withLock { $0[id] } ?? Place()
                 return ["id": id, "title": "Title \(id)", "artist": "Artist \(id)", "album": "An Album", "duration": 200,
-                        "libraryId": place.library, "libraryPath": place.root, "path": place.path.isEmpty ? "Artist/\(id).flac" : place.path,
-                        "missing": false]
+                        "libraryId": place.library, "path": place.path.isEmpty ? "Artist/\(id).flac" : place.path,
+                        "missing": false].merging(place.root.map { ["libraryPath": $0 as Any] } ?? [:]) { first, _ in first }
             }
             return .init(status: 200, body: (try? JSONSerialization.data(withJSONObject: rows)) ?? Data("[]".utf8),
                          headers: ["X-Total-Count": "\(rows.count)"])

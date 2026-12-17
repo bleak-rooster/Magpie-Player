@@ -252,6 +252,28 @@ import Testing
         #expect(Set(asked) == ["s1", "s2"], "an Aurral copy in the playlist never seeds")
     }
 
+    @Test func aSongWhosePlaceIsNotKnownCountsAsAurrals() async throws {
+        let (model, playlist, _) = try await setUp()
+        // No library folder and a relative path: it could be anywhere, Aurral's folder included.
+        for id in SuggestionsRig.ids(10...30) { rig.places.withLock { $0[id] = .init(root: nil, path: "X/\(id).mp3") } }
+        let entry = await start(model, playlist)
+        let all = await everyShown(entry)
+        #expect(!all.isEmpty && all.isDisjoint(with: Set(SuggestionsRig.ids(10...30))))
+    }
+
+    @Test func aCountOfZeroLibrariesIsUnknownNotOne() async throws {
+        let (model, playlist, _) = try await setUp()
+        // The folders were never read (count 0): a song must name a library the playlist's own songs come from.
+        #expect(model.knownMusicFolderIds == nil)
+        for id in SuggestionsRig.ids(10...35) { rig.places.withLock { $0[id] = .init(library: 2, root: "/music/other", path: "") } }
+        let entry = await start(model, playlist)
+        let all = await everyShown(entry)
+        #expect(!all.isEmpty && all.isDisjoint(with: Set(SuggestionsRig.ids(10...35))))
+        let rule = SuggestionLibraryRule(listed: nil, separate: [], libraryCount: 0, own: [1])
+        #expect(rule.allows(libraryId: 1) && !rule.allows(libraryId: 2) && !rule.allows(libraryId: nil))
+        #expect(!SuggestionLibraryRule(listed: nil, separate: [], libraryCount: 0, own: []).allows(libraryId: 1))
+    }
+
     @Test func aFindsLibraryIsNeverSuggestedFrom() async throws {
         let (model, playlist, _) = try await setUp()
         let scope = try #require(model.navidromeScope)

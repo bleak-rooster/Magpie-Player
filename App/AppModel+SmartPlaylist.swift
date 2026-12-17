@@ -117,10 +117,10 @@ extension AppModel {
         guard let deps = model.suggestionDeps() else { phase = .failed; return }
         if model.audioMuseNeedsSignIn { phase = .signedOut; return }
         do {
-            let gate = model.suggestionsState.gate
+            let limiter = model.suggestionsState.limiter
             // Where the starting song lies: an Aurral copy or a missing song has no songs like it to offer here, and its
             // library is the only one the rest may come from.
-            guard let place = try await SuggestionLookup.places([seed.id], deps: deps, gate: gate)[seed.id],
+            guard let place = try await SuggestionLookup.places([seed.id], deps: deps, limiter: limiter)[seed.id],
                   !deps.barredByPlace(place) else {
                 guard run == mine, !Task.isCancelled else { return }
                 phase = .none
@@ -139,7 +139,7 @@ extension AppModel {
                 mix = SimilarMix.songs(from: first, answer: answer, length: length, barred: barred)
                 let missing = mix.map(\.id).filter { $0 != seed.id && found[$0] == nil }
                 if missing.isEmpty { break }
-                let read = try await SuggestionLookup.places(Array(missing.prefix(100)), deps: deps, gate: gate)
+                let read = try await SuggestionLookup.places(Array(missing.prefix(100)), deps: deps, limiter: limiter)
                 for id in missing.prefix(100) {
                     if let place = read[id], !deps.barredByPlace(place), rule.allows(libraryId: place.song.libraryId) {
                         found[id] = place.song
