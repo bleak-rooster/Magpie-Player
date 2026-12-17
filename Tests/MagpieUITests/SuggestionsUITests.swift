@@ -181,7 +181,7 @@ final class SuggestionsUITests: XCTestCase {
         scrollTo(plus, in: app)
         XCTAssertTrue(plus.exists)
         plus.tap()
-        let add = app.buttons["suggest-add-confirm"]
+        let add = app.buttons["suggest-add-confirm"].firstMatch   // a popover-style dialog lists it twice
         XCTAssertTrue(add.waitForExistence(timeout: 5), "a confirmation before anything is added")
         // Cancel: its button where the dialog has one; a popover-style dialog (iOS 26 anchors it to the +) has none and
         // closes when the page behind it is tapped.
