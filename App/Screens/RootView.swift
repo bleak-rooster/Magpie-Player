@@ -105,6 +105,7 @@ struct MainTabs: View {
 
     var body: some View {
         @Bindable var navigator = navigator
+        @Bindable var suggestions = model.suggestionsState
         TabView(selection: $navigator.tab) {
             Tab("Home", systemImage: "house", value: AppTab.home) {
                 NavigationStack(path: $navigator.home) { HomeView().magpieRoutes() }
@@ -133,6 +134,7 @@ struct MainTabs: View {
         .iPadKeyCommands(navigator: navigator, isActive: !showNowPlaying)
         .environment(navigator)
         .queueActionsPresenter()   // R12
+        .sheet(item: $suggestions.smartRequest) { SmartPlaylistSheet(request: $0) }   // Round 41 A3 (D609): from a song's menu
         .findsKeepFlow(host: FindsLibraryMenuItem.main)   // R18/R20: Keep from a song's long-press menu
         .songActionsPresenter(navigator: navigator)   // round 14 A3: the outside songs' ⋯ menus
         .slskdPagePresenter()   // R24 (D219): the slskd outage notification or banner opens slskd's page

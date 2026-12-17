@@ -34,6 +34,8 @@ struct NativeSong: Decodable {
     let libraryId: Int?
     /// Relative to the library's folder.
     let path: String?
+    /// The library folder itself (Round 41 A3: for the folders Aurral keeps its copies in); nil when not sent.
+    let libraryPath: String?
     let missing: Bool?
     let starred: Bool?
     let createdAt: String?   // parsed in mapping (nine fraction digits on 0.64.2)

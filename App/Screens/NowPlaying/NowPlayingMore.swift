@@ -36,6 +36,8 @@ struct NowPlayingMoreItems: Equatable {
     var artist: Route?
     /// Round 27 A (owner item 17, D305): Automix… seeded by this song.
     var automix = false
+    /// Round 41 A3 (D609): Smart playlist, beside Automix…
+    var smartPlaylist = false
 
     /// `hidden`: Round 30 C fix round 3 (R1): no download item while downloads can't start.
     enum DownloadItem: Equatable { case download, remove, cancel, hidden }
@@ -45,7 +47,7 @@ struct NowPlayingMoreItems: Equatable {
         var groups: [[String]] = []
         let find = [keep.map { _ in "Keep" }, notForMe.map { _ in "Not for me…" }].compactMap { $0 }
         if !find.isEmpty { groups.append(find) }
-        if automix { groups.append([AutomixCopy.menuItem]) }
+        if automix || smartPlaylist { groups.append((automix ? [AutomixCopy.menuItem] : []) + (smartPlaylist ? [SmartPlaylistCopy.menuItem] : [])) }
         groups.append(["Add to playlist…"] + (favourite.map { [$0 ? "Unfavourite" : "Favourite"] } ?? []))
         switch download {
         case .download: groups.append(["Download"])
@@ -80,7 +82,7 @@ extension AppModel {
         return NowPlayingMoreItems(keep: keep, notForMe: notForMe,
                                    favourite: lyricsMode ? isFavourite(.song(song.id)) : nil,
                                    download: download, album: links.album, artist: links.artist,
-                                   automix: automixAvailable(for: song))
+                                   automix: automixAvailable(for: song), smartPlaylist: smartPlaylistAvailable(for: song))
     }
 }
 
@@ -101,6 +103,7 @@ struct NowPlayingMoreMenu: View {
     @State private var asking: NotForMeConfirm?
     @State private var busy = false
     @State private var automix: AutomixSeed?   // Round 27 A (D305)
+    @State private var smartPlaylist: SmartPlaylistRequest?   // Round 41 A3 (D609): over Now Playing, so its own sheet
 
     var body: some View {
         let items = model.nowPlayingMoreItems(song, lyricsMode: lyricsMode, links: links)
@@ -116,9 +119,14 @@ struct NowPlayingMoreMenu: View {
                     }
                 }
             }
-            if items.automix {
+            if items.automix || items.smartPlaylist {
                 Section {
-                    Button(AutomixCopy.menuItem, systemImage: AutomixCopy.symbol) { automix = AutomixSeed(.song(song)) }
+                    if items.automix {
+                        Button(AutomixCopy.menuItem, systemImage: AutomixCopy.symbol) { automix = AutomixSeed(.song(song)) }
+                    }
+                    if items.smartPlaylist {   // Round 41 A3 (D609)
+                        Button(SmartPlaylistCopy.menuItem, systemImage: SmartPlaylistCopy.symbol) { smartPlaylist = SmartPlaylistRequest(song: song) }
+                    }
                 }
             }
             Section {
@@ -163,6 +171,7 @@ struct NowPlayingMoreMenu: View {
         }
         .sheet(isPresented: $showsInfo) { SongInfoSheet(song: song).tallSheet() }   // Round 32 I3 (D496)
         .sheet(item: $automix) { AutomixSheet(seed: $0) }
+        .sheet(item: $smartPlaylist) { SmartPlaylistSheet(request: $0) }
         .addFlow($addingMore) { message = $0.message }
         .songRemovalDialog($removing)
         .alert(message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {

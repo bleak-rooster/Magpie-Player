@@ -48,6 +48,7 @@ struct PlaylistView: View {
         // Y3 (item 4): the playlist again, its cover colours forgotten, after a quick scan picks up new downloads.
         // Round 13 Z2: in a task of its own, and a load cut short never shows an error (RefreshSafety).
         .refreshable {
+            model.forgetSuggestions(for: playlistId)   // Round 41 A3 (D608): pull to refresh makes new suggestions
             await RefreshSafety.run { await model.refreshPage(coverArtIds: [page.value?.playlist.coverArtId]) { await load() } }
         }
         .navigationTitle(page.value?.playlist.name ?? "")
@@ -186,6 +187,10 @@ struct PlaylistView: View {
                               serverActions: OfflinePageCopy.serverRowMenus(page.source, offline: model.isOffline))
         }
         if !fromPhone, !model.isOffline, page.source == .server { ComingRows(playlistId: page.playlist.id) }   // R14 A3
+        // Round 41 A3 (D608): songs that would fit, the server's page only; the + only where the playlist can be changed.
+        if !fromPhone, !model.isOffline, page.source == .server, model.suggestionsOffered {
+            SuggestedSongs(playlist: page.playlist, songs: songs, editable: editable)
+        }
         Color.clear.frame(height: Tokens.Spacing.l)
     }
 

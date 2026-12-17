@@ -47,11 +47,16 @@ extension AppModel {
 struct SongQueueMenuItems: View {
     @Environment(AppModel.self) private var model
     let song: Song
+    /// Round 41 A3 (D609): "Smart playlist" is offered, but not inside the smart playlist's own sheet.
+    var offersSmartPlaylist = true
 
     var body: some View {
         Section {
             ForEach(QueueMenu.items) { item in
                 Button(item.title, systemImage: item.symbol) { model.perform(item, on: song) }
+            }
+            if offersSmartPlaylist, model.smartPlaylistAvailable(for: song) {
+                Button(SmartPlaylistCopy.menuItem, systemImage: SmartPlaylistCopy.symbol) { model.openSmartPlaylist(for: song) }
             }
         }
     }
