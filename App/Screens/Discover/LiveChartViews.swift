@@ -332,7 +332,7 @@ struct LiveChartsSection: View {
                 }
                 .padding(.horizontal, Tokens.Spacing.margin)
             }
-            .accessibilityIdentifier("live-charts-section")
+            // (No identifier on this container: it would replace its children's, the title's and every row's.)
             // Fix round 1 (I2, D635): the one follow-up for every chart being removed (D212's, as a page's ⋯ does):
             // Aurral's status every 5 s until it has settled them.
             .task(id: charts.filter { model.liveChartIsRemoving($0) }.map(\.playlistId)) {
@@ -433,13 +433,16 @@ extension View {
 private struct LiveChartMigrationHost: ViewModifier {
     @Environment(AppModel.self) private var model
     @State private var inFront = false
+    /// Fix round 2 (D636): the owner's answer is in UserDefaults, which Observation can't see, so nothing re-drew the
+    /// screen after "Not now" and the sheet stayed. The sheet says when it is answered, and this screen closes it.
+    @State private var answered = false
 
     func body(content: Content) -> some View {
         content
             .onAppear { inFront = true }
             .onDisappear { inFront = false }
-            .sheet(isPresented: Binding(get: { inFront && model.liveChartMigrationOffer != nil }, set: { _ in })) {
-                if let offer = model.liveChartMigrationOffer { LiveChartMigrationSheet(offer: offer) }
+            .sheet(isPresented: Binding(get: { inFront && !answered && model.liveChartMigrationOffer != nil }, set: { _ in })) {
+                if let offer = model.liveChartMigrationOffer { LiveChartMigrationSheet(offer: offer) { answered = true } }
             }
     }
 }
@@ -447,6 +450,8 @@ private struct LiveChartMigrationHost: ViewModifier {
 struct LiveChartMigrationSheet: View {
     @Environment(AppModel.self) private var model
     let offer: LiveChartMigrationOffer
+    /// Called once the question is answered and saved ("Not now", or "Make them live" saved), so its screen closes it.
+    var answered: () -> Void = {}
     @State private var working = false
     @State private var failed = false
     private let themed = Themed()
@@ -483,6 +488,7 @@ struct LiveChartMigrationSheet: View {
                     .accessibilityIdentifier("live-migration-accept")
                     Button {
                         model.declineLiveChartMigration()
+                        answered()
                     } label: {
                         Text(LiveChartCopy.notNow).frame(maxWidth: .infinity, minHeight: Tokens.minHitSize)
                     }
@@ -506,5 +512,6 @@ struct LiveChartMigrationSheet: View {
         await model.acceptLiveChartMigration()
         working = false
         failed = model.liveChartMigrationOffer != nil
+        if !failed { answered() }
     }
 }

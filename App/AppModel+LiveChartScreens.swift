@@ -27,6 +27,16 @@ extension AppModel {
         return liveChartProgress(for: chart) == .failed ? .failed : .make
     }
 
+    /// Fix round 2 (D636): a UI test's full reset (`-MagpieResetState` with `-MagpieUITesting`) forgets what live charts
+    /// keep on the device over a sign-out (D593's answer, the charts made live here), so each UI test starts with the
+    /// migration sheet unanswered. The app itself never calls this.
+    nonisolated static func forgetLiveChartMemory(_ defaults: UserDefaults) {
+        for key in defaults.dictionaryRepresentation().keys
+        where key.hasPrefix(liveChartConsentKeyPrefix) || key.hasPrefix(liveChartsMadeHereKeyPrefix) {
+            defaults.removeObject(forKey: key)
+        }
+    }
+
     /// The user's live charts in "Your live charts" order. Fix round 1 (I2, D635): one being deleted stays here, saying
     /// "Removing it…", until Aurral's status settles it (the words, the follow-up and a lost answer's note live on it).
     var shownLiveCharts: [LiveChart] { liveCharts }

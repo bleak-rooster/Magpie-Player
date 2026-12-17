@@ -137,10 +137,10 @@ final class TrendingLiveUITests: XCTestCase {
         app.buttons["live-chart-make-confirm"].tap()
 
         // Live, with its words: text and a symbol, and the whole chart on the server.
-        let badge = element(app, "live-chart-badge")
+        let badge = element(app, "live-chart-badge").firstMatch   // the card's and "Your live charts" row's: two by design
         XCTAssertTrue(badge.waitForExistence(timeout: 30), "the chart says Live")
         XCTAssertEqual(badge.label, "Live chart", "VoiceOver hears it as a live chart")
-        XCTAssertTrue(app.staticTexts["Follows the chart every day while Magpie is open"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Follows the chart every day while Magpie is open"].firstMatch.waitForExistence(timeout: 10))
         let counts = sharedCounts(s.aurral)
         XCTAssertGreaterThan(counts["Top Worldwide"] ?? 0, 10, "the whole chart, not a top 10: \(counts)")
         XCTAssertFalse(app.buttons["live-chart-make"].exists, "no second Make a live playlist")
@@ -150,8 +150,10 @@ final class TrendingLiveUITests: XCTestCase {
         XCTAssertTrue(update.exists && update.frame.height >= 44, "Update now, a 44 pt target")
         XCTAssertTrue(app.descendants(matching: .any)["live-chart-delete"].exists, "Delete")
 
-        // "Your live charts" lists it, on Trending's top.
+        // "Your live charts" lists it, on Trending's top (a lazy list: scroll back up to it).
+        for _ in 0..<6 { app.swipeDown() }
         XCTAssertTrue(app.descendants(matching: .any)["live-charts-title"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.descendants(matching: .any)["live-chart-row-worldwide"].exists, "its row in Your live charts")
         XCTAssertEqual(counts.filter { $0.key == "Top Worldwide" }.count, 1, "one playlist for the chart")
 
         // Never the services' names on Trending.
@@ -177,7 +179,7 @@ final class TrendingLiveUITests: XCTestCase {
         let title = app.descendants(matching: .any)["live-migration-title"]
         XCTAssertTrue(title.waitForExistence(timeout: 30), "Keep your chart playlists up to date?")
         XCTAssertEqual(title.label, "Keep your chart playlists up to date?")
-        XCTAssertTrue(app.staticTexts["Top Worldwide"].exists, "it lists the playlist")
+        XCTAssertTrue(app.staticTexts["Top Worldwide"].firstMatch.exists, "it lists the playlist")
         let accept = app.buttons["live-migration-accept"], notNow = app.buttons["live-migration-not-now"]
         XCTAssertTrue(accept.exists && notNow.exists)
         XCTAssertTrue(accept.frame.height >= 44 && notNow.frame.height >= 44, "44 pt targets")

@@ -165,3 +165,28 @@ import Testing
         #expect(model.liveChartControl(for: .worldwide) == .hidden)
     }
 }
+
+/// Round 40 A3 fix round 2 (D636): the owner's word on a device ("Not now", the charts made live here) is kept over a
+/// sign-out on purpose (D593), but a UI test's full reset (`-MagpieResetState` with `-MagpieUITesting`) starts from
+/// nothing: otherwise the first test to answer the migration sheet silences it for every test after.
+@MainActor struct LiveChartResetTests {
+    @Test func aUITestResetForgetsWhatLiveChartsRemember() {
+        let suite = "LiveChartResetTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = SessionStore(keychain: KeychainStore(service: "com.bleak-rooster.magpie.tests.\(UUID().uuidString)"))
+        defer { store.clear() }
+        let host = ["XCTestConfigurationFilePath": "/tmp/x.xctestconfiguration"]
+        let consent = AppModel.liveChartConsentKeyPrefix + "scope-a", madeHere = AppModel.liveChartsMadeHereKeyPrefix + "scope-a"
+        defaults.set("notNow", forKey: consent)
+        defaults.set(["flow-1"], forKey: madeHere)
+        _ = AppModel.restore(store: store, defaults: defaults, environment: host)
+        #expect(defaults.string(forKey: consent) == "notNow" && defaults.stringArray(forKey: madeHere) == ["flow-1"],
+                "the app itself keeps them over a sign-out (D593)")
+        defaults.set("YES", forKey: "MagpieUITesting")
+        defaults.set(true, forKey: "MagpieResetState")
+        _ = AppModel.restore(store: store, defaults: defaults, environment: host)
+        #expect(defaults.object(forKey: consent) == nil && defaults.object(forKey: madeHere) == nil,
+                "a UI test's reset starts from nothing")
+    }
+}
