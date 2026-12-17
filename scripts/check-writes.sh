@@ -2101,6 +2101,7 @@ App/AppModel+AurralFeeds.swift|guard let url = fileURL, let data = try? Data(con
 App/AppModel+AurralFeeds.swift|let data = try? Data(contentsOf: url), data.count < 64 * 1024,
 App/AppModel+AurralFeeds.swift|let data = try? Data(contentsOf: url), data.count < 64 * 1024,
 App/Artwork/ArtworkDiskCache.swift|return try? Data(contentsOf: url)
+App/AudioMuseConnectionStore.swift|var customMirror: Mirror { Mirror(self, children: [:]) }
 App/AurralConnectionStore.swift|var customMirror: Mirror { Mirror(self, children: ["": Redactor.sanitize(base), "": username]) }
 App/Downloads/DownloadManager.swift|let data = try Data(contentsOf: fetched.file)
 App/Downloads/DownloadManager.swift|try await AVURLAsset(url: $0).load(.isPlayable)
