@@ -13,8 +13,13 @@ import Observation
     /// The one client of the saved connection: it holds the session, in memory only.
     @ObservationIgnored var client: AudioMuseClient?
     @ObservationIgnored var store: any AudioMuseConnectionStoring = AudioMuseConnectionStore.standard
-    /// Up to three library songs for the test (tests hand their own).
-    @ObservationIgnored var testSongs: (@Sendable () async throws -> [String])?
+    /// A few random library songs for the test (tests hand their own, in place of the library's answer).
+    @ObservationIgnored var testSongs: (@Sendable () async throws -> [Song])?
+    /// Counts each Test and connect, Disconnect and fresh read, so a test that was left behind saves nothing (R41 A2 fix
+    /// round 1, M1).
+    @ObservationIgnored var run = 0
+    /// A Test and connect is under way: a second press is ignored (M3).
+    @ObservationIgnored var testing = false
 }
 
 /// What Test and connect learned once the address answered.
@@ -50,6 +55,7 @@ extension AppModel {
     var audioMuseNeedsSignIn: Bool { audioMuseState.connection?.needsSignIn ?? false }
 
     func readAudioMuseConnection() {
+        audioMuseState.run += 1
         audioMuseState.connection = audioMuseState.store.load()
         audioMuseState.client = nil
         audioMuseState.finding = .listening
@@ -62,6 +68,11 @@ extension AppModel {
     func connectAudioMuse(base: URL, username: String, password: String) async throws -> AudioMuseFinding {
         if atsBlocks(base) { throw Self.atsError(base) }
         guard plainHTTPConsent.allows(base) else { throw PlainHTTPConsentRequired(urls: [base]) }
+        guard !audioMuseState.testing else { throw CancellationError() }   // M3: one at a time; the second press is ignored
+        audioMuseState.testing = true
+        defer { audioMuseState.testing = false }
+        audioMuseState.run += 1
+        let started = (run: audioMuseState.run, session: audioMuseSessionKey)
         let connection = AudioMuseConnection(base: base, username: username.trimmingCharacters(in: .whitespacesAndNewlines),
                                              password: password)
         let client = audioMuseClientFor(connection, forgetting: false)
@@ -70,6 +81,8 @@ extension AppModel {
             try await client.check()
             finding = try await audioMuseFinding(client)
         } catch AudioMuseError.notReady {}   // it answered, signed in, and hasn't listened yet
+        // M1: signing out, another account or Disconnect meanwhile: save nothing and say nothing.
+        guard audioMuseState.run == started.run, audioMuseSessionKey == started.session else { throw CancellationError() }
         try audioMuseState.store.save(connection)
         audioMuseState.connection = connection
         audioMuseState.client = audioMuseClientFor(connection, forgetting: true)
@@ -77,10 +90,15 @@ extension AppModel {
         return finding
     }
 
+    /// The connection as saved now: A3 and A4 take it before a read and hand it back with the outcome.
+    var audioMuseConnection: AudioMuseConnection? { audioMuseState.connection }
+
     /// What A3 and A4 learned from their own reads, so the page's words follow the account (D606): a success means it
-    /// knows this music; `notReady` that it hasn't listened yet. A cancelled read and every other failure say nothing.
-    func noteAudioMuse(_ outcome: Result<Void, AudioMuseError>) {
-        guard audioMuseState.connection != nil else { return }
+    /// knows this music; `notReady` that it hasn't listened yet. `connection` is `audioMuseConnection` as it was when the
+    /// read began: an outcome from any other (a replaced or removed connection) is ignored, as are a cancelled read and
+    /// every other failure.
+    func noteAudioMuse(_ outcome: Result<Void, AudioMuseError>, for connection: AudioMuseConnection?) {
+        guard let connection, connection == audioMuseState.connection else { return }
         switch outcome {
         case .success: audioMuseState.finding = .listening
         case .failure(.notReady): audioMuseState.finding = .notListenedYet
@@ -88,8 +106,12 @@ extension AppModel {
         }
     }
 
+    /// Who is signed in to the library: a different one is another account (M1).
+    private var audioMuseSessionKey: String? { session.map { $0.username + "|" + $0.activeBase.absoluteString } }
+
     /// Forgets the address, name and password on this iPhone. Nothing in AudioMuse-AI changes.
     func disconnectAudioMuse() {
+        audioMuseState.run += 1
         audioMuseState.store.clear()
         audioMuseState.connection = nil
         audioMuseState.client = nil
@@ -119,16 +141,23 @@ extension AppModel {
     }
 
     private func audioMuseFinding(_ client: AudioMuseClient) async throws -> AudioMuseFinding {
-        let ids: [String]
-        if let given = audioMuseState.testSongs {
-            ids = try await given()
-        } else if let library = session?.client {
-            ids = try await library.randomSongs(size: 3).map(\.id)
-        } else {
-            ids = []
+        // The library's own answer failing is not AudioMuse-AI's fault: the songs stay untried.
+        var songs: [Song] = []
+        do {
+            if let given = audioMuseState.testSongs {
+                songs = try await given()
+            } else if let library = session?.client {
+                songs = try await library.randomSongs(size: AudioMuseTestSongs.asked)
+            }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            songs = []
         }
+        let aurral = discover.aurralSongIds
+        let ids = AudioMuseTestSongs.pick(songs, isFind: { isFind($0) }, isAurralCopy: { aurral.contains($0.id) })
         var unknown = 0
-        for id in ids.prefix(3) {
+        for id in ids {
             do {
                 _ = try await client.similar(SimilarRequest(id: id, n: 1))
                 return .listening
@@ -138,7 +167,17 @@ extension AppModel {
                 return .notListenedYet
             }
         }
-        return unknown > 0 ? .unknownSongs : .listening   // an empty library has nothing to test with
+        return unknown > 0 ? .unknownSongs : .listening   // nothing to test with counts as connected
+    }
+}
+
+/// Which library songs the test asks about: never a find or an Aurral copy (AudioMuse-AI may not know them yet).
+enum AudioMuseTestSongs {
+    /// Asked of the library, so three are left after the exclusions.
+    static let asked = 12
+
+    static func pick(_ songs: [Song], isFind: (Song) -> Bool, isAurralCopy: (Song) -> Bool) -> [String] {
+        Array(songs.filter { !isFind($0) && !isAurralCopy($0) }.map(\.id).prefix(3))
     }
 }
 

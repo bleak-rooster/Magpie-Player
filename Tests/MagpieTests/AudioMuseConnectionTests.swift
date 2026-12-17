@@ -2,6 +2,7 @@ import AudioMuseKit
 import Foundation
 import MagpieCore
 import MagpieTestSupport
+import os
 import Testing
 @testable import Magpie
 
@@ -16,16 +17,22 @@ import Testing
     static let base = URL(string: "https://music.example/muse")!
 
     func makeModel(stub: StubAudioMuse? = nil, songs: [String] = ["s1", "s2", "s3"]) -> AppModel {
+        makeModel(stub: stub, library: songs.map(Self.song))
+    }
+
+    func makeModel(stub: StubAudioMuse? = nil, library: @autoclosure @escaping @Sendable () -> [Song]) -> AppModel {
         let model = AppModel(store: SessionStore(keychain: KeychainStore(service: "com.bleak-rooster.magpie.tests.\(UUID().uuidString)")),
                              lidarrStore: MemoryLidarrStore(), tokenStore: MemoryTokenStore(), matchIndexDirectory: nil,
                              dataDirectory: nil, gateDefaultsSuite: "magpie-tests-gate-\(UUID().uuidString)",
                              transport: stub ?? self.stub, probeTransport: stub ?? self.stub, engine: FakeEngine(),
                              defaults: defaults, systemNowPlaying: false, notifications: false)
         model.audioMuseState.store = store
-        model.audioMuseState.testSongs = { songs }
+        model.audioMuseState.testSongs = { library() }
         model.readAudioMuseConnection()
         return model
     }
+
+    static func song(_ id: String) -> Song { Song(id: id, title: "Song " + id, artist: "Artist", album: "Album", duration: 180) }
 
     @Test func savedOnlyAfterTheTest() async throws {
         stub.setSimilar(["s9"], to: "s1")
@@ -124,18 +131,80 @@ import Testing
 
     @Test func readsReportWhatTheyLearned() async throws {
         let model = makeModel()
-        model.noteAudioMuse(.failure(.notReady))
+        model.noteAudioMuse(.failure(.notReady), for: model.audioMuseConnection)
         #expect(model.audioMuseState.finding == .listening, "nothing connected: nothing kept")
         _ = try await model.connectAudioMuse(base: Self.base, username: "jordan", password: "test-key")
-        model.noteAudioMuse(.failure(.notReady))
+        model.noteAudioMuse(.failure(.notReady), for: model.audioMuseConnection)
         #expect(model.audioMuseState.finding == .notListenedYet)
-        model.noteAudioMuse(.failure(.network))
+        model.noteAudioMuse(.failure(.network), for: model.audioMuseConnection)
         #expect(model.audioMuseState.finding == .notListenedYet, "another failure says nothing")
-        model.noteAudioMuse(.success(()))
+        model.noteAudioMuse(.success(()), for: model.audioMuseConnection)
+        #expect(model.audioMuseState.finding == .listening)
+        // An outcome from a replaced connection is ignored (M4).
+        let old = model.audioMuseConnection
+        _ = try await model.connectAudioMuse(base: Self.base, username: "jordan", password: "test-key")
+        model.noteAudioMuse(.failure(.notReady), for: AudioMuseConnection(base: Self.base, username: "jordan", password: "other"))
         #expect(model.audioMuseState.finding == .listening)
         model.disconnectAudioMuse()
-        model.noteAudioMuse(.failure(.notReady))
+        model.noteAudioMuse(.failure(.notReady), for: old)
         #expect(model.audioMuseState.finding == .listening)
+    }
+
+    /// M1: Disconnect (or a sign-out) while the test runs: nothing is saved afterwards, and nothing is said.
+    @Test func disconnectDuringTheTestSavesNothing() async throws {
+        stub.setSimilar(["x"], to: "s1")
+        let model = makeModel()
+        let once = OSAllocatedUnfairLock(initialState: false)
+        stub.override { request in
+            guard request.url?.query()?.contains("item_id") == true,
+                  once.withLock({ let first = !$0; $0 = true; return first }) else { return nil }
+            await MainActor.run { model.disconnectAudioMuse() }
+            return nil
+        }
+        await #expect(throws: CancellationError.self) {
+            _ = try await model.connectAudioMuse(base: Self.base, username: "jordan", password: "test-key")
+        }
+        #expect(store.load() == nil && model.audioMuse == nil)
+    }
+
+    /// I2 (a): the library failing is not AudioMuse-AI's fault: connected, songs untried.
+    @Test func aFailingLibraryStillConnects() async throws {
+        let model = makeModel()
+        model.audioMuseState.testSongs = { throw URLError(.cannotConnectToHost) }
+        #expect(try await model.connectAudioMuse(base: Self.base, username: "jordan", password: "test-key") == .listening)
+        #expect(store.load() != nil)
+        #expect(!stub.calls.contains { $0.contains("item_id") })
+    }
+
+    /// I2 (b): finds and Aurral copies are never asked about; none left means untried.
+    @Test func findsAndAurralCopiesAreLeftOut() async throws {
+        let model = makeModel(library: ["a1", "a2", "s3", "s4", "s5", "s6"].map(Self.song))
+        model.discover.aurralSongIds = ["a1", "a2"]
+        _ = try await model.connectAudioMuse(base: Self.base, username: "jordan", password: "test-key")
+        let asked = stub.calls.filter { $0.contains("item_id") }
+        #expect(asked.count == 3 && !asked.joined().contains("a1") && !asked.joined().contains("a2") && !asked.joined().contains("s6"))
+        let none = makeModel(library: ["a1"].map(Self.song))
+        none.discover.aurralSongIds = ["a1"]
+        let before = stub.calls.count
+        #expect(try await none.connectAudioMuse(base: Self.base, username: "jordan", password: "test-key") == .listening)
+        #expect(!stub.calls.dropFirst(before).contains { $0.contains("item_id") })
+        let songs = ["f1", "s2", "f3", "s4", "s5", "s6"].map(Self.song)
+        #expect(AudioMuseTestSongs.pick(songs, isFind: { $0.id.hasPrefix("f") }, isAurralCopy: { _ in false }) == ["s2", "s4", "s5"])
+        #expect(AudioMuseTestSongs.asked >= 6)
+    }
+
+    /// M3: a second press while one runs is ignored.
+    @Test func aSecondPressIsIgnored() async throws {
+        let slow = StubAudioMuse()
+        slow.override { _ in try await Task.sleep(for: .milliseconds(150)); return nil }
+        let model = makeModel(stub: slow)
+        let first = Task { try await model.connectAudioMuse(base: Self.base, username: "jordan", password: "test-key") }
+        for _ in 0..<500 where slow.requests.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        await #expect(throws: CancellationError.self) {
+            _ = try await model.connectAudioMuse(base: Self.base, username: "jordan", password: "test-key")
+        }
+        _ = try await first.value
+        #expect(slow.signIns == 1)
     }
 
     @Test func aCancelledTestSavesNothingAndIsNotAFailure() async throws {
