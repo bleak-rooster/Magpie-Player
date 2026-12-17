@@ -24,6 +24,20 @@ public struct SongPlace: Sendable, Equatable {
     }
 }
 
+extension SongPlace {
+    /// Whether the song may lie in one of Aurral's folders: when it does, or when its place isn't known well enough to say
+    /// it doesn't (no path, or a relative one with no library folder), which counts as Aurral's. An absolute path with no
+    /// library folder is what older servers send, and is fine.
+    public func mayLie(inFolderNamed names: Set<String>) -> Bool {
+        func blank(_ text: String?) -> Bool { text?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true }
+        guard let path, !blank(path) else { return true }
+        let absolute = path.hasPrefix("/") || path.hasPrefix("\\")
+            || (path.count >= 3 && path.dropFirst().hasPrefix(":") && (path.dropFirst(2).first == "\\" || path.dropFirst(2).first == "/"))
+        if !absolute, blank(libraryPath) { return true }
+        return lies(inFolderNamed: names)
+    }
+}
+
 extension NavidromeClient {
     /// Several songs in one read (`GET api/song?id=A&id=B…`, ordinary users included): each with its library id and path.
     /// A song the server doesn't know, or marks `missing`, is left out: the caller reads that as gone. A failure throws:
