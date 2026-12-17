@@ -572,9 +572,11 @@ extension AppModel {
     func suggestionEntry(for playlistId: String) -> SuggestionEntry {
         let muse = audioMuseState.connection?.base.absoluteString ?? ""
         // The choice of libraries is part of the key (Review fix round 1, I1): sets built under another one aren't shown.
-        let choice = (listedLibraryIds.map { $0.sorted().map(String.init).joined(separator: ",") } ?? "*")
-            + "|" + (knownMusicFolderIds ?? []).sorted().map(String.init).joined(separator: ",")
-            + "|" + separateLibraryIds.sorted().map(String.init).joined(separator: ",")
+        func ids(_ list: [Int]) -> String { list.sorted().map { String($0) }.joined(separator: ",") }
+        let listed: String = listedLibraryIds.map { ids($0) } ?? "*"
+        let folders: String = ids(knownMusicFolderIds ?? [])
+        let separate: String = ids(Array(separateLibraryIds))
+        let choice = [listed, folders, separate].joined(separator: "|")
         return suggestionsState.entry(for: "\(navidromeScope ?? "")|\(muse)|\(choice)|\(playlistId)", playlistId: playlistId)
     }
 
