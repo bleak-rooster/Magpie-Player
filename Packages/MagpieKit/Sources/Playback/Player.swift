@@ -127,6 +127,8 @@ public final class Player {
     /// unplayable song passed over), newest last, at most 50; cleared by `play`. A builder tells a song ending from a skip
     /// by it.
     @ObservationIgnored public private(set) var leftNaturally: [UUID] = []
+    /// Round 41 A4 fix round 1 (M3; D616): the entries an Automix replaced (`replaceUpcoming`); cleared by `play`.
+    @ObservationIgnored public private(set) var replaced: Set<UUID> = []
     /// Round 41 A4 (D616): the entries the listener moved in the queue; cleared by `play`. A lined-up song they moved is
     /// theirs from then on.
     @ObservationIgnored public private(set) var movedByHand: Set<UUID> = []
@@ -252,6 +254,7 @@ public final class Player {
         queueGeneration &+= 1   // Round 30 A (D401)
         leftNaturally = []
         movedByHand = []
+        replaced = []
         let shuffled = !songs.isEmpty && (shuffle == .once || modes.shuffle)
         let start = startAt ?? (shuffled ? Int.random(in: songs.indices) : 0)
         queue.replace(with: songs, startAt: start)
@@ -525,7 +528,9 @@ public final class Player {
     /// them like `addToEnd`.
     public func replaceUpcoming(with songs: [Song]) {
         let wasIdle = queue.current == nil
+        let before = queue.upcoming.map(\.id)
         queue.replaceUpcoming(with: songs)
+        replaced.formUnion(Set(before).subtracting(queue.upcoming.map(\.id)))
         guard queue.current != nil else { return }
         if wasIdle { loadCurrent() } else { syncEngine() }
     }
@@ -773,6 +778,8 @@ public final class Player {
                 queue.wrapToStart()
                 resume()
             }
+        case .outputLost:
+            stayStopped()   // Round 41 A4 fix round 1 (I1; D617)
         case .playing(let playing):
             isPlaying = playing
             if !playing { stoppedOnPurpose = true }   // Round 41 A4 (D617): a call, or the headphones gone
