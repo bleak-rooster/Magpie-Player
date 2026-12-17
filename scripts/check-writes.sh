@@ -86,6 +86,8 @@
 #   Tests/MagpieTVTests/DiscoverTests.swift  G1 allowlist: tv aurral guard test
 #       Round 33 A1 fix round 1 (S-M3): the hosted test builds the write-shaped requests the guard must refuse; the
 #       guard throws before any is sent (the test asserts nothing reached its in-process fake).
+#   Packages/MagpieKit/Sources/AudioMuseKit/AudioMuseRoute.swift, AudioMuseClient.swift  G1 allowlist: audiomuse sign-in
+#       Round 41 A1 (D600): AudioMuse-AI's sign-in, its one POST; its other call is a GET (both pinned whole below).
 #   App/AppModel+AurralDelete.swift  exactly the line `static let confirm = "Delete"`
 #       Round 24 C (D212, fix round 1 I3): the Delete confirmation's button says "Delete" (the plan's words); copy, never
 #       a request's verb. Only that one line in that one file; no tag is honoured for it.
@@ -131,6 +133,8 @@ allow=(
   "Packages/MagpieKit/Sources/SlskdKit/SlskdRoute.swift|G1 allowlist: slskd keep connected"
   "Packages/MagpieKit/Sources/MagpieTestSupport/FakeSlskd.swift|G1 allowlist: stub slskd"
   "TV/Aurral/TVAurralReadOnlyTransport.swift|G1 allowlist: tv aurral session"
+  "Packages/MagpieKit/Sources/AudioMuseKit/AudioMuseRoute.swift|G1 allowlist: audiomuse sign-in"
+  "Packages/MagpieKit/Sources/AudioMuseKit/AudioMuseClient.swift|G1 allowlist: audiomuse sign-in"
   "Tests/MagpieTVTests/DiscoverTests.swift|G1 allowlist: tv aurral guard test"
 )
 [ -n "${G1_SRC:-}" ] && allow=("$G1_SRC/NavidromeKit/NavidromeClient.swift|auth/login"
@@ -2569,6 +2573,57 @@ funccheck(_request:URLRequest)throws{letmethod=(request.httpMethod??"GET").upper
       || { echo "G1: $a1_guard: both sends must check the request first (PD10, D519)" >&2; bad=1; }
   fi
 fi
+
+# BEGIN R41 A1: AudioMuse-AI
+# Round 41 A1 (owner, 2026-12-16; D600): AudioMuse-AI is asked exactly two calls: `POST auth` (the sign-in) and `GET
+# api/similar_tracks` (the same with no query is the probe). Its other routes write, start work or belong to an
+# administrator.
+#   - `AudioMuseRoute` is compared whole, whole-line comments and spaces dropped: cases, verbs, paths, query names, cap;
+#   - the kit has one request, one verb line, one send and one sign-in, all in AudioMuseClient.swift;
+#   - no bearer or Authorization header in the kit (AudioMuse-AI's API token is an administrator's key);
+#   - the session goes out on one line only, as a `Cookie`, and a request with a `Cookie` is never redirected;
+#   - the client (which holds the session and its one renewal) is made once, in the app's and the TV's one file each;
+#   - the route's path is named nowhere else in product code (the test stub aside).
+if [ -z "${G1_SRC:-}" ]; then
+  am_kit="Packages/MagpieKit/Sources/AudioMuseKit"
+  am_route="$am_kit/AudioMuseRoute.swift"
+  am_client="$am_kit/AudioMuseClient.swift"
+  am_want='importFoundationimportMagpieCoreenumAudioMuseRoute:Sendable,Equatable{casesignIncasesimilar(id:String,n:Int,oneCopy:Bool,walk:Bool)caseprobestaticletmaxSongs=200staticletsignInMethod="POST"varmethod:String{switchself{case.signIn:Self.signInMethodcase.similar,.probe:"GET"}}varpath:String{switchself{case.signIn:"auth"case.similar,.probe:"api/similar_tracks"}}varquery:[URLQueryItem]{switchself{case.signIn,.probe:[]case.similar(letid,letn,letoneCopy,letwalk):[URLQueryItem(name:"item_id",value:id),URLQueryItem(name:"n",value:String(min(Self.maxSongs,max(1,n)))),URLQueryItem(name:"eliminate_duplicates",value:oneCopy?"true":"false"),URLQueryItem(name:"radius_similarity",value:walk?"true":"false")]}}funcurl(base:URL)->URL?{ifcase.similar(letid,_,_,_)=self,!Self.isSongId(id){returnnil}returnServerEndpoint(bases:[base]).url(base,path:path,query:query)}staticfuncisSongId(_id:String)->Bool{(1...1_024).contains(id.utf8.count)&&!id.unicodeScalars.contains{$0.properties.generalCategory==.control}}}'
+  am_code=$(perl -0777 -pe 's{^[ \t]*//[^\n]*$}{}mg; s/\s+//g' "$am_route" 2>/dev/null || true)
+  [ "$am_code" = "$am_want" ] || { echo "G1: $am_route: the AudioMuse-AI allow-list changed (D600)" >&2; bad=1; }
+  # One pattern's hits in the kit's code (comment lines dropped, backticks too), as "file:line:text".
+  am_hits() { grep -rn --include='*.swift' '' "$am_kit" | tr -d '`' | clean_lines | grep -E "^[^:]+:[0-9]+:.*($1)" || true; }
+  # <what> <pattern> <the one line it may be on>
+  am_once() {
+    local hits; hits=$(am_hits "$2" | sed -E 's/^([^:]+):[0-9]+:/\1|/')
+    [ "$hits" = "$am_client|$3" ] || { echo "G1: $am_kit: $1 isn't on its one line (D600): $(head -3 <<< "$hits" | tr '\n' ' ')" >&2; bad=1; }
+  }
+  am_once "the request" 'URLRequest[[:space:]]*(\(|\.init)|:[[:space:]]*URLRequest[[:space:]]*=' 'var built = URLRequest(url: url)'
+  am_once "the verb" 'httpMethod' 'built.httpMethod = route.method'
+  am_once "the send to the server" '\.[[:space:]]*send\b|URLSession' \
+    'let answer = await Deadline.run(Self.timeLimit, sleep: sleep) { try await transport.send(request, maxBytes: maxBytes) }'
+  am_once "the sign-in's send" 'send\(\.signIn|send\(AudioMuseRoute' \
+    'let (_, response) = try await send(.signIn, maxBytes: Self.maxSignInBytes) { request in'
+  am_once "the session's cookie" '"Cookie"' \
+    'if let token { request.setValue(AudioMuseSession.cookie(token), forHTTPHeaderField: "Cookie") }'
+  am_bearer=$(am_hits '[Bb]earer|[Aa]uthorization|API_TOKEN' || true)
+  [ -z "$am_bearer" ] || { echo "G1: a bearer or Authorization header in AudioMuseKit (D600): $(head -3 <<< "$am_bearer" | tr '\n' ' ')" >&2; bad=1; }
+  grep -qxF '    static let credentialHeaders = ["x-api-key", "x-nd-authorization", "authorization", "cookie"]' \
+    Packages/MagpieKit/Sources/MagpieCore/RedirectPolicy.swift ||
+    { echo "G1: RedirectPolicy.swift: a request with a key or a cookie could be redirected (D600)" >&2; bad=1; }
+  am_made=$(ngrep 'AudioMuseClient[[:space:]]*(\(|\.[[:space:]]*(init|self)\b|[?!]?[[:space:]]*=[[:space:]]*\.init)' | tr -d '`' | clean_lines |
+    grep 'AudioMuseClient' | cut -d: -f1 | sort | uniq -c | awk '{print $1 " " $2}' || true)
+  while IFS= read -r m; do
+    case "$m" in
+      ''|'1 App/AppModel+AudioMuse.swift'|'1 TV/AudioMuse/TVAudioMuse.swift') ;;
+      *) echo "G1: an AudioMuse-AI client made outside its one maker (D600): $m" >&2; bad=1 ;;
+    esac
+  done <<< "$am_made"
+  am_named=$(grep -rlE --include='*.swift' 'similar_tracks|audiomuse_jwt' "${product[@]}" | sort | tr '\n' ' ' || true)
+  [ "$am_named" = "$am_route $am_kit/AudioMuseSession.swift Packages/MagpieKit/Sources/MagpieTestSupport/StubAudioMuse.swift " ] ||
+    { echo "G1: AudioMuse-AI's route or cookie named outside AudioMuseKit (D600): $am_named" >&2; bad=1; }
+fi
+# END R41 A1
 
 [ "$bad" = 0 ] || { echo "G1 check failed: route Lidarr writes through LidarrWriteGate (or extend the allowlist in $0)" >&2; exit 1; }
 echo "G1 check: no write verbs outside LidarrWriteGate in ${product[*]}${tests[*]:+ and ${tests[*]}} (allowlisted: Navidrome auth/login, dev-only IT helpers)"
