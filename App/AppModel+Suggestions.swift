@@ -531,6 +531,7 @@ extension AppModel {
         let aurral = knownAurralSongIds
         let gate = suggestionsState.gate
         let libraries = knownMusicFolderIds ?? []
+        let connection = audioMuseConnection   // taken before any read
         return SuggestionDeps(
             similar: { request in try await gate.run { try await client.similar(request) } },
             places: { [weak self] ids in
@@ -543,7 +544,7 @@ extension AppModel {
                     ?? SuggestionLibraryRule(listed: nil, separate: [], libraryCount: 0, own: [])
             },
             barredIds: aurral,
-            report: { [weak self] outcome in self?.noteAudioMuse(outcome) })
+            report: { [weak self] outcome in self?.noteAudioMuse(outcome, for: connection) })   // a replaced connection is ignored
     }
 }
 
