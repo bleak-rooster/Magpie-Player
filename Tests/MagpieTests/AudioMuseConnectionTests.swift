@@ -130,6 +130,7 @@ import Testing
     }
 
     @Test func readsReportWhatTheyLearned() async throws {
+        stub.setSimilar(["x"], to: "s1")
         let model = makeModel()
         model.noteAudioMuse(.failure(.notReady), for: model.audioMuseConnection)
         #expect(model.audioMuseState.finding == .listening, "nothing connected: nothing kept")
