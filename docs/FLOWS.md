@@ -826,6 +826,47 @@ Code: `TVCore/Discover/TVDiscoverSplit.swift`, `TVDiscoverOneVersion.swift`, `TV
 `TV/Aurral/TVDiscoverModel.swift`, `TV/Aurral/TVAurral.swift`, `TV/Screens/Discover/TVDiscoverScreen.swift`,
 `AurralKit/DiscoverRules+OneVersion.swift`
 
+### o. Shuffle and Repeat are remembered (round 42, D630–D638)
+
+The last Shuffle and Repeat you press, on the phone, in the car, on the lock screen or on the TV, stay on that device for
+everything you play next, over a relaunch too. A **Shuffle button** on a page is for that one play: the next play goes
+back to what you had. A Play button with Shuffle on may start anywhere; a song you tap always plays first. Offline, Play on
+a paused stream takes the phone's own file when the song is there (D638).
+
+### p. Live trending playlists (round 40, D584–D599, D635, D637)
+
+On a chart in Trending, **Make a live playlist** asks once, then makes one of your Aurral playlists follow that chart every
+day. Aurral keeps it where it can ("Follows the chart every day"); otherwise Magpie does, while it is open. Your live
+charts sit together in Trending, with Update now and Delete. Songs that leave a chart stay in your library. Chart
+playlists made before are offered once, by "Keep your chart playlists up to date?"; Not now is never asked again.
+
+### q. AudioMuse-AI: songs that sound alike (round 41, D600–D620)
+
+Optional. Settings › AudioMuse-AI takes an address and, where yours has one, a username and password (an ordinary account).
+Magpie uses two of its routes only: sign in, and "songs like this one". It needs a Navidrome library; with one played
+from Aurral the page says so. The Apple TV has none of this yet.
+
+- **Songs that would fit**, at the bottom of a Navidrome playlist: eight songs, asked for when the section scrolls into
+  view. Each plays like any other. **+** (your own playlists that can be changed) asks, reads the playlist again, and adds
+  once; a song already there is never added twice. **New songs** shows three more sets, then the first again. The sets stay
+  for six hours, or until you pull to refresh or change which libraries are listed.
+- **Smart playlist**, in a library song's menu and Now Playing ⋯: a list that starts with that song (10 to 100, 25 unless
+  you change it in the AudioMuse-AI settings). It never starts by itself: Play, Shuffle, or Save as playlist.
+- **Keep playing** (off until switched on), on the phone and in the car: with repeat off, when the songs coming up fall to
+  half of "Songs to line up" (5 to 25, 10), songs like the ones you are hearing line up at the end. Songs you add always
+  come first; turning repeat on takes the waiting ones out. Never one of the last 200 songs of the past day, nor an artist
+  twice within four songs, unless little else fits. If the queue ends while an answer is on its way the music carries on
+  within 20 seconds, but never after the sleep timer, "end of song", a pause, a call, a preview, or losing the headphones
+  or the car.
+- **Never Aurral's.** A playlist gets suggestions only when it is known not to be Aurral's. A queue from an Aurral flow or
+  playlist, Trending, a chart or a Discover page is never added to; Made for you (ListenBrainz) is yours. Aurral's copies,
+  finds, and any song whose place can't be read are never suggested or lined up. Not knowing always means no.
+- **Every setup.** Not connected: none of it shows. Offline: nothing is asked. A failure says so, with Try again or Open
+  Settings. Lidarr plays no part.
+
+Code: `AudioMuseKit`, `App/AppModel+Suggestions.swift`, `App/AppModel+NavidromePlaylistProof.swift`,
+`App/AppModel+KeepPlaying.swift`, `App/Playback/RecentSongMemory.swift`, `App/Screens/Settings/AudioMuseSettingsView.swift`
+
 ## 4. Where data lives and what leaves the phone
 
 | Data | Where | Protection |
@@ -843,6 +884,8 @@ Code: `TVCore/Discover/TVDiscoverSplit.swift`, `TVDiscoverOneVersion.swift`, `TV
 | Round 30: erase notes (`Magpie/Audio/.erase-<scope>`, the scope's hex name only) | Application Support | atomic, flushed, excluded from backup; removed once the scope is erased |
 | Round 29: the library switch journal (from-scope, to-source, account hash, times; no addresses or names) | `Application Support/Magpie/library-switch.json` | atomic, after first unlock, excluded from backup; removed when the switch finishes |
 | Round 27: flow plays (playlist id and date, at most 300) | `Magpie/Home/<scope>.flowplays.json` | excluded from backup; removed at sign-out with Home's folder |
+| Round 41: AudioMuse-AI's address, username and password | Keychain, as the other sign-ins; its session is in memory only | `AfterFirstUnlockThisDeviceOnly` |
+| Round 41: songs played lately, for Keep playing (ids and times, at most 200, 24 hours) | Magpie's Home folder, per account | excluded from backup; removed at sign-out |
 | Round 27: missing-album search schedule (`missingSearchEvery`, `missingSearchAsked`, `missingSearchFrom`) and the gate's ten-minute record (`magpie.lidarr.missingSearch.<scope>`), per Lidarr; Automix length and variety; Find lyrics online | UserDefaults | none (not secret); the Lidarr keys go on disconnect and sign-out |
 | Round 27: lyrics fetched this session (100 songs) and LRCLIB's answers | memory only | forgotten at sign-out; never written to disk |
 
@@ -850,6 +893,7 @@ Code: `TVCore/Discover/TVDiscoverSplit.swift`, `TVDiscoverOneVersion.swift`, `TV
 |---|---|
 | Your Navidrome | login (the password, only ever in a POST body, on every login: sign-in, once per launch, a switch of address, a re-login after 401), token+salt on every Subsonic URL (including stream and cover URLs), JWT header, scrobbles, stars, scans |
 | Your Lidarr | API key header on every call; GETs, and writes only through the gate |
+| Your AudioMuse-AI (round 41) | its sign-in (the password, only in a POST body), then Navidrome song ids and how many songs to find |
 | labs.api.listenbrainz.org | search text only |
 | api.listenbrainz.org | token, your ListenBrainz user name in the path (Made for you, token check) |
 | musicbrainz.org | recording MBID with a User-Agent (Try, and Bring in more: its offer and "This album only") |
@@ -874,6 +918,7 @@ hears only the favourite copy: its lookups (`getMusicFolders`, `search3`, `/api/
 - Requests advance only while the app is running. There is no background fetch, and the ready notice is local only.
 - Ready depends on Navidrome scanning the folder Lidarr writes into. If the two see the folder at different paths, a song can stay "Bringing it home". Fallback mode has no path mapping; only Finds setup has one.
 - Lidarr 3.2 keeps stale track-file paths after a move. Keep and Not for me therefore never trust the records alone: each file must also be found where expected in Lidarr's filesystem listing.
+- Keep playing at the very end of a queue with the phone locked is untested: iOS may stop the app once the sound ends. Songs normally line up well before that.
 - The ListenBrainz token survives sign-out (security L1).
 - Plain http in TestFlight (Release) builds works only to home-network addresses; a Tailscale IP or `*.ts.net` name needs HTTPS (§3a).
 - Try can bring in a whole album for one song when MusicBrainz lists the single as a separate recording (§3f, Release choice).

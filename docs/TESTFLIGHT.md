@@ -56,6 +56,26 @@ What the TV build carries (`scripts/check-release.sh` archives it unsigned and c
 
 Not certain: whether Xcode's automatic signing needs a registered Apple TV for the archive-time profile (it does for the phone's CarPlay build); `--sign-at-export` is the way round it. The TV app has no privacy manifest of its own yet (the phone's is `App/PrivacyInfo.xcprivacy`); if App Store Connect emails about required-reason APIs after the upload, it is that.
 
+## Build 40, and Apple TV build 6: what to try
+
+Rounds 40 to 42.
+
+**Shuffle and Repeat stay as you leave them** (iPhone, iPad, car and TV). Turn Shuffle on, play an album, then something
+else: it stays on, also after closing Magpie. A playlist's Shuffle button is for that one play only.
+
+**AudioMuse-AI** (iPhone, iPad; Keep playing in the car too). Settings › AudioMuse-AI: address, username, password, Test and
+connect. An ordinary account is enough.
+- Open one of your Navidrome playlists and scroll to the bottom: **Songs that would fit**. Tap + (it asks first), then New
+  songs four times: the fourth brings the first set back.
+- Hold a song, or use Now Playing ⋯ › **Smart playlist**. Play it, or save it. Its length is in Settings › AudioMuse-AI.
+- Switch **Keep playing** on there, turn Repeat off, and play a short album: more songs line up before it ends. Turn Repeat on
+  and they go. Then play an Aurral flow or a chart: nothing is added.
+- Please try once: let a queue run right to its end with the phone locked. This can't be tested without a phone.
+
+**Live trending playlists.** In Trending, open a chart and choose Make a live playlist: it follows the chart from then on.
+
+The Apple TV has Shuffle and Repeat remembered; AudioMuse-AI comes to it later.
+
 ## Build 32: what to try
 
 Round 30, from your list of 13 (and the last fixes to round 29's getting music through Aurral). Playing your library from Aurral only reached your phone with build 31.
