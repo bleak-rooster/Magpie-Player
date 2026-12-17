@@ -380,7 +380,12 @@ import Testing
             let op = Int.random(in: 0...14, using: &rng)
             log.append("\(op)")
             switch op {
-            case 0: player.play(songs(), startAt: Int.random(in: 0...7, using: &rng))
+            case 0:
+                // Round 42 (D631): a play now keeps the remembered Shuffle and shuffles with an unseeded seed, which would
+                // make this seeded run unrepeatable; Shuffle off before each play keeps the sequences these seeds pin.
+                // Shuffle stays covered by op 6, and shuffled plays by `RememberedModesTests`.
+                player.setShuffled(false)
+                player.play(songs(), startAt: Int.random(in: 0...7, using: &rng))
             case 1:
                 // An offline switch, as `offlineInputsChanged` applies it.
                 if offline, !manual || Bool.random(using: &rng) {
