@@ -3,6 +3,7 @@ import Foundation
 import MagpieCore
 import MagpieTestSupport
 import NavidromeKit
+import os
 import Testing
 @testable import Magpie
 
@@ -298,6 +299,92 @@ import Testing
         let asked = Set(rig.am.calls.filter { $0.contains("item_id=") }.compactMap { $0.components(separatedBy: "item_id=").last?.components(separatedBy: "&").first })
         #expect(!asked.isEmpty && asked.isDisjoint(with: flows), "a seed in Aurral's folder is dropped: \(asked.intersection(flows))")
         #expect(entry.phase == .ready)
+    }
+
+    // MARK: - Review fix round 1
+
+    @Test func theLibraryChoiceIsPartOfTheKeyAndAnOldLoadIsDropped() async throws {
+        let (model, playlist, _) = try await setUp()
+        let scope = try #require(model.navidromeScope)
+        let before = model.suggestionEntry(for: playlist.id)
+        rig.am.override { _ in try await Task.sleep(for: .seconds(30)); return nil }
+        _ = await model.startSuggestions(for: playlist, songs: rig.songs(["s1", "s2", "s3"]))
+        #expect(before.phase == .loading)
+        model.appDefaults.set([1, 2], forKey: AppModel.musicFoldersKey(scope))   // the choice of libraries moved
+        let after = model.suggestionEntry(for: playlist.id)
+        #expect(after !== before, "sets built under another choice are not shown")
+        _ = await model.startSuggestions(for: playlist, songs: rig.songs(["s1", "s2", "s3"]))
+        #expect(before.phase == .idle, "a load in flight under the old choice is dropped")
+        after.stop()
+        before.stop()
+    }
+
+    @Test func aSongAddedElsewhereLeavesTheSetsAndIsNeverAddedTwice() async throws {
+        let (model, playlist, _) = try await setUp()
+        let entry = await start(model, playlist)
+        let shown = entry.songs.map(\.id)
+        let elsewhere = try #require(shown.first)
+        rig.server.put("pl1", .init(name: "Road pl1", owner: "admin", readonly: false, songs: ["s1", "s2", "s3", elsewhere]))
+        // The page re-reads with the song in it: it leaves its set, the next unused one takes its place, the rest keep order.
+        _ = await model.startSuggestions(for: playlist, songs: rig.songs(["s1", "s2", "s3", elsewhere]))
+        await entry.settle()
+        #expect(!entry.songs.map(\.id).contains(elsewhere) && entry.songs.count == 8)
+        #expect(Array(entry.songs.map(\.id).dropFirst()) == Array(shown.dropFirst()))
+        // And a + on one that got in meanwhile (the page not yet re-read) sends nothing and says so truly.
+        let second = try #require(entry.songs.first)
+        rig.server.put("pl1", .init(name: "Road pl1", owner: "admin", readonly: false, songs: ["s1", "s2", "s3", elsewhere, second.id]))
+        let message = await model.addSuggestion(second, to: playlist, in: entry)
+        #expect(message == PlaylistCopy.alreadyIn(playlist.name))
+        #expect(rig.sent("/rest/updatePlaylist") == 0, "nothing was sent")
+        #expect(!entry.songs.contains(second))
+    }
+
+    @Test func aFailedReadOfThePlaylistsFileIsNotAnUnprovenPlaylist() async throws {
+        let (model, playlist, _) = try await setUp()
+        rig.nativeBroken.withLock { $0 = true }
+        _ = await model.startSuggestions(for: playlist, songs: rig.songs(["s1", "s2", "s3"]))
+        let entry = model.suggestionEntry(for: playlist.id)
+        #expect(entry.phase == .failed, "couldn't read: Try again")
+        // Not proven (Aurral's path) stays hidden: nothing to try again.
+        rig.nativeBroken.withLock { $0 = false }
+        rig.playlist("flow", songs: ["s1"], path: "/music/_playlists/Daily.m3u")
+        _ = await model.startSuggestions(for: rig.songs(["s1"]).isEmpty ? playlist : Playlist(id: "flow", name: "Road flow", songCount: 1, duration: 0, owner: "admin"),
+                                         songs: rig.songs(["s1"]))
+        #expect(model.suggestionEntry(for: "flow").phase == .idle)
+        // Try again works once it can be read.
+        _ = await model.startSuggestions(for: playlist, songs: rig.songs(["s1", "s2", "s3"]), retry: true)
+        await entry.settle()
+        #expect(entry.phase == .ready)
+    }
+
+    @Test func newSongsThatFailsSaysSoAndKeepsTheSet() async throws {
+        let (model, playlist, _) = try await setUp()
+        let entry = await start(model, playlist)
+        let shown = entry.songs.map(\.id)
+        // The next set is found missing from the library's reach (an outage).
+        rig.broken.withLock { $0 = true }
+        entry.newSongs()
+        await entry.settle()
+        #expect(entry.refreshFailed && entry.phase == .ready && entry.songs.map(\.id) == shown)
+        rig.broken.withLock { $0 = false }
+        entry.newSongs()   // Try again
+        await entry.settle()
+        #expect(!entry.refreshFailed && entry.songs.map(\.id) != shown)
+    }
+
+    @Test func severalLibrariesWithNoneOfThePlaylistsOwnRefuse() {
+        #expect(!SuggestionLibraryRule(listed: nil, separate: [], libraryCount: 3, own: []).allows(libraryId: 1))
+        #expect(SuggestionLibraryRule(listed: nil, separate: [], libraryCount: 1, own: []).allows(libraryId: 1))
+    }
+
+    @Test func aReadThatNeverAnswersGivesItsPlaceBack() async throws {
+        let gate = WorkGate(limit: 1, timeout: .milliseconds(150))
+        let hung = Task { try await gate.run { try await Task.sleep(for: .seconds(3600)) } }
+        let answered = OSAllocatedUnfairLock(initialState: false)
+        let next = Task { _ = try await gate.run { 1 }; answered.withLock { $0 = true } }
+        let freed = await eventually(5) { answered.withLock { $0 } }
+        hung.cancel(); next.cancel()
+        #expect(freed, "the hung read was let go after its limit")
     }
 
     @Test func smartPlaylistHasNoPlus() async throws {

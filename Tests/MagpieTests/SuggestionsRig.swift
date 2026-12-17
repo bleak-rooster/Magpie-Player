@@ -59,6 +59,8 @@ final class RoutingTransport: HTTPTransport, @unchecked Sendable {
     struct Place { var library = 1; var root: String? = "/music/main"; var path = "" }
     /// Where songs lie, when not in library 1 under the main folder.
     let places = OSAllocatedUnfairLock<[String: Place]>(initialState: [:])
+    /// The native playlist list fails as an outage does.
+    let nativeBroken = OSAllocatedUnfairLock(initialState: false)
     /// Native reads of songs by id so far.
     var songReads: Int { library.inner.requests.filter { RoutingTransport.isSongRead($0) }.count }
     /// How many reads of the playlist list may still answer; nil: all. After that they fail as an outage does.
@@ -117,6 +119,7 @@ final class RoutingTransport: HTTPTransport, @unchecked Sendable {
         }
         server.install(on: t)
         t.stub(pathSuffix: "/api/playlist") { [self] _ in
+            if nativeBroken.withLock({ $0 }) { throw URLError(.timedOut) }
             let rows = paths.withLock { $0 }.sorted { $0.key < $1.key }.map { id, path -> [String: Any] in
                 var row: [String: Any] = ["id": id, "name": id, "ownerId": "u1", "ownerName": "admin", "songCount": 2]
                 if let path { row["path"] = path }

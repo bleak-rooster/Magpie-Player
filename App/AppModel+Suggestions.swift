@@ -72,7 +72,8 @@ import Playback
     /// The most that ran at once (tests).
     private(set) var most = 0
 
-    init(limit: Int) { self.limit = limit }
+    /// `timeout`: not yet used (fix round 1, M2).
+    init(limit: Int, timeout: Duration = .seconds(15)) { self.limit = limit }
 
     func run<T: Sendable>(_ work: @Sendable () async throws -> T) async throws -> T {
         try await acquire()
@@ -176,6 +177,8 @@ enum SuggestionLookup {
     private(set) var canRefresh = false
     /// New songs is on its way (off meanwhile).
     private(set) var isWorking = false
+    /// New songs failed (fix round 1, I4): not yet set.
+    private(set) var refreshFailed = false
     /// The song being added, if any: every + is off meanwhile.
     private(set) var addingId: String?
     /// Moves when the sets are forgotten (pull to refresh), so a visible section starts again.
