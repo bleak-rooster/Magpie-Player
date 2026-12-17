@@ -18,7 +18,7 @@ import Testing
         for sections in [CarPlayRows.album(album, playingId: nil), CarPlayRows.downloadedAlbum(album, playingId: nil)] {
             let rows = firstTwo(sections)
             #expect(rows.map(\.title) == ["Play", "Shuffle"])
-            #expect(rows[0].action == .play(.songs(songs, startAt: 0)), "in order, from the first song")
+            #expect(rows[0].action == .play(.songs(songs, startAt: nil)), "in order, from the first song")
         }
         #expect(firstTwo(CarPlayRows.album(album, playingId: nil))[1].action == .play(.album(id: "al1", shuffled: true)))
         #expect(firstTwo(CarPlayRows.downloadedAlbum(album, playingId: nil))[1].action == .play(.shuffle(songs)))
@@ -28,7 +28,7 @@ import Testing
         let rows = firstTwo(CarPlayRows.playlist(Playlist(id: "p1", name: "Mix", songCount: 2, duration: 120), songs: songs,
                                                  playingId: nil))
         #expect(rows.map(\.title) == ["Play", "Shuffle"])
-        #expect(rows.map(\.action) == [.play(.songs(songs, startAt: 0)), .play(.shuffle(songs))])
+        #expect(rows.map(\.action) == [.play(.songs(songs, startAt: nil)), .play(.shuffle(songs))])
     }
 
     @Test func artistPagesStartWithPlayThenShuffle() {
@@ -41,7 +41,7 @@ import Testing
         let downloaded = firstTwo(CarPlayRows.downloadedArtist(artist, albums: [Album(id: "al1", name: "X", artist: "A",
                                                                                       songCount: 2, duration: 120, songs: songs)]))
         #expect(downloaded.map(\.title) == ["Play", "Shuffle"])
-        #expect(downloaded.map(\.action) == [.play(.songs(songs, startAt: 0)), .play(.shuffle(songs))])
+        #expect(downloaded.map(\.action) == [.play(.songs(songs, startAt: nil)), .play(.shuffle(songs))])
     }
 
     // MARK: Depth (owner ruling)

@@ -57,7 +57,8 @@ extension AppModel {
         if let question { await waitForReplaceAnswer(question) }
         let builder = queueBuilder
         // The queue must be these songs (on "Play next" or Cancel they aren't: nothing is added).
-        guard builder.isCurrent(generation), player.queue.main.map(\.song.id) == queued.map(\.id) else { return }
+        // Round 42 fix round 1 (I3): the same songs whatever their order (Shuffle on reorders them).
+        guard builder.isCurrent(generation), player.queue.main.map(\.song.id).sorted() == queued.map(\.id).sorted() else { return }
         builder.entries = Set(player.queue.main.map(\.id))
         builder.anchor = player.queue.main.last?.id
         let full = await fullRead

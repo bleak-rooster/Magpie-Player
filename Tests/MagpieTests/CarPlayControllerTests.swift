@@ -724,4 +724,26 @@ final class FakeCarInterface: CarPlayInterface {
         model.protectedDataBecameAvailable()
         #expect(model.preferences.layout == saved.layout, "only once")
     }
+
+    /// Round 42 fix round 1 (I1): a Play row has no chosen song, so with Shuffle remembered the car starts anywhere; a
+    /// tapped song is always first.
+    @Test func carPlayRowStartsAnywhereWhenShuffledAndATappedSongIsAlwaysFirst() async throws {
+        let model = try await signedInModel()
+        let car = FakeCarInterface()
+        let controller = CarPlayController(interfaceController: car, library: CarPlayLibraryAdapter(model: model),
+                                           player: model.player)
+        defer { controller.disconnect() }
+        let many = (0..<12).map { Song(id: "m\($0)", title: "T", artist: "A", album: "B", duration: 60) }
+        model.player.setShuffled(true)
+        var firsts = Set<String>()
+        for _ in 0..<30 {
+            controller.perform(.play(.songs(many, startAt: nil)))
+            firsts.insert(model.player.queue.current?.song.id ?? "")
+        }
+        #expect(firsts.count > 1, "a Play row has no chosen song")
+        for i in [3, 7, 0, 11] {
+            controller.perform(.play(.songs(many, startAt: i)))
+            #expect(model.player.queue.current?.song.id == "m\(i)")
+        }
+    }
 }

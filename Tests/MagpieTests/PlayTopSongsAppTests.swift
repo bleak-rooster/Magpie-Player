@@ -126,6 +126,19 @@ private let artistMBID = MBID("4d8175ea-cc33-4565-8a8e-6b0f6c7a3f11")!
         #expect(mainIds(model).count == 15)
     }
 
+    /// Round 42 fix round 1 (I3): with Shuffle on the queue is the same songs in another order, so the fill still runs.
+    @Test func playTopSongs_shuffleOnStillFillsToFifteen() async throws {
+        bigLibrary()
+        let model = try await model()
+        defer { model.signOut() }
+        model.player.setShuffled(true)
+        // Eight known songs: a shuffle of fewer could land in the same order and hide the bug.
+        await model.playTopSongs(request(try songs((1...8).map { "own\($0)" })))
+        await model.queueBuilder.task?.value
+        #expect(mainIds(model).count == 15)
+        #expect(Set(mainIds(model)) == Set((1...15).map { "own\($0)" }))
+    }
+
     @Test func playTopSongs_otherArtistLibraryRowsThenNavidrome() async throws {
         let model = try await model()
         defer { model.signOut() }

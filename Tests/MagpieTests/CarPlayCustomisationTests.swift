@@ -344,14 +344,14 @@ private func subsonic(_ body: String) -> Data {
         let album = Album(id: "a1", name: "B", artist: "A", songCount: 2, duration: 400, songs: songs)
         let rows = CarPlayRows.downloadedAlbum(album, playingId: "s2").flatMap(\.rows)
         #expect(rows.map(\.title) == ["Play", "Shuffle", "One", "Two"] && rows[3].playing)
-        #expect(rows.map(\.action) == [.play(.songs(songs, startAt: 0)), .play(.shuffle(songs)), .play(.songs(songs, startAt: 0)),
+        #expect(rows.map(\.action) == [.play(.songs(songs, startAt: nil)), .play(.shuffle(songs)), .play(.songs(songs, startAt: 0)),
                                        .play(.songs(songs, startAt: 1))])
         let other = Album(id: "a2", name: "C", artist: "A", songCount: 1, duration: 1, songs: [songs[0]])
         let artist = CarPlayRows.downloadedArtist(Artist(id: "r", name: "A", albumCount: 2), albums: [album, other]).flatMap(\.rows)
         #expect(artist.map(\.title) == ["Play", "Shuffle", "B", "C"])
-        #expect(artist.map(\.action) == [.play(.songs(songs + [songs[0]], startAt: 0)), .play(.shuffle(songs + [songs[0]])),
-                                         .play(.songs(songs, startAt: 0)),
-                                         .play(.songs([songs[0]], startAt: 0))])
+        #expect(artist.map(\.action) == [.play(.songs(songs + [songs[0]], startAt: nil)), .play(.shuffle(songs + [songs[0]])),
+                                         .play(.songs(songs, startAt: nil)),
+                                         .play(.songs([songs[0]], startAt: nil))])
         #expect((rows + artist).allSatisfy { if case .open = $0.action { false } else { true } }, "depth 3: leaves")
         #expect(CarPlayRows.downloadedAlbum(Album(id: "x", name: "X", artist: "A", songCount: 0, duration: 0), playingId: nil)
                 == CarPlayRows.state(.empty))
