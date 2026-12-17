@@ -47,11 +47,16 @@ import Playback
         smartLength = SimilarMix.length(saved: defaults.object(forKey: Self.lengthKey))
     }
 
-    func entry(for key: String) -> SuggestionEntry {
+    func entry(for key: String, playlistId: String) -> SuggestionEntry {
         if let have = entries[key] { return have }
-        let made = SuggestionEntry(key: key, state: self)
+        let made = SuggestionEntry(key: key, playlistId: playlistId, state: self)
         entries[key] = made
         return made
+    }
+
+    /// A load still on its way under another choice of libraries (another key) for this playlist is dropped.
+    func stopOthers(for playlistId: String, except keep: SuggestionEntry) {
+        for other in entries.values where other.playlistId == playlistId && other !== keep && other.phase == .loading { other.stop() }
     }
 
     func forget(_ key: String) { entries[key]?.reset() }
@@ -72,14 +77,34 @@ import Playback
     /// The most that ran at once (tests).
     private(set) var most = 0
 
-    /// `timeout`: not yet used (fix round 1, M2).
-    init(limit: Int, timeout: Duration = .seconds(15)) { self.limit = limit }
+    private let timeout: Duration
 
-    func run<T: Sendable>(_ work: @Sendable () async throws -> T) async throws -> T {
+    /// `timeout`: Review fix round 1 (M2): a read that hasn't answered by then is let go (it is cancelled, and the caller
+    /// gets `GateTimeout`, an outage), so a hung read gives its place back.
+    init(limit: Int, timeout: Duration = .seconds(15)) { self.limit = limit; self.timeout = timeout }
+
+    func run<T: Sendable>(_ work: @escaping @Sendable () async throws -> T) async throws -> T {
         try await acquire()
         defer { release() }
         try Task.checkCancellation()
-        return try await work()
+        return try await Self.within(timeout, work)
+    }
+
+    /// `work` in a task of its own, raced against `limit`: whichever ends first answers, so a read that ignores its
+    /// cancellation still lets the caller go.
+    nonisolated private static func within<T: Sendable>(_ limit: Duration, _ work: @escaping @Sendable () async throws -> T) async throws -> T {
+        let task = Task { try await work() }
+        let once = ResumeOnce<T>()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<T, Error>) in
+                once.set(continuation)
+                Task { once.finish(await task.result) }
+                Task {
+                    try? await Task.sleep(for: limit)
+                    if once.finish(.failure(GateTimeout())) { task.cancel() }
+                }
+            }
+        } onCancel: { task.cancel() }
     }
 
     private func acquire() async throws {
@@ -112,6 +137,26 @@ import Playback
     }
 }
 
+/// A read that didn't answer within the gate's limit.
+struct GateTimeout: Error {}
+
+/// A continuation resumed once, by whichever of two tasks gets there first.
+private final class ResumeOnce<T: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<T, Error>?
+    private var done = false
+
+    func set(_ continuation: CheckedContinuation<T, Error>) { lock.lock(); self.continuation = continuation; lock.unlock() }
+
+    @discardableResult func finish(_ result: Result<T, Error>) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard !done, let continuation else { return false }
+        done = true
+        continuation.resume(with: result)
+        return true
+    }
+}
+
 /// Which libraries a suggestion may come from (plan decision 28). A song whose library the server didn't say is left to
 /// the app's own knowledge of finds and Aurral's copies (Subsonic's `getSong` doesn't carry a library).
 struct SuggestionLibraryRule: Equatable {
@@ -129,7 +174,8 @@ struct SuggestionLibraryRule: Equatable {
         guard let id = libraryId else { return libraryCount > 0 }
         if separate.contains(id) { return false }
         if let listed, !listed.contains(id) { return false }
-        return libraryCount == 0 ? own.contains(id) : (libraryCount <= 1 || own.isEmpty || own.contains(id))
+        // Review fix round 1 (M1): several libraries and none of the playlist's own known: refuse.
+        return libraryCount == 1 ? true : own.contains(id)
     }
 }
 
@@ -166,6 +212,21 @@ enum SuggestionLookup {
     }
 }
 
+/// Why an add sent nothing.
+enum SuggestionAddError: Error { case alreadyThere }
+
+/// What `startSuggestions` found (Review fix round 1, I3, M4).
+enum SuggestionStart: Equatable {
+    /// Asked, or the sets are on hand.
+    case started
+    /// Nothing to show: offline, not connected, no songs.
+    case off
+    /// Not known not to be Aurral's: stays hidden.
+    case notProven
+    /// The playlist's file couldn't be read: the failed state, with Try again.
+    case couldntRead
+}
+
 /// One playlist's suggestions: what the section shows and the machinery behind it.
 @MainActor @Observable final class SuggestionEntry {
     enum Phase: Equatable { case idle, loading, ready, none, failed, signedOut }
@@ -185,6 +246,7 @@ enum SuggestionLookup {
     private(set) var generation = 0
 
     @ObservationIgnored let key: String
+    @ObservationIgnored let playlistId: String
     @ObservationIgnored private unowned let state: SuggestionsState
     @ObservationIgnored private var deps: SuggestionDeps?
     @ObservationIgnored private var sets = SuggestionSets(playlist: [], answers: [])
@@ -203,7 +265,7 @@ enum SuggestionLookup {
 
     private enum Op { case refresh, took(String), ahead }
 
-    init(key: String, state: SuggestionsState) { self.key = key; self.state = state }
+    init(key: String, playlistId: String, state: SuggestionsState) { self.key = key; self.playlistId = playlistId; self.state = state }
 
     // MARK: - Starting and stopping
 
@@ -211,8 +273,19 @@ enum SuggestionLookup {
     /// `retry` (Try again) does, and so does anything that failed.
     func start(playlist: [Song], deps: SuggestionDeps, retry: Bool = false) {
         let fresh = started.map { state.now().timeIntervalSince($0) < SuggestionsState.keep } ?? false
-        if !retry, fresh, phase != .failed, phase != .signedOut, phase != .idle { return }
+        if !retry, fresh, phase != .failed, phase != .signedOut, phase != .idle {
+            reconcile(Set(playlist.map(\.id)))
+            return
+        }
         begin(playlist: playlist, deps: deps)
+    }
+
+    /// Review fix round 1 (I2): a suggestion the playlist now holds (added elsewhere) leaves its set and the next unused one
+    /// takes its place; the other sets keep their order.
+    private func reconcile(_ ids: Set<String>) {
+        guard phase == .ready else { return }
+        let held = Set(sets.sets.joined().map(\.id)).union(sets.reserve.map(\.id)).intersection(ids)
+        for id in held.sorted() { took(id) }
     }
 
     private func begin(playlist: [Song], deps: SuggestionDeps) {
@@ -242,6 +315,12 @@ enum SuggestionLookup {
     }
 
     /// Signed out before anything was asked: the way on is Open Settings.
+    /// The playlist's file couldn't be read (Review fix round 1, I3): Try again. Sets on hand are kept.
+    func markFailed() {
+        guard phase == .idle || phase == .failed else { return }
+        phase = .failed
+    }
+
     func markSignedOut() {
         guard phase == .idle || phase == .failed || phase == .signedOut else { return }
         phase = .signedOut
@@ -389,6 +468,7 @@ enum SuggestionLookup {
     /// New songs: the next set, and after the last the first again. Presses queue; none is lost.
     func newSongs() {
         guard phase == .ready, canRefresh else { return }
+        refreshFailed = false
         pendingRefreshes += 1
         isWorking = true
         enqueue(.refresh)
@@ -428,7 +508,8 @@ enum SuggestionLookup {
                 publish()
                 enqueue(.ahead)
             } catch {
-                // Stays on the set shown; pressing again tries again.
+                // Stays on the set shown, and says so (Review fix round 1, I4); pressing again tries again.
+                if run == mine, !Self.isCut(error) { refreshFailed = true }
             }
         case .took(let id):
             taken.insert(id)
@@ -463,11 +544,15 @@ enum SuggestionLookup {
 
     /// The + after its confirmation: one add at a time, one send. `send` is the model's `add(_:to:)` with its proof.
     /// Returns the words for a failure; a cut-short add says nothing.
-    func add(_ song: Song, send: () async throws -> Void) async -> String? {
+    func add(_ song: Song, alreadyIn playlistName: String, send: () async throws -> Void) async -> String? {
         guard addingId == nil, songs.contains(where: { $0.id == song.id }) else { return nil }
         addingId = song.id
         defer { addingId = nil }
         do { try await send() } catch {
+            if case SuggestionAddError.alreadyThere = error {   // added elsewhere meanwhile: out of the sets, nothing sent
+                took(song.id)
+                return PlaylistCopy.alreadyIn(playlistName)
+            }
             return Self.isCut(error) ? nil : PlaylistEditError.message(for: error)
         }
         took(song.id)
@@ -486,7 +571,11 @@ extension AppModel {
     /// A playlist's suggestions, kept per account, AudioMuse-AI connection and playlist.
     func suggestionEntry(for playlistId: String) -> SuggestionEntry {
         let muse = audioMuseState.connection?.base.absoluteString ?? ""
-        return suggestionsState.entry(for: "\(navidromeScope ?? "")|\(muse)|\(playlistId)")
+        // The choice of libraries is part of the key (Review fix round 1, I1): sets built under another one aren't shown.
+        let choice = (listedLibraryIds.map { $0.sorted().map(String.init).joined(separator: ",") } ?? "*")
+            + "|" + (knownMusicFolderIds ?? []).sorted().map(String.init).joined(separator: ",")
+            + "|" + separateLibraryIds.sorted().map(String.init).joined(separator: ",")
+        return suggestionsState.entry(for: "\(navidromeScope ?? "")|\(muse)|\(choice)|\(playlistId)", playlistId: playlistId)
     }
 
     /// Pull to refresh on a playlist: new sets next time (the page re-reading after an edit never does this).
@@ -498,18 +587,30 @@ extension AppModel {
     /// The section scrolled into view: prove the playlist isn't Aurral's, then ask (unless its sets are on hand).
     /// Returns whether the playlist may have suggestions at all.
     @discardableResult
-    func startSuggestions(for playlist: Playlist, songs: [Song], retry: Bool = false) async -> Bool {
-        guard suggestionsOffered, !songs.isEmpty, await playlistSuggestionsProven(playlist.id),
-              let deps = suggestionDeps() else { return false }
+    func startSuggestions(for playlist: Playlist, songs: [Song], retry: Bool = false) async -> SuggestionStart {
+        guard suggestionsOffered, !songs.isEmpty else { return .off }
         let entry = suggestionEntry(for: playlist.id)
-        if audioMuseNeedsSignIn { entry.markSignedOut(); return true }
+        suggestionsState.stopOthers(for: playlist.id, except: entry)
+        switch await playlistProof(playlist.id) {
+        case .notProven: return .notProven
+        case .unreadable:
+            entry.markFailed()   // couldn't read: Try again (sets on hand stay)
+            return entry.phase == .failed ? .couldntRead : .started
+        case .proven: break
+        }
+        guard let deps = suggestionDeps() else { return .off }
+        if audioMuseNeedsSignIn { entry.markSignedOut(); return .started }
         entry.start(playlist: songs, deps: deps, retry: retry)
-        return true
+        return .started
     }
 
     /// The + after its confirmation: through `add(_:to:)` and its proof, one at a time.
     func addSuggestion(_ song: Song, to playlist: Playlist, in entry: SuggestionEntry) async -> String? {
-        await entry.add(song) { try await self.add([song.id], to: playlist) }
+        await entry.add(song, alreadyIn: playlist.name) {
+            // Read again first: added elsewhere within the 6 hours, it is already there and nothing is sent.
+            if try await !self.songsAlreadyIn(playlist, of: [song.id]).ids.isEmpty { throw SuggestionAddError.alreadyThere }
+            try await self.add([song.id], to: playlist)
+        }
     }
 
     /// Whether the song at `place` may never be suggested or seed (plan decision 28): a find, one of Aurral's copies (known

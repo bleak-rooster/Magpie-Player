@@ -13,7 +13,7 @@ struct SuggestedSongs: View {
     let songs: [Song]
     /// The user's own playlist, on the server's page: the + shows.
     let editable: Bool
-    @State private var proven = false
+    @State private var started = SuggestionStart.off   // set from every check, so a later failure hides it again (M4)
     @State private var confirming: Song?
     @State private var failure: String?
     @State private var showsSettings = false
@@ -25,7 +25,7 @@ struct SuggestedSongs: View {
         VStack(spacing: 0) {
             if songs.isEmpty {
                 if editable { note(SuggestionCopy.emptyPlaylist, id: "suggest-empty") }
-            } else if proven {
+            } else if started == .started || started == .couldntRead {
                 section(entry)
             }
             // Always there (one point high): a row that shows nothing is never made, and then nothing would start the
@@ -36,7 +36,7 @@ struct SuggestedSongs: View {
         // when the playlist's songs change; its sets are kept, so a re-read after an add never rebuilds them.
         .task(id: Start(playlist: playlist.id, generation: entry.generation, offered: model.suggestionsOffered,
                         count: songs.count)) {
-            proven = await model.startSuggestions(for: playlist, songs: songs)
+            started = await model.startSuggestions(for: playlist, songs: songs)
         }
         .onDisappear { entry.stop() }
     }
@@ -98,6 +98,15 @@ struct SuggestedSongs: View {
                         .accessibilityIdentifier("suggest-open-settings")
                 }
             case .ready:
+                if entry.refreshFailed {   // Review fix round 1 (I4): the set on show stays; say why and offer Try again
+                    VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
+                        note(SuggestionCopy.failed, id: "suggest-refresh-failed")
+                        Button(SuggestionCopy.tryAgain) { entry.newSongs() }
+                            .buttonStyle(.borderless).frame(minHeight: Tokens.minHitSize)
+                            .padding(.horizontal, Tokens.Spacing.margin)
+                            .accessibilityIdentifier("suggest-refresh-try-again")
+                    }
+                }
                 ForEach(Array(entry.songs.enumerated()), id: \.element.id) { index, song in
                     row(song, index: index, entry: entry)
                 }
@@ -167,6 +176,6 @@ struct SuggestedSongs: View {
     }
 
     private func retry() async {
-        proven = await model.startSuggestions(for: playlist, songs: songs, retry: true)
+        started = await model.startSuggestions(for: playlist, songs: songs, retry: true)
     }
 }
