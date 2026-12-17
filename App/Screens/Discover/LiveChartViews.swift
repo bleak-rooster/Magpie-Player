@@ -202,11 +202,11 @@ struct LiveChartCard: View {
                 Button {
                     actions.deleting = item
                 } label: {
-                    Label(LiveChartWords.delete, systemImage: "trash").frame(minHeight: Tokens.minHitSize)
+                    Label(AurralDeleteCopy.confirm, systemImage: "trash").frame(minHeight: Tokens.minHitSize)
                 }
                 .buttonStyle(.bordered)
                 .disabled(actions.deleteWorking)
-                .accessibilityLabel("\(LiveChartWords.delete) \(live.name)")
+                .accessibilityLabel("\(AurralDeleteCopy.confirm) \(live.name)")
                 .accessibilityIdentifier("live-chart-delete")
             }
         }
@@ -358,7 +358,7 @@ private struct LiveChartRow: View {
             .accessibilityAction(named: LiveChartWords.updateNow) {
                 if canUpdate { Task { await actions.update(live, model: model) } }
             }
-            .accessibilityAction(named: LiveChartWords.delete) {
+            .accessibilityAction(named: AurralDeleteCopy.confirm) {
                 if let deletable { actions.deleting = deletable }
             }
             .contextMenu {
@@ -369,7 +369,7 @@ private struct LiveChartRow: View {
                     .disabled(actions.updating || live.busy)
                 }
                 if let deletable {
-                    Button(LiveChartWords.delete, systemImage: "trash", role: .destructive) { actions.deleting = deletable }
+                    Button(AurralDeleteCopy.confirm, systemImage: "trash", role: .destructive) { actions.deleting = deletable }
                 }
             }
             if let note = actions.note {

@@ -31,18 +31,14 @@ final class TrendingLiveUITests: XCTestCase {
         return Stack(url: url, user: user, password: password, aurral: aurral)
     }
 
-    /// The stub's own control routes (never the app's): reset, seed an old chart flow, read what it holds and was asked.
-    private func control(_ root: URL, _ path: String, method: String = "GET", body: [String: String]? = nil) -> [String: Any] {
-        var request = URLRequest(url: root.appending(path: path))
-        // G1 allowlist: stub control (the localhost stub's own control route, checked local by stack(); never the app's)
-        request.httpMethod = method
-        if let body {
-            request.httpBody = try? JSONSerialization.data(withJSONObject: body)
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        }
+    /// The stub's own control routes (GETs, never the app's): reset, seed an old chart flow, read what it holds and was asked.
+    private func control(_ root: URL, _ path: String, query: [URLQueryItem] = []) -> [String: Any] {
+        var parts = URLComponents(url: root.appending(path: path), resolvingAgainstBaseURL: false)
+        if !query.isEmpty { parts?.queryItems = query }
+        guard let url = parts?.url else { return [:] }
         var answer: [String: Any] = [:]
         let done = expectation(description: "stub \(path)")
-        URLSession.shared.dataTask(with: request) { data, _, _ in
+        URLSession.shared.dataTask(with: url) { data, _, _ in
             answer = (data.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]) ?? [:]
             done.fulfill()
         }.resume()
@@ -120,7 +116,7 @@ final class TrendingLiveUITests: XCTestCase {
     @MainActor func testMakeLive() throws {
         let s = try stack()
         continueAfterFailure = false
-        _ = control(s.aurral, "__stub/reset", method: "POST")
+        _ = control(s.aurral, "__stub/reset")
         let app = XCUIApplication()
         app.launchArguments = ["-MagpieResetState", "YES", "-MagpieUITesting", "YES", "-MagpieNetwork", "wifi",
                                "-MagpieResetLayouts", "YES"]
@@ -170,8 +166,8 @@ final class TrendingLiveUITests: XCTestCase {
     @MainActor func testMigrationSheetOnce() throws {
         let s = try stack()
         continueAfterFailure = false
-        _ = control(s.aurral, "__stub/reset", method: "POST")
-        _ = control(s.aurral, "__stub/seed-chart-flow", method: "POST", body: ["name": "Top Worldwide"])
+        _ = control(s.aurral, "__stub/reset")
+        _ = control(s.aurral, "__stub/seed-chart-flow", query: [URLQueryItem(name: "name", value: "Top Worldwide")])
         let app = XCUIApplication()
         app.launchArguments = ["-MagpieResetState", "YES", "-MagpieUITesting", "YES", "-MagpieNetwork", "wifi",
                                "-MagpieResetLayouts", "YES"]

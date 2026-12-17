@@ -54,7 +54,6 @@ extension AppModel {
 enum LiveChartWords {
     static let open = "Open"
     static let updateNow = "Update now"
-    static let delete = "Delete"
     static let tryAgain = "Try again"
     static let cancel = "Cancel"
     static let updating = "Updating\u{2026}"
@@ -129,7 +128,7 @@ enum LiveChartWords {
 
     /// Every string the live chart screens can show (for the words tests: no service names).
     static var everyWord: [String] {
-        [open, updateNow, delete, tryAgain, cancel, updating, updated, upToDate, removing, notReady, bigChangeTitle,
+        [open, updateNow, AurralDeleteCopy.confirm, tryAgain, cancel, updating, updated, upToDate, removing, notReady, bigChangeTitle,
          bigChangeMessage(leaving: 3, of: 5), busy, failed, notPermitted, gone, offline, migrationFailed, unheard,
          deleteChanged, deleteFailed, badge.text, badge.spoken, spokenName("Top Australia"),
          makeNote(keepsSongs: true), makeNote(keepsSongs: false), deleteConfirmation(AurralItemToDelete(id: "x", name: "x", kind: .playlist, songsStayInLibrary: true)),

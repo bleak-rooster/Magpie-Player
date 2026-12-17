@@ -39,8 +39,8 @@ playlists at `/api/discover/playlists` (`forYou`, `categories`), `/links`, `/dee
 Control (never sent by the app): GET /__stub/ping, GET /__stub/log (the requests seen, newest last, as
 "METHOD /path" without the scenario prefix and without query), GET /__stub/shared (the user's own playlists and their
 songs), POST /__stub/reset, GET /__stub/restore-flows (round 37 A: flows deleted through `DELETE /api/playlists/flows/<id>`,
-which the status lists for one more read, come back), POST /__stub/seed-chart-flow (round 40 A3: `{"name": "Top Worldwide"}`
-puts an old chart playlist, source "Charts", in the user's own list, as a chart flow made before live charts).
+which the status lists for one more read, come back), GET /__stub/seed-chart-flow?name=Top%20Worldwide (round 40 A3: a GET so the UI test sends no verb of its own; 
+it puts an old chart playlist, source "Charts", in the user's own list, as a chart flow made before live charts).
 """
 import base64
 import hashlib
@@ -645,18 +645,13 @@ class Handler(BaseHTTPRequestHandler):
             with LOCK:
                 STATE["deleted_flows"] = {}
             return self.reply(200, {"ok": True})
-        if path == "/__stub/seed-chart-flow" and method == "POST":   # round 40 A3: an old chart flow (UI tests)
-            length = int(self.headers.get("Content-Length") or 0)
-            try:
-                seed = json.loads(self.rfile.read(length)) if length else {}
-            except ValueError:
-                seed = {}
-            name = str(seed.get("name") or "Top Worldwide") if isinstance(seed, dict) else "Top Worldwide"
+        if path == "/__stub/seed-chart-flow" and method == "GET":   # round 40 A3: an old chart flow (UI tests)
+            name = query.get("name") or "Top Worldwide"
             tracks = [{"artistName": f"Seed Artist {n}", "trackName": f"Seed Song {n}"} for n in range(1, 4)]
             with LOCK:
                 STATE["shared"][str(uuid.uuid4())] = {"name": name, "sourceName": "Charts", "tracks": clean_tracks(tracks)}
             return self.reply(200, {"ok": True})
-        if path == "/__stub/reset" and method == "POST":
+        if path == "/__stub/reset" and method in ("POST", "GET"):   # GET: round 40 A3's UI test sends no verb of its own
             with LOCK:
                 STATE.update(sessions={}, log=[], added={}, images={}, shared={}, deleted=[], failed=[], deleted_flows={})
             return self.reply(200, {"ok": True})

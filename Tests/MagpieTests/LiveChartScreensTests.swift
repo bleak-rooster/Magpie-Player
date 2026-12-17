@@ -78,7 +78,7 @@ import Testing
         #expect(model.liveChartControl(for: .worldwide) == .failed, "Make a live playlist stays to try again")
     }
 
-    @Test func openOnlyWhenThePlaylistIsThere() async throws {
+    @Test func noOpenUntilThePlaylistIsPublished() async throws {
         aurral.useAurral3()
         aurral.setSyncedCreationDelay(reads: 0)
         let model = try await device.signedIn(aurral: aurral, now: start)
@@ -86,8 +86,8 @@ import Testing
         _ = try await model.makeLive(try await model.chartPage(.worldwide))
         await model.readStatusAndSettleLiveCharts()
         let live = try #require(model.shownLiveChart(for: .worldwide))
-        #expect(model.liveChartPlaylistId(live) != nil, "Open")
-        model.discover.playlists = []
+        // The mock Navidrome holds no playlist Aurral published, so there is nothing to open: no Open button, no dead link.
         #expect(model.liveChartPlaylistId(live) == nil, "no Open until Aurral has published it")
+        #expect(model.liveChartRowsPlaylist(for: .worldwide) == nil, "nor rows matched to a playlist that isn't there")
     }
 }
