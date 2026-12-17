@@ -120,7 +120,7 @@ import Testing
         let (_, maker) = try await made()
         // The answer is lost after the playlist was made, and the playlists can't be read back either.
         rig.server.loseNextReply(to: "createPlaylist")
-        rig.unreadable.withLock { $0 = true }
+        rig.readsAllowed.withLock { $0 = 1 }   // the one before the send
         await maker.save()
         #expect(maker.saved == nil && maker.saveNotice == SmartPlaylistCopy.saveUnknown)
         // Save again while still unreadable: nothing is sent.
@@ -128,7 +128,7 @@ import Testing
         #expect(rig.library.inner.requests.filter { $0.url?.path.hasSuffix("/rest/createPlaylist") == true }.count == 1)
         #expect(maker.saved == nil)
         // Readable again: it is read back, found, and saved without a second send.
-        rig.unreadable.withLock { $0 = false }
+        rig.readsAllowed.withLock { $0 = nil }
         await maker.save()
         #expect(maker.saved == "Like Title s1")
         #expect(rig.library.inner.requests.filter { $0.url?.path.hasSuffix("/rest/createPlaylist") == true }.count == 1)

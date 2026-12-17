@@ -92,7 +92,6 @@ import Testing
         #expect(entry.phase == .ready && !entry.songs.isEmpty)
         #expect(model.audioMuseState.finding == .listening)
         // Every seed unknown is an answer too: nothing to suggest, said as such.
-        let model2 = try await SuggestionsRig().signedIn()
         let rig2 = SuggestionsRig()
         let m = try await rig2.signedIn()
         let p = rig2.playlist("pl1", songs: ["s1", "s2"])
@@ -100,7 +99,6 @@ import Testing
         let e = m.suggestionEntry(for: "pl1")
         await e.settle()
         #expect(e.phase == .none)
-        _ = model2
     }
 
     @Test func anOutageIsNotNoSuggestions() async throws {

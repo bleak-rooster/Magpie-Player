@@ -47,7 +47,8 @@ final class RoutingTransport: HTTPTransport, @unchecked Sendable {
     var gone: Set<String> = []
     /// Lookups that fail as an outage does.
     let broken = OSAllocatedUnfairLock(initialState: false)
-    let unreadable = OSAllocatedUnfairLock(initialState: false)
+    /// How many reads of the playlist list may still answer; nil: all. After that they fail as an outage does.
+    let readsAllowed = OSAllocatedUnfairLock<Int?>(initialState: nil)
     /// Native playlist rows: id → file path ("" none; nil unknown).
     let paths = OSAllocatedUnfairLock<[String: String?]>(initialState: [:])
     var model: AppModel!
@@ -80,7 +81,12 @@ final class RoutingTransport: HTTPTransport, @unchecked Sendable {
             return .init(status: 200, body: Self.ok(#""song":{"id":"\#(id)","title":"Title \#(id)","artist":"Artist \#(id)","album":"An Album","duration":200}"#))
         }
         t.stub(pathSuffix: "/rest/getPlaylists") { [self] _ in
-            if unreadable.withLock({ $0 }) { throw URLError(.timedOut) }
+            let allowed = readsAllowed.withLock { left -> Bool in
+                guard let have = left else { return true }
+                left = max(0, have - 1)
+                return have > 0
+            }
+            if !allowed { throw URLError(.timedOut) }
             let rows = server.ids.compactMap { id in server.list(id).map { l in
                 #"{"id":"\#(id)","name":"\#(l.name)",\#(FakePlaylistServer.ownerField(l))"readonly":\#(l.readonly),"songCount":\#(l.songs.count)}"#
             } }
