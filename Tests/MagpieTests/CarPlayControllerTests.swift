@@ -485,13 +485,20 @@ final class FakeCarInterface: CarPlayInterface {
         #expect(await eventually { FakeCarInterface.texts(car.topList) == ["Play", "Shuffle", "a1", "a2", "a3"] })
         let album = try #require(car.topList)
         car.tap("Play", in: album)
+        // Round 42 (D632): the car's Play follows the remembered Shuffle (on here), so it is a shuffled play.
+        #expect(await eventually { Set(model.player.queue.main.map(\.song.id)) == ["a1", "a2", "a3"] })
+        #expect(model.player.isShuffled && model.player.rememberedModes.shuffle)
+        #expect(car.presented.isEmpty, "the car never asks before replacing")
+
+        model.player.setShuffled(false)
+        car.tap("Play", in: album)
         #expect(await eventually { model.player.queue.main.map(\.song.id) == ["a1", "a2", "a3"] })
         #expect(model.player.queue.current?.song.id == "a1" && !model.player.isShuffled)
-        #expect(car.presented.isEmpty, "the car never asks before replacing")
 
         car.tap("Shuffle", in: album)
         #expect(await eventually { model.player.isShuffled })
         #expect(Set(model.player.queue.main.map(\.song.id)) == ["a1", "a2", "a3"])
+        #expect(!model.player.rememberedModes.shuffle, "the Shuffle row is one-off")
 
         car.pop(to: car.tabs!, animated: false, completion: nil)
         controller.perform(.open(.artist(id: "ar1", name: "A")))

@@ -576,11 +576,16 @@ extension PlayerTests {
         #expect(player.queue.current?.song.id == "1")
     }
 
-    @Test func playingNewSongsClearsShuffle() {
+    /// Round 42 (D630, D631) replaces "playing new songs clears shuffle": Shuffle is remembered, so a new play keeps it
+    /// until the Shuffle control turns it off.
+    @Test func playingNewSongsKeepsTheRememberedShuffle() {
         let player = makePlayer()
         player.play([Self.song("1"), Self.song("2")], startAt: 0)
         player.setShuffled(true, seed: 1)
         player.play([Self.song("3")], startAt: 0)
+        #expect(player.isShuffled)
+        player.setShuffled(false)
+        player.play([Self.song("4")], startAt: 0)
         #expect(!player.isShuffled)
     }
 }
