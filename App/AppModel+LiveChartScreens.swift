@@ -32,7 +32,8 @@ extension AppModel {
     /// migration sheet unanswered. The app itself never calls this.
     nonisolated static func forgetLiveChartMemory(_ defaults: UserDefaults) {
         for key in defaults.dictionaryRepresentation().keys
-        where key.hasPrefix(liveChartConsentKeyPrefix) || key.hasPrefix(liveChartsMadeHereKeyPrefix) {
+        where key.hasPrefix(liveChartConsentKeyPrefix) || key.hasPrefix(liveChartsMadeHereKeyPrefix)
+            || key.hasPrefix(aurralPlaylistPlacementKeyPrefix) {   // where Aurral playlists show: a test's choice isn't the next one's
             defaults.removeObject(forKey: key)
         }
     }

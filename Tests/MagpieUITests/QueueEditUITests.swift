@@ -179,7 +179,7 @@ final class QueueEditUITests: XCTestCase {
         XCTAssertTrue(later.allSatisfy { $0 == 0 }, "\(moment): delete controls after Done: \(later)")
     }
 
-    /// A song playing, 3 in Up Next and at least 5 after them. In Edit, Up Next's songs are deleted one by one (it shrinks,
+    /// A song paused, 3 in Up Next and at least 5 after them. In Edit, Up Next's songs are deleted one by one (it shrinks,
     /// then empties: its placeholder would appear), the list is scrolled away and back, and Edit / Done are cycled fast.
     /// After the last Done, no delete control shows, sampled every 0.25 s; while editing, every row keeps exactly one.
     @MainActor func testEditSurvivesTheQueueChanging() throws {
@@ -199,6 +199,15 @@ final class QueueEditUITests: XCTestCase {
         firstTrack.tap()
         let mini = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Now playing:")).firstMatch
         XCTAssertTrue(mini.waitForExistence(timeout: 15))
+        // Paused first: the dev stack's songs last about 12 s, so a playing one ends mid-test and the next takes a row from
+        // Up Next (rightly). `testEditDoesNotFlicker` covers Edit while a song plays.
+        // The bar under the tabs has a full and a compact form; only the one on screen can be pressed.
+        let shown = { (label: String) in app.buttons.matching(NSPredicate(format: "label == %@", label)).allElementsBoundByIndex.first { $0.isHittable } }
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in shown("Pause") != nil }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed, "the mini player's Pause")
+        shown("Pause")?.tap()
+        let paused = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in shown("Pause") == nil }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [paused], timeout: 5), .completed, "paused")
         for _ in 0..<5 { trackMenu(app, 0, "Add to queue") }   // at least 5 later songs, whatever the album's length
         for _ in 0..<3 { trackMenu(app, 0, "Play next") }      // 3 in Up Next
         for _ in 0..<3 where !app.buttons["np-play-pause"].exists {
