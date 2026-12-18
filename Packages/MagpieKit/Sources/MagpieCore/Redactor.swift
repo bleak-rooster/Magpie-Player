@@ -13,7 +13,7 @@ public enum Redactor {
         guard var c = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return "<url>" }
         c.user = nil
         c.password = nil
-        guard let items = c.percentEncodedQueryItems, !items.isEmpty else { return c.string ?? "<url>" }
+        guard let items = c.percentEncodedQueryItems, !items.isEmpty else { return sanitize(text: c.string ?? "<url>") }
         // Built by hand: URLComponents would percent-encode the mask.
         c.percentEncodedQueryItems = nil
         let query = items.map { item -> String in
@@ -21,12 +21,22 @@ public enum Redactor {
             if item.value != nil, queryKeys.contains(name.lowercased()) { return "\(item.name)=\(mask)" }
             return item.value.map { "\(item.name)=\($0)" } ?? item.name
         }.joined(separator: "&")
-        return (c.string ?? "<url>") + "?" + query
+        return sanitize(text: (c.string ?? "<url>") + "?" + query)
+    }
+
+    /// Round 43 I1 (owner, 2026-12-18; D655): a Magpie server's device token, browser session, library key or invite
+    /// code (`mgp[dsli]_` and exactly 43 base64url characters), wherever it stands in a URL, a header or a line of text.
+    static let magpieToken = try? NSRegularExpression(pattern: "(?<![A-Za-z0-9_-])mgp[dsli]_[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])")
+
+    /// `text` with every Magpie server token masked (D655).
+    public static func sanitize(text: String) -> String {
+        guard let magpieToken, text.contains("mgp") else { return text }
+        return magpieToken.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: mask)
     }
 
     public static func sanitize(headers: [String: String]) -> [String: String] {
         headers.reduce(into: [:]) { out, pair in
-            out[pair.key] = headerKeys.contains(pair.key.lowercased()) ? mask : pair.value
+            out[pair.key] = headerKeys.contains(pair.key.lowercased()) ? mask : sanitize(text: pair.value)
         }
     }
 }
