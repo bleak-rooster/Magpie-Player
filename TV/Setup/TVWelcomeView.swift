@@ -4,6 +4,8 @@ import SwiftUI
 /// from your iPhone" (Q4) is deferred, so its button isn't shown (no dead buttons). The Magpie mark is a placeholder
 /// symbol until Round 32 T5 renders the TV's artwork.
 struct TVWelcomeView: View {
+    @Environment(TVModel.self) private var model   // Round 43 I4
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 40) {
@@ -20,6 +22,12 @@ struct TVWelcomeView: View {
                     .font(.headline)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
+                // Round 43 I4 (D677): signed out by the Magpie server: §6's notice, text and a symbol.
+                if let notice = model.hubState.notice {
+                    Label(notice, systemImage: "person.crop.circle.badge.exclamationmark")
+                        .font(.headline)
+                        .accessibilityIdentifier("tv-hub-signed-out")
+                }
                 NavigationLink {
                     TVSignInView()
                 } label: {

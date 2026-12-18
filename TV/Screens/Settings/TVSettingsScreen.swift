@@ -9,22 +9,39 @@ import TVCore
 struct TVSettingsScreen: View {
     @Environment(TVModel.self) private var model
     @State private var offering: TVSnapshotOffer?
+    @State private var moving = false   // Round 43 I4 (D678): Move to a Magpie server
 
     var body: some View {
         let settings = model.settings
         NavigationStack {
             List {
-                if settings.signInRefused {
+                // Round 43 I4 (D680): through a Magpie server, a refused library sign-in is the server's to fix.
+                if let hub = model.hubMode, settings.signInRefused || model.hubState.libraryMissing {
+                    Section {
+                        Label(TVHubCopy.setUpThere, systemImage: "person.crop.circle.badge.exclamationmark")
+                            .accessibilityIdentifier("tv-hub-set-up-there")
+                    } header: { Text(TVHubCopy.signedInAs(hub.username)) }
+                } else if settings.signInRefused {
                     Section { TVSignInAgainView() }
                 }
                 Section {
-                    NavigationLink { TVAccountScreen() } label: {
-                        TVSettingsRow(title: accountTitle, value: signedInLine)
+                    if let hub = model.hubMode {   // Round 43 I4 (D679): Magpie server first, in its place
+                        NavigationLink { TVHubAccountScreen() } label: {
+                            TVSettingsRow(title: TVHubCopy.settingsTitle, value: TVHubCopy.signedInAs(hub.username))
+                        }
+                        .accessibilityIdentifier("tv-settings-hub")
+                    } else {
+                        NavigationLink { TVAccountScreen() } label: {
+                            TVSettingsRow(title: accountTitle, value: signedInLine)
+                        }
+                        .accessibilityIdentifier("tv-settings-account")
                     }
-                    .accessibilityIdentifier("tv-settings-account")
                     // Round 33 A1 (owner, 2026-12-08, R4; D514): Aurral beside Navidrome (an Aurral library isn't on
                     // the TV this round: no row there, so nothing is dead).
-                    if model.session?.source == .navidrome {
+                    if model.hubMode != nil, model.session?.source == .navidrome {   // Round 43 I4 (D680)
+                        TVHubServiceRow(title: TVDiscoverCopy.settingsTitle, state: model.hubState.services[.aurral])
+                            .accessibilityIdentifier("tv-settings-aurral-hub")
+                    } else if model.session?.source == .navidrome {
                         NavigationLink { TVAurralScreen() } label: {
                             TVSettingsRow(title: TVDiscoverCopy.settingsTitle, value: aurralValue)
                         }
@@ -43,6 +60,17 @@ struct TVSettingsScreen: View {
                 }
                 countPlaysSection(settings)
                 yourSettingsSection(settings)
+                // Round 43 I4 (owner answer 7, D678): signed in directly, the move to a Magpie server.
+                if model.hubMode == nil {
+                    Section {
+                        Button { moving = true } label: {
+                            Label(TVHubCopy.moveRow, systemImage: "arrow.right.circle")
+                        }
+                        .accessibilityIdentifier("tv-settings-move-to-hub")
+                    } footer: {
+                        Text(TVHubCopy.moveLine)
+                    }
+                }
                 Section {
                     TVSettingsRow(title: "About", value: TVSettingsScreen.version)
                         .accessibilityElement(children: .combine)
@@ -55,6 +83,7 @@ struct TVSettingsScreen: View {
         .sheet(item: $offering) { found in
             TVSettingsOfferView(offer: found)
         }
+        .sheet(isPresented: $moving) { TVHubMoveView() }   // Round 43 I4
     }
 
     @ViewBuilder

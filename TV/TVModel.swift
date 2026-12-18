@@ -1,4 +1,5 @@
 import Foundation
+import HubKit
 import MagpieCore
 import NavidromeKit
 import Observation
@@ -35,6 +36,12 @@ final class TVModel {
 
     let store: TVSessionStoring
     let transport: HTTPTransport
+    // Round 43 I4 (owner, 2026-12-18; D675–D681): the Magpie server (TV/Hub/TVModel+Hub.swift). `transport` is this
+    // wrapper: inactive (byte for byte today's) until the TV signs in to a Magpie server.
+    let hubTransport: HubTransport
+    let hubStore: TVHubStoring
+    let hubState = TVHubState()
+    // Round 43 I4 end
     let consent: PlainHTTPConsent
     /// R32T01 fix round 1 (M5): where a sign-out that couldn't clear the Keychain is remembered (`TVSessionClear`).
     let defaults: UserDefaults
@@ -51,9 +58,13 @@ final class TVModel {
     init(store: TVSessionStoring = TVSessionStore.standard,
          transport: HTTPTransport = URLSessionTransport(),
          defaults: UserDefaults = .standard,
-         aurralStore: TVAurralStoring? = nil) {   // Round 33 A1: else the sign-in store, when it keeps Aurral's too
+         aurralStore: TVAurralStoring? = nil,   // Round 33 A1: else the sign-in store, when it keeps Aurral's too
+         hubStore: TVHubStoring? = nil) {   // Round 43 I4: else the sign-in store, when it keeps the Magpie server's too
         self.store = store
-        self.transport = transport
+        let hub = HubTransport(transport)   // Round 43 I4 (D677)
+        hubTransport = hub
+        self.transport = hub
+        self.hubStore = hubStore ?? (store as? TVHubStoring) ?? TVMemoryHubStore()
         self.defaults = defaults
         consent = PlainHTTPConsent(defaults: defaults)
         // Round 33 A1 (D514): the TV's own Keychain (beside the music server's sign-in) and the TV's own transport.
@@ -78,8 +89,10 @@ final class TVModel {
             return paths
         }
         // R34D1 fix round 1 (F2, F7): the user's own plain playlists and kept tiles are told by the music server's owner.
-        discover.navidromeUsername = { [weak self] in self?.session?.credentials.username }
+        // Round 43 I4: through a Magpie server, the user's own name on the music server (its account answer's).
+        discover.navidromeUsername = { [weak self] in self?.hubState.saved?.library?.username ?? self?.session?.credentials.username }
         aurral.isWanted = { [weak self] in self?.phase == .signedIn && self?.session?.source == .navidrome }   // A1 fix round 1 (S-L3)
+        hub.setOnSignedOut { [weak self] _ in Task { @MainActor in self?.hubSignedOut() } }   // Round 43 I4
         restore()
     }
 
@@ -94,20 +107,30 @@ final class TVModel {
         if !defaults.bool(forKey: Self.installedKey) {
             TVSessionClear.clear(store, defaults: defaults)
             aurralRestore(nil)   // Round 33 A1 (D514): the reinstall clear forgets Aurral's sign-in too
+            forgetHubForReinstall()   // Round 43 I4: and the Magpie server's
             defaults.set(true, forKey: Self.installedKey)
             return
         }
+        // Round 43 I4 (D677): a Magpie server item wins; the direct sign-in beside it stays unused (D-P27).
+        if !defaults.bool(forKey: TVSessionClear.pendingKey), restoreHub() { return }
         guard let saved = TVSessionClear.restore(store, defaults: defaults) else { aurralRestore(nil); return }
+        _ = openDirect(saved)
+    }
+
+    /// A direct sign-in opens: at launch, and Round 43 I4's "Sign in directly instead". False (nothing sent, the form
+    /// filled in) for a public plain-http address without this TV's "Send Anyway".
+    func openDirect(_ saved: TVSavedSession) -> Bool {
         let rules = TVAddressRules.phone(consent: consent)
         if saved.endpoint.bases.contains(where: { rules.needsConsent($0, saved.source) }) {
             consentSource = saved.source
             signInPrefill = TVSignInPrefill(source: saved.source, address: saved.endpoint.bases[0].absoluteString,
                                             username: saved.credentials.username)
             aurralRestore(nil)   // Round 33 A1: the typed sign-in that follows starts without Aurral
-            return
+            return false
         }
         apply(saved, client: saved.makeClient(transport: transport))
         aurralRestore(saved)   // Round 33 A1
+        return true
     }
 
     // MARK: - Round 33 A1 (owner, 2026-12-08, R4; D514)
@@ -134,6 +157,7 @@ final class TVModel {
         consentSource = form.source
         let result = try await TVSignIn(transport: transport, store: store, rules: .phone(consent: consent)).signIn(form)
         TVSessionClear.saved(defaults: defaults)
+        forgetHubPrefill()   // Round 43 I4: a Magpie server item kept for its form goes
         aurral.signOut()   // Round 33 A1 (D514): a typed sign-in starts without Aurral (another account's never carries over)
         discover.sessionChanged()   // Round 33 A1
         apply(result.session, client: result.client)
@@ -152,9 +176,15 @@ final class TVModel {
     /// R32T01 fix round 1 (M5): signed out on screen even when the Keychain refuses the delete; the next launch
     /// finishes it (`TVSessionClear`).
     func signOut() {
+        leaveHubForSignOut()   // Round 43 I4 (D-P10, D-P27): a Magpie server's sign-out is a full one
         TVSessionClear.clear(store, defaults: defaults)
         aurral.signOut()   // Round 33 A1 (D514): Aurral goes with the account, as the phone's `forgetDiscover`
         discover.sessionChanged()   // Round 33 A1
+        leaveSession()
+    }
+
+    /// Round 43 I4: the account leaves the screens and the music stops (Sign out, and signed out by a Magpie server).
+    func leaveSession() {
         session = nil
         client = nil
         phase = .signedOut
@@ -163,7 +193,7 @@ final class TVModel {
         settings.sessionChanged(nil, client: nil)   // Round 32 T4 hook: nothing of the account is counted or offered
     }
 
-    private func apply(_ saved: TVSavedSession, client: NavidromeClient) {
+    func apply(_ saved: TVSavedSession, client: NavidromeClient) {   // Round 43 I4: TVModel+Hub too
         session = saved
         signInPrefill = nil   // H2: the sign-in the server took replaces the one awaiting consent
         self.client = client
