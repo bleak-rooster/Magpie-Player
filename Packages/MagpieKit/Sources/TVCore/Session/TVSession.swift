@@ -24,6 +24,10 @@ public struct TVSavedSession: Codable, Sendable {
     public var source: TVLibrarySource
     public var endpoint: ServerEndpoint
     public var credentials: NavidromeCredentials
+    /// Round 43 I4 (owner answer 7, D-P23; D678): through a Magpie server after the "same library" proof, the direct
+    /// account's key, so the TV's per-account settings stay where they were (`TVAccountScope`). Never set on a direct
+    /// sign-in, so a saved one encodes byte for byte as before.
+    public var accountScopeOverride: String?
 
     public init(source: TVLibrarySource, endpoint: ServerEndpoint, credentials: NavidromeCredentials) {
         self.source = source; self.endpoint = endpoint; self.credentials = credentials
