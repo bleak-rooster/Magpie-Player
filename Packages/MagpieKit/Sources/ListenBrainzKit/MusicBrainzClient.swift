@@ -71,12 +71,17 @@ public actor MusicBrainzClient {
     let transport: HTTPTransport
     let userAgent: String
     let limiter: RateLimiter
+    /// Round 43 I1 (owner, 2026-12-18; D656, plan D-P18): `base`, or in Magpie server mode `<hub>/hub/ext/musicbrainz`
+    /// (the server keeps MusicBrainz's one a second for every user). Nil when a hub base given can't make one: nothing
+    /// is sent then, never today's host in its place.
+    let root: URL?
 
     public init(transport: HTTPTransport, userAgent: String,
-                limiter: RateLimiter = RateLimiter(perSecond: 1)) {
+                limiter: RateLimiter = RateLimiter(perSecond: 1), hubBase: URL? = nil) {
         self.transport = transport
         self.userAgent = userAgent
         self.limiter = limiter
+        self.root = hubBase.map { ServerEndpoint(bases: [$0]).url($0, path: "hub/ext/musicbrainz") } ?? Self.base
     }
 
     /// The recording with its releases. Round 19: a lookup lists at most 25 releases, and a hit is on dozens (Espresso:
@@ -140,8 +145,8 @@ public actor MusicBrainzClient {
 
     /// One GET, spaced by the limiter; a 503 is waited out (`busyRetries`, 1.5 s, then 3 s) before it is thrown.
     private func get(_ path: String, _ query: [URLQueryItem]) async throws -> Data {
-        guard let url = ServerEndpoint(bases: [Self.base]).url(
-            Self.base, path: path, query: query + [URLQueryItem(name: "fmt", value: "json")]) else { throw URLError(.badURL) }
+        guard let root, let url = ServerEndpoint(bases: [root]).url(
+            root, path: path, query: query + [URLQueryItem(name: "fmt", value: "json")]) else { throw URLError(.badURL) }
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.setValue(userAgent, forHTTPHeaderField: "User-Agent")

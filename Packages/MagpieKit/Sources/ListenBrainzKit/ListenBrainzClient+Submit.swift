@@ -49,7 +49,7 @@ extension ListenBrainzClient {
         guard !listens.isEmpty, !tooMany, !wrongCount else { throw ListenBrainzError.http(status: 413) }
         // `single` and `import` must say when each listen happened; the router always does, this is the backstop.
         if type != .playingNow, listens.contains(where: { $0.listenedAt == nil }) { throw ListenBrainzError.invalidListen }
-        guard let url = ServerEndpoint(bases: [Self.apiBase]).url(Self.apiBase, path: "1/submit-listens") else {
+        guard let apiRoot, let url = ServerEndpoint(bases: [apiRoot]).url(apiRoot, path: "1/submit-listens") else {
             throw URLError(.badURL)
         }
         let payload = listens.map { listen -> [String: Any] in

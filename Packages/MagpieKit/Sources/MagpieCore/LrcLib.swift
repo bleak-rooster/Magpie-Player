@@ -26,13 +26,20 @@ public actor LrcLib {
     /// A title, artist or album longer than this is cut (the query stays small).
     static let maxFieldLength = 300
 
+    /// Round 43 I1 (owner, 2026-12-18; D656, plan D-P18): in Magpie server mode the one route is the server's
+    /// `<hub>/hub/ext/lrclib/api/get` (http or https, the hub's own); nil for a hub that isn't a web address.
+    public static func getURL(hubBase: URL) -> URL? {
+        guard let scheme = hubBase.scheme?.lowercased(), scheme == "https" || scheme == "http" else { return nil }
+        return ServerEndpoint(bases: [hubBase]).url(hubBase, path: "hub/ext/lrclib/api/get")
+    }
+
     /// No personal identifier: the app and its version only.
     public static func userAgent(version: String) -> String { "Magpie/\(version)" }
 
     /// The one request LRCLIB is ever sent; nil without a title or an artist. `duration` goes in whole seconds, only
-    /// when 1–3600; the album only when it has words.
+    /// when 1–3600; the album only when it has words. `getURL`: LRCLIB's own, or the Magpie server's route to it (D656).
     public static func request(title: String, artist: String, album: String?, duration: TimeInterval?,
-                               userAgent: String) -> URLRequest? {
+                               userAgent: String, getURL: URL = LrcLib.getURL) -> URLRequest? {
         func field(_ s: String?) -> String? {
             guard let s = s?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty else { return nil }
             return String(s.prefix(maxFieldLength))
@@ -48,7 +55,8 @@ public actor LrcLib {
         components.queryItems = items
         // A literal "+" would read as a space on the other side.
         components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
-        guard let url = components.url, url.scheme == "https", url.host() == getURL.host(), url.path == getURL.path else {
+        guard let url = components.url, let scheme = url.scheme, scheme == "https" || scheme == "http", scheme == getURL.scheme,
+              url.host() == getURL.host(), url.port == getURL.port, url.path == getURL.path else {
             return nil
         }
         var request = URLRequest(url: url)
@@ -63,19 +71,23 @@ public actor LrcLib {
 
     private let transport: HTTPTransport
     private let userAgent: String
+    /// LRCLIB's route, or the Magpie server's (D656); nil when a hub base given can't make one (nothing is sent).
+    private let routeURL: URL?
     private let now: @Sendable () -> Date
     /// Set by a 429: nothing is sent before it.
     private var blockedUntil: Date?
 
-    public init(transport: HTTPTransport, userAgent: String, now: @escaping @Sendable () -> Date = Date.init) {
+    /// `hubBase`: Round 43 I1 (D656): a Magpie server, which asks LRCLIB for the phone. Nil: LRCLIB itself, as before.
+    public init(transport: HTTPTransport, userAgent: String, hubBase: URL? = nil, now: @escaping @Sendable () -> Date = Date.init) {
         self.transport = transport; self.userAgent = userAgent; self.now = now
+        self.routeURL = hubBase.map { Self.getURL(hubBase: $0) } ?? Self.getURL
     }
 
     /// LRCLIB's lyrics for the song, or nil (not found, held off by a 429, or any failure).
     public func get(title: String, artist: String, album: String?, duration: TimeInterval?) async -> FoundLyrics? {
         if let blockedUntil, now() < blockedUntil { return nil }
-        guard let request = Self.request(title: title, artist: artist, album: album, duration: duration,
-                                         userAgent: userAgent) else { return nil }
+        guard let routeURL, let request = Self.request(title: title, artist: artist, album: album, duration: duration,
+                                                       userAgent: userAgent, getURL: routeURL) else { return nil }
         let data: Data, response: HTTPURLResponse
         do {
             (data, response) = try await transport.send(request, maxBytes: Self.maxResponseBytes)

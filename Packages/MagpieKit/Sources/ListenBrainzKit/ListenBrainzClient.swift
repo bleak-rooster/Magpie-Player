@@ -34,19 +34,33 @@ public struct ListenBrainzClient: Sendable {
     let limiter: RateLimiter?
     /// Sent as `submission_client_version`. The app passes `AppModel.marketingVersion`; the package holds no literal.
     public let clientVersion: String
+    /// Round 43 I1 (owner, 2026-12-18; D656, plan D-P18): where the labs and api calls go: today's hosts, or in Magpie
+    /// server mode `<hub>/hub/ext/labs` and `<hub>/hub/ext/listenbrainz`. Nil when a hub base given can't make one (then
+    /// nothing is sent: never today's host in its place).
+    let labsRoot: URL?
+    let apiRoot: URL?
 
     /// `token` is only ever attached to `api.listenbrainz.org` requests. Labs gets no credentials (A9).
     /// - Parameters:
     ///   - apiTimeout: the deadline of each `api.listenbrainz.org` call ("Made for you" degrades silently, like search).
     ///   - limiter: spaces the `api.listenbrainz.org` calls (shared app-wide). Labs search never waits on it.
+    ///   - hubBase: Round 43 I1 (D656): a Magpie server; the calls go through its fixed outside services, and the token
+    ///     the app gives is its placeholder (the server injects the user's own). Nil: today's hosts, byte for byte.
     public init(transport: HTTPTransport, token: String?, labsTimeout: TimeInterval = 5, apiTimeout: TimeInterval = 5,
-                limiter: RateLimiter? = nil, clientVersion: String = "unknown") {
+                limiter: RateLimiter? = nil, clientVersion: String = "unknown", hubBase: URL? = nil) {
         self.transport = transport
         self.token = (token?.isEmpty == false) ? token : nil
         self.labsTimeout = labsTimeout
         self.apiTimeout = apiTimeout
         self.limiter = limiter
         self.clientVersion = clientVersion
+        if let hubBase {
+            labsRoot = ServerEndpoint(bases: [hubBase]).url(hubBase, path: "hub/ext/labs")
+            apiRoot = ServerEndpoint(bases: [hubBase]).url(hubBase, path: "hub/ext/listenbrainz")
+        } else {
+            labsRoot = Self.labsBase
+            apiRoot = Self.apiBase
+        }
     }
 
     // MARK: - Labs recording search (no token, 5 s)
@@ -54,8 +68,8 @@ public struct ListenBrainzClient: Sendable {
     public func searchRecordings(_ q: String, limit: Int = 15) async throws -> [ExternalRecording] {
         let query = q.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty, limit > 0 else { return [] }
-        guard let url = ServerEndpoint(bases: [Self.labsBase])
-            .url(Self.labsBase, path: "recording-search/json", query: [URLQueryItem(name: "query", value: query)]) else {
+        guard let labsRoot, let url = ServerEndpoint(bases: [labsRoot])
+            .url(labsRoot, path: "recording-search/json", query: [URLQueryItem(name: "query", value: query)]) else {
             throw URLError(.badURL)
         }
         var request = URLRequest(url: url)
@@ -101,7 +115,7 @@ public struct ListenBrainzClient: Sendable {
 
     /// A GET to `api.listenbrainz.org` with the token (when set), spaced by the limiter, within `apiTimeout`.
     func api(_ path: String, query: [URLQueryItem] = []) async throws -> Data {
-        guard let url = ServerEndpoint(bases: [Self.apiBase]).url(Self.apiBase, path: path, query: query) else {
+        guard let apiRoot, let url = ServerEndpoint(bases: [apiRoot]).url(apiRoot, path: path, query: query) else {
             throw URLError(.badURL)
         }
         var request = URLRequest(url: url)

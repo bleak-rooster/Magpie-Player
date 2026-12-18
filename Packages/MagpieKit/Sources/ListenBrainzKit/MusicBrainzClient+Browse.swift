@@ -83,8 +83,8 @@ extension MusicBrainzClient {
 
     private func browse<T: Decodable>(_ query: [URLQueryItem]) async throws -> T {
         try await limiter.wait()
-        guard let url = ServerEndpoint(bases: [Self.base]).url(
-            Self.base, path: "ws/2/release", query: query + [URLQueryItem(name: "fmt", value: "json")]) else {
+        guard let root, let url = ServerEndpoint(bases: [root]).url(
+            root, path: "ws/2/release", query: query + [URLQueryItem(name: "fmt", value: "json")]) else {
             throw URLError(.badURL)
         }
         var request = URLRequest(url: url)
