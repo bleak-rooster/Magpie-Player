@@ -76,6 +76,23 @@ public struct SuggestionSets: Sendable, Equatable {
         if !sets.isEmpty { shown = (shown + 1) % sets.count }
     }
 
+    /// Round 43 (owner, 2026-12-18: "when a song is added from the suggested at the bottom of a playlist, it should be
+    /// removed from there and be replaced by another suggestion that isn't in that playlist"; D695): every song `playlist`
+    /// holds now, by its id or by its name (another copy), leaves the reserve and every set, not only the one shown, and
+    /// what takes a place is never one it holds (the reserve is cleared of them first). The sets were made against the
+    /// playlist as it was then; an add from here or elsewhere, or another copy, makes that stale. Returns the ids taken out.
+    @discardableResult
+    public mutating func leaveOut(_ playlist: [SimilarSong]) -> [String] {
+        let held = TakenSongs(playlist, barred: [])
+        var gone = reserve.filter(held.holds).map(\.id)
+        reserve.removeAll(where: held.holds)
+        for song in sets.joined() where held.holds(song) {
+            gone.append(song.id)
+            takeOut(song.id)
+        }
+        return gone
+    }
+
     /// Takes `id` out (added to the playlist, or not in the library after all): the next unused song takes its place in
     /// its set, and no other set changes. A set left empty goes.
     public mutating func takeOut(_ id: String) {
