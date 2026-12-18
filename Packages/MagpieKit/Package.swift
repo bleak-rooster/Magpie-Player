@@ -103,7 +103,7 @@ let package = Package(
         .testTarget(name: "HubKitTests",
                     dependencies: ["HubKit", "MagpieCore", "MagpieTestSupport", "NavidromeKit", "AurralKit", "AudioMuseKit",
                                    "LidarrKit", "SlskdKit", "ListenBrainzKit"],
-                    resources: [.copy("Fixtures")]),
+                    resources: [.copy("Fixtures"), .copy("Calls")]),
         .testTarget(name: "TVCoreTests", dependencies: ["TVCore", "NavidromeKit", "MagpieCore", "MagpieTestSupport", "AurralKit"]),
     ],
     swiftLanguageModes: [.v6]

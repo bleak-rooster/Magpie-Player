@@ -14,6 +14,7 @@ import MagpieTestSupport
 
     static func request(_ url: String, method: String = "GET", headers: [String: String] = [:]) -> URLRequest {
         var r = URLRequest(url: URL(string: url)!)
+        // G1 allowlist: hub transport test (handed to MockTransport; nothing leaves the process)
         r.httpMethod = method
         for (k, v) in headers { r.setValue(v, forHTTPHeaderField: k) }
         return r

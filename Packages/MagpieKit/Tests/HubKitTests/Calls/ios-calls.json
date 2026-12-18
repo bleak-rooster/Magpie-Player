@@ -1,0 +1,1747 @@
+{
+  "about": "Round 43 I1 (D657): every call the iOS and tvOS apps' clients may send through a Magpie server, per kind, made from MagpieKit's tables (HubKitTests.IOSCallsFixtureTests checks it against them). Paths are relative to /hub/<kind>/ (ext: /hub/<kind>/). query: the names a call may carry; [\"*\"]: that call's own parameters (Subsonic methods, Lidarr reads), the client's credentials being stripped by the server. Writes carry the body sample the iOS tests use.",
+  "version": 1,
+  "calls": [
+    {
+      "kind": "navidrome",
+      "method": "GET",
+      "pattern": "rest/ping",
+      "query": [
+        "*"
+      ],
+      "source": "NavidromeClient"
+    },
+    {
+      "kind": "navidrome",
+      "method": "GET",
+      "pattern": "rest/getUser",
+      "query": [
+        "*"
+      ],
+      "source": "NavidromeClient"
+    },
+    {
+      "kind": "navidrome",
+      "method": "GET",
+      "pattern": "rest/getMusicFolders",
+      "query": [
+        "*"
+      ],
+      "source": "NavidromeClient"
+    },
+    {
+      "kind": "navidrome",
+      "method": "GET",
+      "pattern": "rest/getScanStatus",
+      "query": [
+        "*"
+      ],
+      "source": "NavidromeClient"
+    },
+    {
+      "kind": "navidrome",
+      "method": "GET",
+      "pattern": "rest/getOpenSubsonicExtensions",
+      "query": [
+        "*"
+      ],
+      "source": "NavidromeClient"
+    },
+    {
+      "kind": "navidrome",
+      "method": "GET",
+      "pattern": "rest/getArtists",
+      "query": [
+        "*"
+      ],
+      "source": "NavidromeClient"
+    },
+    {
+      "kind": "navidrome",
+      "method": "GET",
+      "pattern": "rest/getArtist",
+      "query": [
+        "*"
+      ],
+      "source": "NavidromeClient"
+    },
+    {
+      "kind": "navidrome",
+      "method": "GET",
+      "pattern": "rest/getAlbum",
+      "query": [
+        "*"
+      ],
+      "source": "NavidromeClient"
+    },
+    {
+      "kind": "navidrome",
+      "method": "GET",
+      "pattern": "rest/getAlbumList2",
+      "query": [
+        "*"
+      ],
+      "source": "NavidromeClient"
+    },
+    {
+      "kind": "navidrome",
+      "method": "GET",
+      "pattern": "rest/getSong",
+      "query": [
+        "*"
+      ],
+      "source": "NavidromeClient"
+    },
+    {
+      "kind": "navidrome",
+      "method": "GET",
+      "pattern": "rest/getRandomSongs",
+      "query": [
+        "*"
+      ],
+      "source": "NavidromeClient"
+    },
+    {
+      "kind": "navidrome",
+      "method": "GET",
+      "pattern": "rest/getGenres",
+      "query": [
+        "*"
+      ],
+      "source": "NavidromeClient"
+    },
+    {
+      "kind": "navidrome",
+      "method": "GET",
+      "pattern": "rest/getSongsByGenre",
+      "query": [
+        "*"
+      ],
+      "source": "NavidromeClient"
+    },
+    {
+      "kind": "navidrome",
+      "method": "GET",
+      "pattern": "rest/search3",
+      "query": [
+        "*"
+      ],
+      "source": "NavidromeClient"
+    },
+    {
+      "kind": "navidrome",
+      "method": "GET",
+      "pattern": "rest/getPlaylists",
+      "query": [
+        "*"
+      ],
+      "source": "NavidromeClient"
+    },
+    {
+      "kind": "navidrome",
+      "method": "GET",
+      "pattern": "rest/getPlaylist",
+      "query": [
+        "*"
+      ],
+      "source": "NavidromeClient"
+    },
+    {
+      "kind": "navidrome",
+      "method": "GET",
+      "pattern": "rest/getStarred2",
+      "query": [
+        "*"
+      ],
+      "source": "NavidromeClient"
+    },
+    {
+      "kind": "navidrome",
+      "method": "GET",
+      "pattern": "rest/getTopSongs",
+      "query": [
+        "*"
+      ],
+      "source": "NavidromeClient"
+    },
+    {
+      "kind": "navidrome",
+      "method": "GET",
+      "pattern": "rest/getSimilarSongs2",
+      "query": [
+        "*"
+      ],
+      "source": "NavidromeClient"
+    },
+    {
+      "kind": "navidrome",
+      "method": "GET",
+      "pattern": "rest/getLyricsBySongId",
+      "query": [
+        "*"
+      ],
+      "source": "NavidromeClient"
+    },
+    {
+      "kind": "navidrome",
+      "method": "GET",
+      "pattern": "rest/getCoverArt",
+      "query": [
+        "*"
+      ],
+      "source": "NavidromeClient",
+      "note": "media read: u,t,s library-key token accepted"
+    },
+    {
+      "kind": "navidrome",
+      "method": "GET",
+      "pattern": "rest/stream",
+      "query": [
+        "*"
+      ],
+      "source": "NavidromeClient",
+      "note": "media read: u,t,s library-key token accepted"
+    },
+    {
+      "kind": "navidrome",
+      "method": "GET",
+      "pattern": "rest/download",
+      "query": [
+        "*"
+      ],
+      "source": "NavidromeClient",
+      "note": "media read: u,t,s library-key token accepted"
+    },
+    {
+      "kind": "navidrome",
+      "method": "GET",
+      "pattern": "rest/scrobble",
+      "query": [
+        "*"
+      ],
+      "source": "NavidromeClient"
+    },
+    {
+      "kind": "navidrome",
+      "method": "GET",
+      "pattern": "rest/star",
+      "query": [
+        "*"
+      ],
+      "source": "NavidromeClient"
+    },
+    {
+      "kind": "navidrome",
+      "method": "GET",
+      "pattern": "rest/unstar",
+      "query": [
+        "*"
+      ],
+      "source": "NavidromeClient"
+    },
+    {
+      "kind": "navidrome",
+      "method": "GET",
+      "pattern": "rest/createPlaylist",
+      "query": [
+        "*"
+      ],
+      "source": "NavidromeClient"
+    },
+    {
+      "kind": "navidrome",
+      "method": "GET",
+      "pattern": "rest/updatePlaylist",
+      "query": [
+        "*"
+      ],
+      "source": "NavidromeClient"
+    },
+    {
+      "kind": "navidrome",
+      "method": "GET",
+      "pattern": "rest/deletePlaylist",
+      "query": [
+        "*"
+      ],
+      "source": "NavidromeClient"
+    },
+    {
+      "kind": "navidrome",
+      "method": "GET",
+      "pattern": "rest/startScan",
+      "query": [
+        "*"
+      ],
+      "source": "NavidromeClient"
+    },
+    {
+      "kind": "navidrome",
+      "method": "POST",
+      "pattern": "auth/login",
+      "query": [],
+      "source": "NavidromeClient",
+      "body": {
+        "username": "jordan",
+        "password": "mgpl_0000000000000000000000000000000000000000000"
+      },
+      "note": "answered by the Magpie server (emulated sign-in)"
+    },
+    {
+      "kind": "navidrome",
+      "method": "GET",
+      "pattern": "api/album",
+      "query": [
+        "*"
+      ],
+      "source": "NavidromeClient native"
+    },
+    {
+      "kind": "navidrome",
+      "method": "GET",
+      "pattern": "api/artist",
+      "query": [
+        "*"
+      ],
+      "source": "NavidromeClient native"
+    },
+    {
+      "kind": "navidrome",
+      "method": "GET",
+      "pattern": "api/genre",
+      "query": [
+        "*"
+      ],
+      "source": "NavidromeClient native"
+    },
+    {
+      "kind": "navidrome",
+      "method": "GET",
+      "pattern": "api/library",
+      "query": [
+        "*"
+      ],
+      "source": "NavidromeClient native"
+    },
+    {
+      "kind": "navidrome",
+      "method": "GET",
+      "pattern": "api/playlist",
+      "query": [
+        "*"
+      ],
+      "source": "NavidromeClient native"
+    },
+    {
+      "kind": "navidrome",
+      "method": "GET",
+      "pattern": "api/song",
+      "query": [
+        "*"
+      ],
+      "source": "NavidromeClient native"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "rest/ping",
+      "query": [
+        "*"
+      ],
+      "source": "AurralLibraryMethod.ping"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "rest/getUser",
+      "query": [
+        "*"
+      ],
+      "source": "AurralLibraryMethod.getUser"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "rest/getMusicFolders",
+      "query": [
+        "*"
+      ],
+      "source": "AurralLibraryMethod.getMusicFolders"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "rest/getScanStatus",
+      "query": [
+        "*"
+      ],
+      "source": "AurralLibraryMethod.getScanStatus"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "rest/getOpenSubsonicExtensions",
+      "query": [
+        "*"
+      ],
+      "source": "AurralLibraryMethod.getOpenSubsonicExtensions"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "rest/getArtists",
+      "query": [
+        "*"
+      ],
+      "source": "AurralLibraryMethod.getArtists"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "rest/getArtist",
+      "query": [
+        "*"
+      ],
+      "source": "AurralLibraryMethod.getArtist"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "rest/getArtistInfo2",
+      "query": [
+        "*"
+      ],
+      "source": "AurralLibraryMethod.getArtistInfo2"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "rest/getAlbum",
+      "query": [
+        "*"
+      ],
+      "source": "AurralLibraryMethod.getAlbum"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "rest/getAlbumList2",
+      "query": [
+        "*"
+      ],
+      "source": "AurralLibraryMethod.getAlbumList2"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "rest/getSong",
+      "query": [
+        "*"
+      ],
+      "source": "AurralLibraryMethod.getSong"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "rest/getRandomSongs",
+      "query": [
+        "*"
+      ],
+      "source": "AurralLibraryMethod.getRandomSongs"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "rest/getGenres",
+      "query": [
+        "*"
+      ],
+      "source": "AurralLibraryMethod.getGenres"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "rest/getSongsByGenre",
+      "query": [
+        "*"
+      ],
+      "source": "AurralLibraryMethod.getSongsByGenre"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "rest/search3",
+      "query": [
+        "*"
+      ],
+      "source": "AurralLibraryMethod.search3"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "rest/getPlaylists",
+      "query": [
+        "*"
+      ],
+      "source": "AurralLibraryMethod.getPlaylists"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "rest/getPlaylist",
+      "query": [
+        "*"
+      ],
+      "source": "AurralLibraryMethod.getPlaylist"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "rest/getStarred2",
+      "query": [
+        "*"
+      ],
+      "source": "AurralLibraryMethod.getStarred2"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "rest/getTopSongs",
+      "query": [
+        "*"
+      ],
+      "source": "AurralLibraryMethod.getTopSongs"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "rest/getSimilarSongs2",
+      "query": [
+        "*"
+      ],
+      "source": "AurralLibraryMethod.getSimilarSongs2"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "rest/getLyricsBySongId",
+      "query": [
+        "*"
+      ],
+      "source": "AurralLibraryMethod.getLyricsBySongId"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "rest/getCoverArt",
+      "query": [
+        "*"
+      ],
+      "source": "AurralLibraryMethod.getCoverArt",
+      "note": "media read: u,t,s library-key token accepted"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "rest/stream",
+      "query": [
+        "*"
+      ],
+      "source": "AurralLibraryMethod.stream",
+      "note": "media read: u,t,s library-key token accepted"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "rest/download",
+      "query": [
+        "*"
+      ],
+      "source": "AurralLibraryMethod.download",
+      "note": "media read: u,t,s library-key token accepted"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "rest/scrobble",
+      "query": [
+        "*"
+      ],
+      "source": "AurralLibraryMethod.scrobble"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "rest/star",
+      "query": [
+        "*"
+      ],
+      "source": "AurralLibraryMethod.star"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "rest/unstar",
+      "query": [
+        "*"
+      ],
+      "source": "AurralLibraryMethod.unstar"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "rest/createPlaylist",
+      "query": [
+        "*"
+      ],
+      "source": "AurralLibraryMethod.createPlaylist"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "rest/updatePlaylist",
+      "query": [
+        "*"
+      ],
+      "source": "AurralLibraryMethod.updatePlaylist"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "rest/deletePlaylist",
+      "query": [
+        "*"
+      ],
+      "source": "AurralLibraryMethod.deletePlaylist"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "rest/artistImage",
+      "query": [
+        "id",
+        "sig"
+      ],
+      "source": "LibraryArtOrigin.rebuild",
+      "note": "media read: u,t,s library-key token accepted"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "api/health",
+      "query": [],
+      "source": "AurralRoute.health",
+      "sample": "api/health"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "api/playlists/status",
+      "query": [],
+      "source": "AurralRoute.playlistsStatus",
+      "sample": "api/playlists/status"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "api/playlists/jobs",
+      "query": [],
+      "source": "AurralRoute.playlistsJobs",
+      "sample": "api/playlists/jobs"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "api/library/lookup/:mbid",
+      "query": [],
+      "source": "AurralRoute.libraryLookup",
+      "sample": "api/library/lookup/8f3471b5-7e6a-48da-86a9-c1c07a0f47ae"
+    },
+    {
+      "kind": "aurral",
+      "method": "POST",
+      "pattern": "api/playlists/start/:flowId",
+      "query": [],
+      "source": "AurralRoute.startFlow",
+      "sample": "api/playlists/start/flow-1"
+    },
+    {
+      "kind": "aurral",
+      "method": "POST",
+      "pattern": "api/auth/login",
+      "query": [],
+      "source": "AurralRoute.login",
+      "sample": "api/auth/login"
+    },
+    {
+      "kind": "aurral",
+      "method": "POST",
+      "pattern": "api/auth/logout",
+      "query": [],
+      "source": "AurralRoute.logout",
+      "sample": "api/auth/logout"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "api/health/bootstrap",
+      "query": [],
+      "source": "AurralRoute.bootstrap",
+      "sample": "api/health/bootstrap"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "api/auth/me",
+      "query": [],
+      "source": "AurralRoute.authMe",
+      "sample": "api/auth/me"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "api/discover",
+      "query": [
+        "limit",
+        "offset"
+      ],
+      "source": "AurralRoute.recommendations",
+      "sample": "api/discover"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "api/discover/trending",
+      "query": [],
+      "source": "AurralRoute.trending",
+      "sample": "api/discover/trending"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "api/discover/trending/genres/:genreId",
+      "query": [],
+      "source": "AurralRoute.trendingGenre",
+      "sample": "api/discover/trending/genres/132"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "api/discover/editorial",
+      "query": [],
+      "source": "AurralRoute.editorialShelf",
+      "sample": "api/discover/editorial"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "api/discover/editorial/links",
+      "query": [
+        "artist",
+        "album",
+        "albumId"
+      ],
+      "source": "AurralRoute.editorialLinks",
+      "sample": "api/discover/editorial/links"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "api/discover/editorial/:deezerId",
+      "query": [],
+      "source": "AurralRoute.editorialPlaylist",
+      "sample": "api/discover/editorial/1111"
+    },
+    {
+      "kind": "aurral",
+      "method": "POST",
+      "pattern": "api/discover/editorial/:deezerId/library",
+      "query": [],
+      "source": "AurralRoute.editorialAdd",
+      "sample": "api/discover/editorial/1111/library"
+    },
+    {
+      "kind": "aurral",
+      "method": "POST",
+      "pattern": "api/discover/feedback",
+      "query": [],
+      "source": "AurralRoute.discoverFeedback",
+      "sample": "api/discover/feedback"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "api/artists/:mbid/preview",
+      "query": [
+        "artistName"
+      ],
+      "source": "AurralRoute.artistPreview",
+      "sample": "api/artists/8f3471b5-7e6a-48da-86a9-c1c07a0f47ae/preview"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "api/artists/release-group/:mbid/tracks",
+      "query": [
+        "artistMbid",
+        "artistName",
+        "albumTitle",
+        "deezerAlbumId"
+      ],
+      "source": "AurralRoute.releaseGroupTracks",
+      "sample": "api/artists/release-group/8f3471b5-7e6a-48da-86a9-c1c07a0f47ae/tracks"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "api/search",
+      "query": [
+        "q",
+        "scope",
+        "limit",
+        "offset"
+      ],
+      "source": "AurralRoute.search",
+      "sample": "api/search"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "api/search/unified",
+      "query": [
+        "q",
+        "mode",
+        "limit"
+      ],
+      "source": "AurralRoute.searchUnified",
+      "sample": "api/search/unified"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "api/playlists/jobs/:id",
+      "query": [],
+      "source": "AurralRoute.playlistJobsById",
+      "sample": "api/playlists/jobs/job-1"
+    },
+    {
+      "kind": "aurral",
+      "method": "POST",
+      "pattern": "api/playlists/flows/:flowId/download",
+      "query": [],
+      "source": "AurralRoute.flowDownload",
+      "sample": "api/playlists/flows/flow-1/download"
+    },
+    {
+      "kind": "aurral",
+      "method": "POST",
+      "pattern": "api/playlists/shared-playlists/:id/tracks/:jobId/research",
+      "query": [],
+      "source": "AurralRoute.trackResearch",
+      "sample": "api/playlists/shared-playlists/p1/tracks/job-1/research"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "api/deezer/preview/:trackId.mp3",
+      "query": [
+        "download"
+      ],
+      "source": "AurralRoute.deezerPreview",
+      "sample": "api/deezer/preview/3135556.mp3"
+    },
+    {
+      "kind": "aurral",
+      "method": "POST",
+      "pattern": "api/image-proxy",
+      "query": [],
+      "source": "AurralRoute.imageProxy",
+      "sample": "api/image-proxy"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "api/image-proxy/:key",
+      "query": [],
+      "source": "AurralRoute.imageProxyFile",
+      "sample": "api/image-proxy/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.jpg"
+    },
+    {
+      "kind": "aurral",
+      "method": "POST",
+      "pattern": "api/playlists/shared-playlists",
+      "query": [],
+      "source": "AurralRoute.chartFlowCreate",
+      "sample": "api/playlists/shared-playlists"
+    },
+    {
+      "kind": "aurral",
+      "method": "POST",
+      "pattern": "api/playlists/shared-playlists/:id/tracks",
+      "query": [],
+      "source": "AurralRoute.chartFlowAppend",
+      "sample": "api/playlists/shared-playlists/p1/tracks"
+    },
+    {
+      "kind": "aurral",
+      "method": "POST",
+      "pattern": "api/playlists/shared-playlists/:id/track-removals",
+      "query": [],
+      "source": "AurralRoute.chartFlowRemoveSongs",
+      "sample": "api/playlists/shared-playlists/p1/track-removals"
+    },
+    {
+      "kind": "aurral",
+      "method": "DELETE",
+      "pattern": "api/playlists/shared-playlists/:id",
+      "query": [],
+      "source": "AurralRoute.chartFlowDelete",
+      "sample": "api/playlists/shared-playlists/p1"
+    },
+    {
+      "kind": "aurral",
+      "method": "POST",
+      "pattern": "api/playlists/flows",
+      "query": [],
+      "source": "AurralRoute.recipeFlowCreate",
+      "sample": "api/playlists/flows"
+    },
+    {
+      "kind": "aurral",
+      "method": "PUT",
+      "pattern": "api/playlists/flows/:id/enabled",
+      "query": [],
+      "source": "AurralRoute.recipeFlowTurnOn",
+      "sample": "api/playlists/flows/flow-1/enabled"
+    },
+    {
+      "kind": "aurral",
+      "method": "PUT",
+      "pattern": "api/playlists/flows/:id",
+      "query": [],
+      "source": "AurralRoute.recipeFlowUpdate",
+      "sample": "api/playlists/flows/flow-1"
+    },
+    {
+      "kind": "aurral",
+      "method": "DELETE",
+      "pattern": "api/playlists/flows/:id",
+      "query": [],
+      "source": "AurralRoute.recipeFlowDelete",
+      "sample": "api/playlists/flows/flow-1"
+    },
+    {
+      "kind": "aurral",
+      "method": "POST",
+      "pattern": "api/playlists/jobs/:jobId/approve",
+      "query": [],
+      "source": "AurralRoute.jobApprove",
+      "sample": "api/playlists/jobs/job-1/approve"
+    },
+    {
+      "kind": "aurral",
+      "method": "POST",
+      "pattern": "api/playlists/jobs/:jobId/deny",
+      "query": [],
+      "source": "AurralRoute.jobDeny",
+      "sample": "api/playlists/jobs/job-1/deny"
+    },
+    {
+      "kind": "aurral",
+      "method": "POST",
+      "pattern": "api/playlists/static-playlists",
+      "query": [],
+      "source": "AurralRoute.staticPlaylistCreate",
+      "sample": "api/playlists/static-playlists"
+    },
+    {
+      "kind": "aurral",
+      "method": "POST",
+      "pattern": "api/playlists/static-playlists/:id/tracks",
+      "query": [],
+      "source": "AurralRoute.staticPlaylistAppend",
+      "sample": "api/playlists/static-playlists/p1/tracks"
+    },
+    {
+      "kind": "aurral",
+      "method": "POST",
+      "pattern": "api/playlists/static-playlists/:id/track-removals",
+      "query": [],
+      "source": "AurralRoute.staticPlaylistRemoveSongs",
+      "sample": "api/playlists/static-playlists/p1/track-removals"
+    },
+    {
+      "kind": "aurral",
+      "method": "DELETE",
+      "pattern": "api/playlists/static-playlists/:id",
+      "query": [],
+      "source": "AurralRoute.staticPlaylistDelete",
+      "sample": "api/playlists/static-playlists/p1"
+    },
+    {
+      "kind": "aurral",
+      "method": "POST",
+      "pattern": "api/playlists/static-playlists/:id/tracks/:jobId/research",
+      "query": [],
+      "source": "AurralRoute.staticTrackResearch",
+      "sample": "api/playlists/static-playlists/p1/tracks/job-1/research"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "api/discover/playlists",
+      "query": [],
+      "source": "AurralRoute.browseShelf",
+      "sample": "api/discover/playlists"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "api/discover/playlists/:provider/:id",
+      "query": [],
+      "source": "AurralRoute.browseDetail",
+      "sample": "api/discover/playlists/deezer/1111"
+    },
+    {
+      "kind": "aurral",
+      "method": "POST",
+      "pattern": "api/discover/playlists/deezer/:deezerId/library",
+      "query": [],
+      "source": "AurralRoute.browseAdd",
+      "sample": "api/discover/playlists/deezer/1111/library"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "api/discover/playlists/links",
+      "query": [
+        "artist",
+        "album",
+        "albumId",
+        "track"
+      ],
+      "source": "AurralRoute.browseLinks",
+      "sample": "api/discover/playlists/links"
+    },
+    {
+      "kind": "aurral",
+      "method": "POST",
+      "pattern": "api/library/albums/request",
+      "query": [],
+      "source": "AurralRoute.aurralAlbumRequest",
+      "sample": "api/library/albums/request"
+    },
+    {
+      "kind": "aurral",
+      "method": "POST",
+      "pattern": "api/library/downloads/track",
+      "query": [],
+      "source": "AurralRoute.aurralTrackRequest",
+      "sample": "api/library/downloads/track"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "api/library/albums/:id/status",
+      "query": [],
+      "source": "AurralRoute.aurralAlbumStatus",
+      "sample": "api/library/albums/42/status"
+    },
+    {
+      "kind": "aurral",
+      "method": "GET",
+      "pattern": "api/requests",
+      "query": [],
+      "source": "AurralRoute.aurralRequests",
+      "sample": "api/requests"
+    },
+    {
+      "kind": "aurral",
+      "method": "POST",
+      "pattern": "api/playlists/jobs/:id/cancel",
+      "query": [],
+      "source": "AurralRoute.aurralJobCancel",
+      "sample": "api/playlists/jobs/job-1/cancel"
+    },
+    {
+      "kind": "aurral",
+      "method": "POST",
+      "pattern": "api/playlists/jobs/:id/retry",
+      "query": [],
+      "source": "AurralRoute.aurralJobRetry",
+      "sample": "api/playlists/jobs/job-1/retry"
+    },
+    {
+      "kind": "aurral",
+      "method": "POST",
+      "pattern": "api/library/albums/:id/cancel",
+      "query": [],
+      "source": "AurralRoute.aurralAlbumCancel",
+      "sample": "api/library/albums/42/cancel"
+    },
+    {
+      "kind": "aurral",
+      "method": "POST",
+      "pattern": "api/playlists/static-playlists/:id/sync",
+      "query": [],
+      "source": "AurralRoute.staticPlaylistSync",
+      "sample": "api/playlists/static-playlists/p1/sync"
+    },
+    {
+      "kind": "audiomuse",
+      "method": "POST",
+      "pattern": "auth",
+      "query": [],
+      "source": "AudioMuseRoute.signIn",
+      "body": {
+        "user": "jordan",
+        "password": "magpie-hub"
+      },
+      "note": "answered by the Magpie server (emulated sign-in)"
+    },
+    {
+      "kind": "audiomuse",
+      "method": "GET",
+      "pattern": "api/similar_tracks",
+      "query": [
+        "item_id",
+        "n",
+        "eliminate_duplicates",
+        "radius_similarity"
+      ],
+      "source": "AudioMuseRoute.similar"
+    },
+    {
+      "kind": "audiomuse",
+      "method": "GET",
+      "pattern": "api/similar_tracks",
+      "query": [],
+      "source": "AudioMuseRoute.probe"
+    },
+    {
+      "kind": "lidarr",
+      "method": "GET",
+      "pattern": "api/v1/album",
+      "query": [
+        "*"
+      ],
+      "source": "LidarrClient"
+    },
+    {
+      "kind": "lidarr",
+      "method": "GET",
+      "pattern": "api/v1/album/:id",
+      "query": [
+        "*"
+      ],
+      "source": "LidarrClient"
+    },
+    {
+      "kind": "lidarr",
+      "method": "GET",
+      "pattern": "api/v1/album/lookup",
+      "query": [
+        "*"
+      ],
+      "source": "LidarrClient"
+    },
+    {
+      "kind": "lidarr",
+      "method": "GET",
+      "pattern": "api/v1/artist",
+      "query": [
+        "*"
+      ],
+      "source": "LidarrClient"
+    },
+    {
+      "kind": "lidarr",
+      "method": "GET",
+      "pattern": "api/v1/artist/:id",
+      "query": [
+        "*"
+      ],
+      "source": "LidarrClient"
+    },
+    {
+      "kind": "lidarr",
+      "method": "GET",
+      "pattern": "api/v1/artist/lookup",
+      "query": [
+        "*"
+      ],
+      "source": "LidarrClient"
+    },
+    {
+      "kind": "lidarr",
+      "method": "GET",
+      "pattern": "api/v1/blocklist",
+      "query": [
+        "*"
+      ],
+      "source": "LidarrClient"
+    },
+    {
+      "kind": "lidarr",
+      "method": "GET",
+      "pattern": "api/v1/command",
+      "query": [
+        "*"
+      ],
+      "source": "LidarrClient"
+    },
+    {
+      "kind": "lidarr",
+      "method": "GET",
+      "pattern": "api/v1/command/:id",
+      "query": [
+        "*"
+      ],
+      "source": "LidarrClient"
+    },
+    {
+      "kind": "lidarr",
+      "method": "GET",
+      "pattern": "api/v1/config/mediamanagement",
+      "query": [
+        "*"
+      ],
+      "source": "LidarrClient"
+    },
+    {
+      "kind": "lidarr",
+      "method": "GET",
+      "pattern": "api/v1/downloadclient",
+      "query": [
+        "*"
+      ],
+      "source": "LidarrClient"
+    },
+    {
+      "kind": "lidarr",
+      "method": "GET",
+      "pattern": "api/v1/filesystem",
+      "query": [
+        "*"
+      ],
+      "source": "LidarrClient"
+    },
+    {
+      "kind": "lidarr",
+      "method": "GET",
+      "pattern": "api/v1/health",
+      "query": [
+        "*"
+      ],
+      "source": "LidarrClient"
+    },
+    {
+      "kind": "lidarr",
+      "method": "GET",
+      "pattern": "api/v1/history",
+      "query": [
+        "*"
+      ],
+      "source": "LidarrClient"
+    },
+    {
+      "kind": "lidarr",
+      "method": "GET",
+      "pattern": "api/v1/history/artist",
+      "query": [
+        "*"
+      ],
+      "source": "LidarrClient"
+    },
+    {
+      "kind": "lidarr",
+      "method": "GET",
+      "pattern": "api/v1/history/since",
+      "query": [
+        "*"
+      ],
+      "source": "LidarrClient"
+    },
+    {
+      "kind": "lidarr",
+      "method": "GET",
+      "pattern": "api/v1/metadataprofile",
+      "query": [
+        "*"
+      ],
+      "source": "LidarrClient"
+    },
+    {
+      "kind": "lidarr",
+      "method": "GET",
+      "pattern": "api/v1/metadataprofile/schema",
+      "query": [
+        "*"
+      ],
+      "source": "LidarrClient"
+    },
+    {
+      "kind": "lidarr",
+      "method": "GET",
+      "pattern": "api/v1/qualityprofile",
+      "query": [
+        "*"
+      ],
+      "source": "LidarrClient"
+    },
+    {
+      "kind": "lidarr",
+      "method": "GET",
+      "pattern": "api/v1/qualityprofile/schema",
+      "query": [
+        "*"
+      ],
+      "source": "LidarrClient"
+    },
+    {
+      "kind": "lidarr",
+      "method": "GET",
+      "pattern": "api/v1/queue/details",
+      "query": [
+        "*"
+      ],
+      "source": "LidarrClient"
+    },
+    {
+      "kind": "lidarr",
+      "method": "GET",
+      "pattern": "api/v1/rootfolder",
+      "query": [
+        "*"
+      ],
+      "source": "LidarrClient"
+    },
+    {
+      "kind": "lidarr",
+      "method": "GET",
+      "pattern": "api/v1/search",
+      "query": [
+        "*"
+      ],
+      "source": "LidarrClient"
+    },
+    {
+      "kind": "lidarr",
+      "method": "GET",
+      "pattern": "api/v1/system/plugins",
+      "query": [
+        "*"
+      ],
+      "source": "LidarrClient"
+    },
+    {
+      "kind": "lidarr",
+      "method": "GET",
+      "pattern": "api/v1/system/status",
+      "query": [
+        "*"
+      ],
+      "source": "LidarrClient"
+    },
+    {
+      "kind": "lidarr",
+      "method": "GET",
+      "pattern": "api/v1/tag",
+      "query": [
+        "*"
+      ],
+      "source": "LidarrClient"
+    },
+    {
+      "kind": "lidarr",
+      "method": "GET",
+      "pattern": "api/v1/track",
+      "query": [
+        "*"
+      ],
+      "source": "LidarrClient"
+    },
+    {
+      "kind": "lidarr",
+      "method": "GET",
+      "pattern": "api/v1/trackfile",
+      "query": [
+        "*"
+      ],
+      "source": "LidarrClient"
+    },
+    {
+      "kind": "lidarr",
+      "method": "GET",
+      "pattern": "api/v1/trackfile/:id",
+      "query": [
+        "*"
+      ],
+      "source": "LidarrClient"
+    },
+    {
+      "kind": "lidarr",
+      "method": "POST",
+      "pattern": "api/v1/tag",
+      "query": [],
+      "source": "LidarrWriteGate tag",
+      "sample": "api/v1/tag",
+      "body": {
+        "label": "magpie"
+      }
+    },
+    {
+      "kind": "lidarr",
+      "method": "POST",
+      "pattern": "api/v1/qualityprofile",
+      "query": [],
+      "source": "LidarrWriteGate qualityprofile",
+      "sample": "api/v1/qualityprofile",
+      "body": {
+        "name": "Magpie Lossless",
+        "upgradeAllowed": false,
+        "cutoff": 1,
+        "items": []
+      }
+    },
+    {
+      "kind": "lidarr",
+      "method": "POST",
+      "pattern": "api/v1/metadataprofile",
+      "query": [],
+      "source": "LidarrWriteGate metadataprofile",
+      "sample": "api/v1/metadataprofile",
+      "body": {
+        "name": "Magpie Finds",
+        "primaryAlbumTypes": [],
+        "secondaryAlbumTypes": [],
+        "releaseStatuses": []
+      }
+    },
+    {
+      "kind": "lidarr",
+      "method": "POST",
+      "pattern": "api/v1/artist",
+      "query": [],
+      "source": "LidarrWriteGate artist",
+      "sample": "api/v1/artist",
+      "body": {
+        "foreignArtistId": "8f3471b5-7e6a-48da-86a9-c1c07a0f47ae",
+        "artistName": "Artist One",
+        "rootFolderPath": "/music/samples",
+        "qualityProfileId": 1,
+        "metadataProfileId": 1,
+        "monitored": true,
+        "addOptions": {
+          "monitor": "none",
+          "searchForMissingAlbums": false
+        }
+      }
+    },
+    {
+      "kind": "lidarr",
+      "method": "POST",
+      "pattern": "api/v1/command",
+      "query": [],
+      "source": "LidarrWriteGate command AlbumSearch",
+      "sample": "api/v1/command",
+      "body": {
+        "name": "AlbumSearch",
+        "albumIds": [
+          1
+        ]
+      }
+    },
+    {
+      "kind": "lidarr",
+      "method": "POST",
+      "pattern": "api/v1/command",
+      "query": [],
+      "source": "LidarrWriteGate command ArtistSearch",
+      "sample": "api/v1/command",
+      "body": {
+        "name": "ArtistSearch",
+        "artistId": 1
+      }
+    },
+    {
+      "kind": "lidarr",
+      "method": "POST",
+      "pattern": "api/v1/command",
+      "query": [],
+      "source": "LidarrWriteGate command RefreshArtist",
+      "sample": "api/v1/command",
+      "body": {
+        "name": "RefreshArtist",
+        "artistId": 1
+      }
+    },
+    {
+      "kind": "lidarr",
+      "method": "POST",
+      "pattern": "api/v1/command",
+      "query": [],
+      "source": "LidarrWriteGate command MissingAlbumSearch",
+      "sample": "api/v1/command",
+      "body": {
+        "name": "MissingAlbumSearch"
+      }
+    },
+    {
+      "kind": "lidarr",
+      "method": "PUT",
+      "pattern": "api/v1/artist/editor",
+      "query": [],
+      "source": "LidarrWriteGate artist/editor",
+      "sample": "api/v1/artist/editor",
+      "body": {
+        "artistIds": [
+          1
+        ],
+        "monitorNewItems": "new"
+      }
+    },
+    {
+      "kind": "lidarr",
+      "method": "PUT",
+      "pattern": "api/v1/album/monitor",
+      "query": [],
+      "source": "LidarrWriteGate album/monitor",
+      "sample": "api/v1/album/monitor",
+      "body": {
+        "albumIds": [
+          1
+        ],
+        "monitored": false
+      }
+    },
+    {
+      "kind": "lidarr",
+      "method": "DELETE",
+      "pattern": "api/v1/artist/:id",
+      "query": [
+        "deleteFiles",
+        "addImportListExclusion"
+      ],
+      "source": "LidarrWriteGate artist delete",
+      "sample": "api/v1/artist/1?deleteFiles=false&addImportListExclusion=false"
+    },
+    {
+      "kind": "lidarr",
+      "method": "DELETE",
+      "pattern": "api/v1/trackfile/bulk",
+      "query": [],
+      "source": "LidarrWriteGate trackfile/bulk",
+      "sample": "api/v1/trackfile/bulk",
+      "body": {
+        "trackFileIds": [
+          1
+        ]
+      }
+    },
+    {
+      "kind": "lidarr",
+      "method": "DELETE",
+      "pattern": "api/v1/blocklist/bulk",
+      "query": [],
+      "source": "LidarrWriteGate blocklist/bulk",
+      "sample": "api/v1/blocklist/bulk",
+      "body": {
+        "ids": [
+          1
+        ]
+      }
+    },
+    {
+      "kind": "lidarr",
+      "method": "DELETE",
+      "pattern": "api/v1/trackfile/:id",
+      "query": [],
+      "source": "LidarrWriteGate trackfile delete",
+      "sample": "api/v1/trackfile/1"
+    },
+    {
+      "kind": "lidarr",
+      "method": "DELETE",
+      "pattern": "api/v1/queue/:id",
+      "query": [
+        "removeFromClient",
+        "blocklist",
+        "skipRedownload"
+      ],
+      "source": "LidarrWriteGate queue delete",
+      "sample": "api/v1/queue/1?removeFromClient=true&blocklist=true&skipRedownload=true"
+    },
+    {
+      "kind": "slskd",
+      "method": "GET",
+      "pattern": "api/v0/transfers/downloads",
+      "query": [],
+      "source": "SlskdRoute.downloads"
+    },
+    {
+      "kind": "slskd",
+      "method": "GET",
+      "pattern": "api/v0/files/downloads/directories/:base64Folder",
+      "query": [],
+      "source": "SlskdRoute.downloadsFolder"
+    },
+    {
+      "kind": "slskd",
+      "method": "DELETE",
+      "pattern": "api/v0/transfers/downloads/:username/:id",
+      "query": [
+        "remove"
+      ],
+      "source": "SlskdRoute.removeTransfer"
+    },
+    {
+      "kind": "slskd",
+      "method": "DELETE",
+      "pattern": "api/v0/files/downloads/files/:base64File",
+      "query": [],
+      "source": "SlskdRoute.deleteFile"
+    },
+    {
+      "kind": "slskd",
+      "method": "DELETE",
+      "pattern": "api/v0/files/downloads/directories/:base64Folder",
+      "query": [],
+      "source": "SlskdRoute.deleteFolder"
+    },
+    {
+      "kind": "slskd",
+      "method": "GET",
+      "pattern": "api/v0/server",
+      "query": [],
+      "source": "SlskdRoute.serverState"
+    },
+    {
+      "kind": "slskd",
+      "method": "PUT",
+      "pattern": "api/v0/server",
+      "query": [],
+      "source": "SlskdRoute.connect"
+    },
+    {
+      "kind": "ext/labs",
+      "method": "GET",
+      "pattern": "recording-search/json",
+      "query": [
+        "query"
+      ],
+      "source": "ListenBrainzClient.searchRecordings"
+    },
+    {
+      "kind": "ext/listenbrainz",
+      "method": "GET",
+      "pattern": "1/validate-token",
+      "query": [],
+      "source": "ListenBrainzClient.tokenUser"
+    },
+    {
+      "kind": "ext/listenbrainz",
+      "method": "GET",
+      "pattern": "1/user/:name/playlists/createdfor",
+      "query": [
+        "count"
+      ],
+      "source": "ListenBrainzClient.createdForPlaylists"
+    },
+    {
+      "kind": "ext/listenbrainz",
+      "method": "GET",
+      "pattern": "1/playlist/:mbid",
+      "query": [],
+      "source": "ListenBrainzClient.playlistTracks"
+    },
+    {
+      "kind": "ext/listenbrainz",
+      "method": "GET",
+      "pattern": "1/popularity/top-recordings-for-artist/:mbid",
+      "query": [],
+      "source": "ListenBrainzClient.topRecordingsForArtist"
+    },
+    {
+      "kind": "ext/listenbrainz",
+      "method": "POST",
+      "pattern": "1/submit-listens",
+      "query": [],
+      "source": "ListenBrainzClient.submitListens",
+      "body": {
+        "listen_type": "single",
+        "payload": [
+          {
+            "listened_at": 1700000000,
+            "track_metadata": {
+              "artist_name": "Artist One",
+              "track_name": "Song One",
+              "additional_info": {
+                "submission_client": "Magpie",
+                "submission_client_version": "0.0.1",
+                "media_player": "Magpie"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "kind": "ext/musicbrainz",
+      "method": "GET",
+      "pattern": "ws/2/recording/:mbid",
+      "query": [
+        "inc",
+        "fmt"
+      ],
+      "source": "MusicBrainzClient.recording"
+    },
+    {
+      "kind": "ext/musicbrainz",
+      "method": "GET",
+      "pattern": "ws/2/recording",
+      "query": [
+        "query",
+        "limit",
+        "fmt"
+      ],
+      "source": "MusicBrainzClient.searchRecordings"
+    },
+    {
+      "kind": "ext/musicbrainz",
+      "method": "GET",
+      "pattern": "ws/2/release",
+      "query": [
+        "recording",
+        "release-group",
+        "artist",
+        "type",
+        "status",
+        "inc",
+        "limit",
+        "offset",
+        "fmt"
+      ],
+      "source": "MusicBrainzClient browse"
+    },
+    {
+      "kind": "ext/lrclib",
+      "method": "GET",
+      "pattern": "api/get",
+      "query": [
+        "track_name",
+        "artist_name",
+        "album_name",
+        "duration"
+      ],
+      "source": "LrcLib.request"
+    },
+    {
+      "kind": "ext/art",
+      "method": "GET",
+      "pattern": ":base64urlOfHttpsURL",
+      "query": [],
+      "source": "OutsideArt (I2, D-P22)"
+    }
+  ]
+}
