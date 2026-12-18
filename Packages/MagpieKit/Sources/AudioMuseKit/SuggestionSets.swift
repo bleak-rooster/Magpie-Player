@@ -95,6 +95,11 @@ public struct SuggestionSets: Sendable, Equatable {
 
     /// Takes `id` out (added to the playlist, or not in the library after all): the next unused song takes its place in
     /// its set, and no other set changes. A set left empty goes.
+    ///
+    /// Round 43 (controller ruling on the owner's "replaced by another suggestion", 2026-12-18; D695, superseding D602's
+    /// "no reserve left: the set is shorter"): with no reserve left, a place in the shown set is filled by the last song of
+    /// the last set that isn't shown, and back through the earlier ones when that one is empty (a set left empty by
+    /// lending goes). Only when no other set has a song is the shown set shorter. A set not shown is never lent to.
     public mutating func takeOut(_ id: String) {
         reserve.removeAll { $0.id == id }
         guard let at = sets.firstIndex(where: { $0.contains { $0.id == id } }),
@@ -107,10 +112,18 @@ public struct SuggestionSets: Sendable, Equatable {
         }
         if let next = fits ?? reserve.indices.first {
             sets[at].insert(reserve.remove(at: next), at: place)
+        } else if at == shown, let lender = sets.indices.reversed().first(where: { $0 != at && !sets[$0].isEmpty }) {
+            sets[at].insert(sets[lender].removeLast(), at: place)
+            if sets[lender].isEmpty { removeSet(lender) }
         } else if sets[at].isEmpty {
-            sets.remove(at: at)
-            if at < shown { shown -= 1 }
-            if shown >= sets.count { shown = 0 }
+            removeSet(at)
         }
+    }
+
+    /// A set left empty goes; the shown one stays shown.
+    private mutating func removeSet(_ at: Int) {
+        sets.remove(at: at)
+        if at < shown { shown -= 1 }
+        if shown >= sets.count { shown = 0 }
     }
 }

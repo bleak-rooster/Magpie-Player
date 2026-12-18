@@ -133,4 +133,16 @@ import Testing
         #expect(sets.songs.map(\.id) == ["a1", "a2", "a3", "a4", "a35", "a6", "a7", "a8"])
         #expect(sets.reserve.map(\.id) == ["a36"])
     }
+
+    /// Controller ruling (round 43, D695): with no reserve left, the last song of the last set not shown fills the gap,
+    /// and never one the playlist holds.
+    @Test func withNoReserveTheLastSetNotShownLendsButNeverASongThePlaylistHolds() {
+        var sets = SuggestionSets(playlist: [], answers: [Self.songs(10)])
+        #expect(sets.sets.map(\.count) == [8, 2] && sets.reserve.isEmpty)
+        // a2 added from here; a10 (the last set's last song) is in the playlist too.
+        let gone = sets.leaveOut([Self.songs(10)[1], Self.songs(10)[9]])
+        #expect(Set(gone) == ["a2", "a10"])
+        #expect(sets.sets.map { $0.map(\.id) } == [["a1", "a9", "a3", "a4", "a5", "a6", "a7", "a8"]])
+        #expect(sets.shown == 0)
+    }
 }

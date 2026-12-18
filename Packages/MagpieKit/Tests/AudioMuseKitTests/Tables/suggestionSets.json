@@ -2721,7 +2721,7 @@
       }
     },
     {
-      "name": "no reserve left: the set is shorter",
+      "name": "no reserve left: the last song of the last set not shown fills the gap",
       "songs": [
         {
           "id": "a1",
@@ -2782,14 +2782,14 @@
       "expect": {
         "shown": 0,
         "sets": [
-          ["a1", "a3", "a4", "a5", "a6", "a7", "a8"],
-          ["a9", "a10"]
+          ["a1", "a10", "a3", "a4", "a5", "a6", "a7", "a8"],
+          ["a9"]
         ],
         "reserve": []
       }
     },
     {
-      "name": "an emptied set goes, and the one before it stays shown",
+      "name": "no reserve left, the shown set the last: the set before it lends its last song",
       "songs": [
         {
           "id": "a1",
@@ -2844,8 +2844,11 @@
         }
       ],
       "expect": {
-        "shown": 0,
-        "sets": [["a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8"]],
+        "shown": 1,
+        "sets": [
+          ["a1", "a2", "a3", "a4", "a5", "a6", "a7"],
+          ["a8"]
+        ],
         "reserve": []
       }
     },
@@ -3157,6 +3160,322 @@
           ["a25", "a26", "a27", "a28", "a29", "a30", "a31", "a32"]
         ],
         "reserve": ["x2", "x3", "b1"]
+      }
+    },
+    {
+      "name": "no reserve left: a lending set left empty goes, and the set before it lends next",
+      "songs": [
+        {
+          "id": "a1",
+          "title": "Title a1",
+          "artist": "Artist a1"
+        },
+        {
+          "id": "a2",
+          "title": "Title a2",
+          "artist": "Artist a2"
+        },
+        {
+          "id": "a3",
+          "title": "Title a3",
+          "artist": "Artist a3"
+        },
+        {
+          "id": "a4",
+          "title": "Title a4",
+          "artist": "Artist a4"
+        },
+        {
+          "id": "a5",
+          "title": "Title a5",
+          "artist": "Artist a5"
+        },
+        {
+          "id": "a6",
+          "title": "Title a6",
+          "artist": "Artist a6"
+        },
+        {
+          "id": "a7",
+          "title": "Title a7",
+          "artist": "Artist a7"
+        },
+        {
+          "id": "a8",
+          "title": "Title a8",
+          "artist": "Artist a8"
+        },
+        {
+          "id": "a9",
+          "title": "Title a9",
+          "artist": "Artist a9"
+        },
+        {
+          "id": "a10",
+          "title": "Title a10",
+          "artist": "Artist a10"
+        },
+        {
+          "id": "a11",
+          "title": "Title a11",
+          "artist": "Artist a11"
+        },
+        {
+          "id": "a12",
+          "title": "Title a12",
+          "artist": "Artist a12"
+        },
+        {
+          "id": "a13",
+          "title": "Title a13",
+          "artist": "Artist a13"
+        },
+        {
+          "id": "a14",
+          "title": "Title a14",
+          "artist": "Artist a14"
+        },
+        {
+          "id": "a15",
+          "title": "Title a15",
+          "artist": "Artist a15"
+        },
+        {
+          "id": "a16",
+          "title": "Title a16",
+          "artist": "Artist a16"
+        },
+        {
+          "id": "a17",
+          "title": "Title a17",
+          "artist": "Artist a17"
+        }
+      ],
+      "steps": [
+        {
+          "takeOut": "a2"
+        },
+        {
+          "takeOut": "a3"
+        }
+      ],
+      "expect": {
+        "shown": 0,
+        "sets": [
+          ["a1", "a17", "a16", "a4", "a5", "a6", "a7", "a8"],
+          ["a9", "a10", "a11", "a12", "a13", "a14", "a15"]
+        ],
+        "reserve": []
+      }
+    },
+    {
+      "name": "no reserve left: a lending set before the shown one that empties goes, and the shown set stays shown",
+      "songs": [
+        {
+          "id": "a1",
+          "title": "Title a1",
+          "artist": "Artist a1"
+        },
+        {
+          "id": "a2",
+          "title": "Title a2",
+          "artist": "Artist a2"
+        },
+        {
+          "id": "a3",
+          "title": "Title a3",
+          "artist": "Artist a3"
+        },
+        {
+          "id": "a4",
+          "title": "Title a4",
+          "artist": "Artist a4"
+        },
+        {
+          "id": "a5",
+          "title": "Title a5",
+          "artist": "Artist a5"
+        },
+        {
+          "id": "a6",
+          "title": "Title a6",
+          "artist": "Artist a6"
+        },
+        {
+          "id": "a7",
+          "title": "Title a7",
+          "artist": "Artist a7"
+        },
+        {
+          "id": "a8",
+          "title": "Title a8",
+          "artist": "Artist a8"
+        },
+        {
+          "id": "a9",
+          "title": "Title a9",
+          "artist": "Artist a9"
+        },
+        {
+          "id": "a10",
+          "title": "Title a10",
+          "artist": "Artist a10"
+        }
+      ],
+      "steps": [
+        "next",
+        {
+          "takeOut": "a9"
+        },
+        {
+          "takeOut": "a8"
+        },
+        {
+          "takeOut": "a7"
+        },
+        {
+          "takeOut": "a6"
+        },
+        {
+          "takeOut": "a5"
+        },
+        {
+          "takeOut": "a4"
+        },
+        {
+          "takeOut": "a3"
+        },
+        {
+          "takeOut": "a2"
+        }
+      ],
+      "expect": {
+        "shown": 0,
+        "sets": [["a1", "a10"]],
+        "reserve": []
+      }
+    },
+    {
+      "name": "no reserve left and no other set: the shown set is shorter",
+      "songs": [
+        {
+          "id": "a1",
+          "title": "Title a1",
+          "artist": "Artist a1"
+        },
+        {
+          "id": "a2",
+          "title": "Title a2",
+          "artist": "Artist a2"
+        },
+        {
+          "id": "a3",
+          "title": "Title a3",
+          "artist": "Artist a3"
+        },
+        {
+          "id": "a4",
+          "title": "Title a4",
+          "artist": "Artist a4"
+        },
+        {
+          "id": "a5",
+          "title": "Title a5",
+          "artist": "Artist a5"
+        },
+        {
+          "id": "a6",
+          "title": "Title a6",
+          "artist": "Artist a6"
+        },
+        {
+          "id": "a7",
+          "title": "Title a7",
+          "artist": "Artist a7"
+        },
+        {
+          "id": "a8",
+          "title": "Title a8",
+          "artist": "Artist a8"
+        }
+      ],
+      "steps": [
+        {
+          "takeOut": "a2"
+        }
+      ],
+      "expect": {
+        "shown": 0,
+        "sets": [["a1", "a3", "a4", "a5", "a6", "a7", "a8"]],
+        "reserve": []
+      }
+    },
+    {
+      "name": "no reserve left: a gap in a set not shown is not filled",
+      "songs": [
+        {
+          "id": "a1",
+          "title": "Title a1",
+          "artist": "Artist a1"
+        },
+        {
+          "id": "a2",
+          "title": "Title a2",
+          "artist": "Artist a2"
+        },
+        {
+          "id": "a3",
+          "title": "Title a3",
+          "artist": "Artist a3"
+        },
+        {
+          "id": "a4",
+          "title": "Title a4",
+          "artist": "Artist a4"
+        },
+        {
+          "id": "a5",
+          "title": "Title a5",
+          "artist": "Artist a5"
+        },
+        {
+          "id": "a6",
+          "title": "Title a6",
+          "artist": "Artist a6"
+        },
+        {
+          "id": "a7",
+          "title": "Title a7",
+          "artist": "Artist a7"
+        },
+        {
+          "id": "a8",
+          "title": "Title a8",
+          "artist": "Artist a8"
+        },
+        {
+          "id": "a9",
+          "title": "Title a9",
+          "artist": "Artist a9"
+        },
+        {
+          "id": "a10",
+          "title": "Title a10",
+          "artist": "Artist a10"
+        }
+      ],
+      "steps": [
+        {
+          "takeOut": "a9"
+        }
+      ],
+      "expect": {
+        "shown": 0,
+        "sets": [
+          ["a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8"],
+          ["a10"]
+        ],
+        "reserve": []
       }
     }
   ]
