@@ -41,6 +41,8 @@ appropriate pushes to github and release to test flight."
    new Magpie server up before it is reachable from the internet.
 6. (Plan Q2) Public pictures: **through Magpie too** — in Magpie server mode, Cover Art Archive covers and artist
    pictures from music databases go through the Magpie server (`/hub/ext/art`, D-P22).
+7. **New requirement (owner, 2026-12-18, binding, verbatim):** "I should be able to transition from a traditional login
+   to a Magpie webapp login without losing my settings and my downloaded content." Built as §4.9 (D-P23–D-P28).
 
 **Reading.** "Controlling server" = an optional mode of the web player's own container, called **the Magpie server**
 in all copy, that keeps accounts and every service sign-in and is the only address the apps talk to in that mode.
@@ -121,6 +123,37 @@ the dev stack or the service's source at a pinned tag can settle; each names who
 - Navidrome rate-limits logins (about 5 per 20 s, `docs/RUNBOOK.md` 177). **UNCONFIRMED:** Navidrome's JWT lifetime
   (the hub logs in again on a 401, so the value doesn't matter for correctness); AudioMuse-AI's own login rate limit.
 
+### 2.2a What a device keeps per account today (for the move, owner answer 7)
+
+- **Device-wide, untouched by any sign-in:** preferences, appearance, Home layout, Library layout, CarPlay Home, Shuffle
+  and Repeat (`PreferencesStore`, one UserDefaults key per area, no account in the key; `PlaybackModeStore`, D630). They
+  survive a move with no work.
+- **Per library account, keyed by `navidromeScope`** = `FindsSetupStore.navidromeScope(base: first address, username:)`
+  (Aurral library: `"aurral-library|" + username`; `AppModel+LibrarySource.libraryScope`, D379), a computed property read
+  in 42 app files: downloads (`AppModel+Downloads`, the store's folder), the offline catalogue and Discover snapshots
+  (`AppModel+OfflineCatalog`), Home's folder (shelves, flow plays, played lately `RecentSongMemory` D618), the match index,
+  Finds keys (`playedFindsKey`, `findsLibraryKey`, `findSongIdsKeyPrefix…`), music folders and main library, playlist
+  show, Discover keys, the scrobble queue's owner (`scrobbleQueueBelongs(to:)` **clears the queue when the scope
+  differs**), artwork on disk (`ArtworkDiskCache`, by scope) and in memory (`artworkScope` = "first address|username").
+- **Per Aurral account:** Discover feeds (`AppModel+AurralFeeds.scope(navidrome:aurralBase:aurralUser:)`) and the saved
+  library choice (`aurralAccountKey`).
+- **Per Lidarr instance, keyed by `instanceScope`** = SHA-256 of "address|API key" (`LidarrKit/WriteGate.swift` 24–29):
+  the ledger (`Ledger(fileURL:instance:)`, `AppModel+Requests` 118), requests, the singles journal, monitoring
+  intents, missing-album searches, the "Allow Magpie to change Lidarr" switch (`enabledKey(scope:)`, 624–677), and
+  `FindsSetupStore` (Lidarr scope × library scope). **`WriteConfinement` refuses when `ledger.instance !=
+  lidarr.instanceScope`** (line 177), so a new key means an empty ledger, by design. slskd is the same (`SlskdClient` 65).
+- **Today's Sign out erases all of the per-account data** (`AppModel.signOut`, 929–1010: Finds keys, the scrobble
+  queue, artwork, `stopDownloads(erase: true)`, Home shelves, flow plays, match index, requests, finished ledgers). So
+  "sign out, then sign in to the Magpie server" (D-P10 as first written) **would lose the downloads**: the move must be
+  a switch in place that never runs `signOut()`.
+- Web: the account scope is the first 32 hex of SHA-256 of "first address|username" (`apps/web/src/data/scope.ts`,
+  W25); the Lidarr and slskd scopes hash "address|key" (`packages/core/src/lidarr/scope.ts`), and the gate builds the
+  ledger's scope from the wire (`gate.ts` 221). Sign out keeps a saved server's data (W490). The web keeps no downloaded
+  songs; "offline content" there is the artwork cache and IndexedDB records.
+- Navidrome exposes no server-wide id; song ids are stable per server and the emulated login already carries the upstream
+  user id (§4.5). Lidarr's `system/status` has no stable instance id (name, version, paths only), so identity is proven
+  from the ledger's own records (each entry keeps the Lidarr id and its MusicBrainz id, `Ledger.swift` 133).
+
 ### 2.3 What this means for the design (the "no-change client" trick)
 
 Every client above can run **unchanged** against the Magpie server if the server (a) answers each client's own sign-in
@@ -152,7 +185,7 @@ accepts that token, alone, only on media reads. So:
 | D-P7 | **Writes by an app (bearer) may omit `X-Magpie-Write-Shape`; the server infers the one shape the request matches, and refuses when none or more than one does.** Writes by a browser (cookie) must still name their shape, as today. | iOS gates are Swift and send no header; inference accepts exactly the union of the pinned shapes, no more. | Low. |
 | D-P8 | **Admin-set addresses follow `/px`'s address rules unchanged** (`vetHost`: private, Tailscale and public allowed; loopback, link-local, metadata, refused media hosts refused; `MAGPIE_ALLOWED_HOSTS` applies). | Private addresses are already allowed; a Docker service name like `audiomuse` resolves to a private address. Loopback inside the container is Magpie itself. | Low. |
 | D-P9 | **Two permissions, both off for new users: "Lidarr" and "slskd".** The first admin starts with both on; any admin can switch either for anyone, themselves included. | slskd's clean-up affects everyone's downloads; an admin may want Try without it. | Low: one more switch. |
-| D-P10 | **One mode per device.** A device is signed in either directly (today) or to a Magpie server, never both; "Magpie server" is offered where today's sign-in is (first run, after Sign out). Signing out of the Magpie server is a full sign-out. | No mixed state to reason about (whose Lidarr ledger, which consent). | Low. |
+| D-P10 | **One mode per device** (amended for owner answer 7). A device uses either its direct sign-ins or a Magpie server, never both at once. It gets to the Magpie server either at first run (nothing to carry) or by **moving** (§4.9), a switch in place that never runs Sign out. Signing out of the Magpie server is a full sign-out, as today's. | No mixed state; the move keeps everything (owner answer 7). | Low. |
 | D-P11 | **The Magpie server sign-in is never shared through iCloud**; each device signs in itself and appears in the devices list. Amends D436/D439. | Per-device tokens and revocation. | Low. |
 | D-P12 | **Each user's service sign-ins are entered on the web only** this round; the apps show the state and an "Open Magpie server" button. Admins can't read or set another user's service sign-ins. | Owner: "Each user then sets…"; less iOS UI; privacy between users. | Low: a later round adds editing on the phone. |
 | D-P13 | **Saving a sign-in or a server checks it first.** A refusal saves nothing; an unreachable server saves with a note. Magpie never calls a password-change endpoint. | Owner: "should not actually change it on that service". | Low. |
@@ -161,6 +194,12 @@ accepts that token, alone, only on media reads. So:
 | D-P16 | **"Sign in as before" can be turned off by an admin** (Settings › Magpie server, default on). Off: the web's first screen offers only the Magpie account, and `/px` is refused (`not_allowed`) and `/ext` needs a Magpie session. Direct iOS sign-ins are unaffected (they don't use this container). | Otherwise "off" would be cosmetic. | Low. |
 | D-P17 | **`/hub/*` is exempt from the access password** (it authenticates itself); the access password still guards the pages, `/px` and `/ext` exactly as today. | Apps can't carry the access-password cookie. | Low. |
 | D-P18 | **Everything the apps reach goes through the Magpie server**: the five kinds, ListenBrainz (api and labs), MusicBrainz and LRCLIB (`/hub/ext/…`, reusing `/ext`'s fixed hosts, tables and MusicBrainz queue), **and outside pictures** (`/hub/ext/art`, D-P22; owner answer 6). In hub mode no app transport sends anywhere but the Magpie server: the main transport refuses any other URL, and outside art goes to the hub instead of its hosts. | Owner: "all data should pass through Magpie". | Medium: MusicBrainz's one-a-second is shared by every user of the server (queue of 30); Try's searches may wait. |
+| D-P23 | **Moving keeps data by adopting the old keys, never by copying or deleting files.** After the proof (D-P24) the device stores the direct account's keys (library scope, artwork scope, Aurral feed scope and account key) in its Magpie server item, and in Magpie server mode those computed keys return them. Downloads, the offline catalogue, Home, played lately, Finds keys, the scrobble queue, artwork and Discover stay where they are, and a return to the same direct sign-in finds them under the same keys. Device-wide settings need nothing. | Nothing moves, so nothing can be lost; 42 readers of `navidromeScope` keep working. | Low. |
+| D-P24 | **The "same library" proof** (apps and web): (1) the Magpie server's `me.services.navidrome.username` (or `aurral.username` for the Aurral library) equals the direct username, ignoring case; and (2) up to 20 song ids sampled from downloads, then the offline catalogue, then played lately and the scrobble queue, each read fresh through the Magpie server (`getSong`): every one exists with the same title, album id and duration (downloads: also suffix and size). With no song to sample, (2) is the library list (`getMusicFolders` ids and names) equal to the saved one. All must pass; a read that fails is "couldn't check" (nothing changes, try again); a mismatch is "not the same" (nothing carried). Aurral's keys are carried only when the emulated login's `user.id` equals the saved Aurral user's id. | Song ids are stable per server and match by content; a username alone isn't proof. | Medium: a library moved to a new server (new ids) isn't recognised; it starts fresh and the old data stays. |
+| D-P25 | **Lidarr's ledger is carried only on proof of the same Lidarr, and stays bound to it.** Proof: every ledger entry (at most 500; more is unproven) read fresh through the Magpie server: the Lidarr id exists with the recorded MusicBrainz id (and, for track files, inside the recorded Finds root). With an empty ledger: the recorded Finds root folder exists among Lidarr's root folders. Then the Lidarr client in Magpie server mode uses the **old `instanceScope`** (a new optional `instanceScope` override on `LidarrClient`/`LidarrConnection`), recorded with the Lidarr `instance` id it was proven against; when `me` names another instance, the override is dropped (D-P15's guard). No proof: the old ledger, requests and switch stay untouched under the old scope; in Magpie server mode Lidarr starts with an empty ledger and Allow changes off. The move waits while any Lidarr or slskd write is in flight. | G3/G4: ids from another Lidarr must never match; when in doubt, don't write. | High if wrong; this is the guard, pinned by tests and the security review. |
+| D-P26 | **slskd's records and switch are not carried**; in Magpie server mode slskd starts with Allow changes off (one line says so); the old records stay for a return. | slskd's records are short-lived transfers; no stable proof. | Low. |
+| D-P27 | **Direct sign-ins stay on the device after a move**, untouched (Keychain, and iCloud sharing as the user chose), unused while in Magpie server mode, so **"Sign in directly instead"** can go back without typing, keeping everything (the keys are the same). "Forget earlier sign-ins" removes them. Signing out of the Magpie server is a full sign-out and also clears them, as today's Sign out does. ListenBrainz plays waiting in the queue are sent through the Magpie server only when its `listenbrainz.username` equals the direct token's user; otherwise they wait for the direct account. | Asks nothing of the owner; the way back costs nothing. | Low. |
+| D-P28 | **The reverse move is offered only back to the direct account the data came from** (its sign-ins still on the device). A device that started on a Magpie server and later signs in directly starts fresh this round. | Back is free (same keys); a hub-born account going direct would need the proof in direct mode, which must stay unchanged. | Low. |
 | D-P22 | **`/hub/ext/art/<base64url of an https URL>`: outside pictures through the Magpie server, on an exact host list.** Hosts: `coverartarchive.org`, `archive.org`, `*.archive.org`, and the artist-picture hosts in the shared table `outsideArtHosts.json` (seeded with `assets.fanart.tv`, `www.theaudiodb.com`, `r2.theaudiodb.com`, `lastfm.freetls.fastly.net`; **UNCONFIRMED**, H3 confirms against the dev stack's Lidarr lookups and adds what really appears). HTTPS on 443 only, no user info, refused media hosts refused; every address public (no private, CGNAT/Tailscale, loopback, link-local, metadata, multicast; stricter than `/px`), connection pinned; at most 5 redirects, each hop re-checked in full (HTTPS, on the list, public, never a refused media host); no request header but `Accept: image/*` and Magpie's `User-Agent`, no cookie or credential; answer `image/jpeg`, `image/png`, `image/webp` or `image/heic` only (declared type and magic bytes), at most 2 MB (iOS `OutsideArtPolicy.maxBytes`), 15 s; back only `Content-Type`, `Content-Length`, `Cache-Control: private, max-age=86400`. Cookie or bearer required; 240 a minute per user. A host off the list shows the placeholder in hub mode (today's phone takes any public host: **narrower on purpose**, fail closed). | Owner answer 6; SSRF rules; W19's spirit (never an open picture proxy). | Medium: an artist picture from a host not yet listed shows the placeholder until the table gains it. |
 | D-P19 | **TV signs in by typing** (address, username, password), like D458; no pairing code this round. The TV stays read-only (PD10): no Lidarr, slskd or ListenBrainz through the hub. | Smallest TV change. | Low. |
 | D-P20 | **Usernames** 1–64 of `a–z 0–9 . _ -`, stored lower-case, unique; **passwords** 8–256 characters. Limits in §4.7. | Plain rules a family can follow. | Low. |
@@ -235,7 +274,7 @@ routes never start with `/hub/` (the server reserves it; `/join` is an SPA route
 {
   "user": { "id": "u_5d1c0e9a2b7f4c38", "username": "jordan", "isAdmin": false, "mustChangePassword": false },
   "services": {
-    "navidrome":    { "state": "ready",          "instance": "9f2c41d07a6be583" },
+    "navidrome":    { "state": "ready",          "instance": "9f2c41d07a6be583", "username": "jordan" },
     "aurral":       { "state": "needs_sign_in",  "instance": "41aa07c3d9e2b816" },
     "audiomuse":    { "state": "not_set_up" },
     "lidarr":       { "state": "ready",          "instance": "c07e2b9a51d4f368" },
@@ -247,6 +286,8 @@ routes never start with `/hub/` (the server reserves it; `/join` is an SPA route
 // state: "ready" | "needs_sign_in" (address set, this user saved no sign-in) | "sign_in_refused" (the service refused
 //   the saved sign-in last time) | "not_set_up" (no address, or for ListenBrainz no token) | "not_permitted" (lidarr, slskd)
 // instance: present whenever the admin has set the service, whatever this user's state
+// username (navidrome, aurral, audiomuse; owner answer 7, D-P24): the user's saved upstream username, present whenever a
+//   sign-in is saved (states ready and sign_in_refused); never a password. listenbrainz.username: the token's user.
 // device: the calling device, or for a browser { "id": "d_…", "name": "Firefox on Linux", "kind": "browser" }
 
 // PUT /hub/api/me/password { "current": "…", "new": "…" } → 204
@@ -359,6 +400,34 @@ after a failure; AudioMuse-AI 30 s after a failure; outside pictures 240 a minut
   `Packages/MagpieKit/Sources/MagpieCore/Resources/outsideArtHosts.json` (I2's copy), byte for byte; the controller
   diffs them before each merge.
 
+### 4.9 Moving between a direct sign-in and a Magpie server (owner answer 7)
+
+**Where it is offered.** iPhone/iPad: Settings › Accounts & Servers › **Move to a Magpie server** (direct mode), and on
+the Connect screen's Magpie server row whenever a direct account's data is still on the device (a refused password, say).
+TV: Settings › **Move to a Magpie server**. Web: Settings › This browser › **Move to a Magpie account**. Back:
+Settings › Magpie server › **Sign in directly instead** (D-P27, D-P28).
+
+**Steps (apps; the web the same in IndexedDB).**
+1. Refuse while a Lidarr or slskd write is in flight (the runner busy) or offline.
+2. Sign in to the Magpie server as at first run (`info`, consent, `POST devices`); keep the device credential **in
+   memory only** until step 5.
+3. Prove (D-P24, and D-P25 for Lidarr) through a `HubTransport` used only for the proof, reads only.
+4. Same library: write the Magpie server item **with** `carried` = {libraryScope, artworkScope, aurralFeedScope?,
+   aurralAccountKey?, lidarr: {instanceScope, instance}?, provedAt}. Not the same: show the choice "Start fresh with the
+   Magpie server" (item written without `carried`; the old data stays untouched under its keys) or "Stay as I am" (the
+   device credential is signed out at the server, nothing written). Couldn't check: nothing written; the device
+   credential signed out.
+5. Switch in place: pause playback (the queue stays), cancel and re-queue running downloads with Magpie server URLs,
+   rebuild the clients from `me`, activate `HubTransport`. Never `signOut()`. Direct sign-ins stay (D-P27).
+6. Back: "Sign in directly instead" signs the device out at the Magpie server, deletes the Magpie server item, and
+   connects with the kept direct sign-ins the normal way; the keys are the direct ones, so everything is there.
+
+**Web extra: copying sign-ins to the Magpie account** (H4). After a move, for each service whose address the admin has
+set and for which the Magpie account has no sign-in yet, the browser offers to send its own stored sign-in (from its
+vault, unlocked first if locked) with `PUT /hub/api/me/services/<kind>` (checked as always). Every box starts unticked;
+nothing is sent without a tick; addresses never travel (the admin's win). The apps don't offer this (D-P12 keeps service
+sign-ins on the web).
+
 ## 5. Workstreams
 
 **Order.** Web: H1 → (H2 ∥ H3) → H4. iOS: I1 → (I2 ∥ I4) → I3. The two repos run side by side; I1 can start at once
@@ -451,7 +520,8 @@ reserved, `/hub/*` exempt from the access password, D-P16's `/px` and `/ext` rul
    A public plain-http address needs `allowUnencrypted: true` (else 409 `unencrypted_needs_ok`).
 4. Password change keeps the current browser signed in, signs out the user's other browsers, keeps devices; admin reset
    sets `mustChangePassword` and signs out nothing; removing a user or "Sign out everywhere" revokes all their credentials.
-5. Never in any answer: a password, key, token other than the one being issued, library key other than at device
+5. `me` carries each saved upstream username (§4.3, owner answer 7) from `userServices` (no store change).
+6. Never in any answer: a password, key, token other than the one being issued, library key other than at device
    sign-in, sealed value or upstream session.
 
 **Review focus:** `infoIsOpenAndSaysTheState`, `setupOnlyWhileNoUsers`, `setupNeedsNoCodeFromAnyAddress`,
@@ -459,7 +529,7 @@ reserved, `/hub/*` exempt from the access password, D-P16's `/px` and `/ext` rul
 `firstUserIsAdminWithBothPermissions`, `signUpClosedOnceAnAccountExists`, `webSignInCookieHttpOnlyStrictSecureOnlyOnHttps`,
 `deviceSignInGivesTokenAndLibraryKeyOnce`, `temporaryPasswordRefusesAppsAndRestrictsWeb`,
 `signInLimitedPerClientAndPerUsername`, `cookieWritesNeedMagpieClientAndSameOrigin`, `meSaysEachServiceState`,
-`adminRoutesRefuseOthers`, `inviteMakesOneAccountOnce`, `passwordChangeSignsOutOtherBrowsersOnly`,
+`meCarriesUpstreamUsernamesNeverPasswords`, `adminRoutesRefuseOthers`, `inviteMakesOneAccountOnce`, `passwordChangeSignsOutOtherBrowsersOnly`,
 `removingAUserSignsOutTheirDevices`, `savingASignInChecksItFirst`, `noSecretInAnyAnswer` (every answer of the suite
 scanned for every secret the test planted), `directSignInOffClosesPx`, `hubRoutesSkipTheAccessPassword`,
 `everyHubRouteIs503WhenOff`, `everyFixtureParsesAndMatchesAnAnswer`.
@@ -520,7 +590,9 @@ web: `httpRefusesHubLidarrAndSlskdWritesOutsideTheGateSender`, `browserGuardChec
 `NewPasswordPage`, `AccountPage`, `AdminServersPage`, `AdminPeoplePage`, `AdminSettingsPage`, `copy.ts`, `api.ts`),
 `apps/web/src/data/hubSession.ts` (new), hook lines in `apps/web/src/data/session.ts`, `apps/web/src/app/{wiring.ts,
 boot.tsx, pages.tsx, Nav.tsx, idleLock.ts}`, `apps/web/src/features/connect/{ConnectPage.tsx, copy.ts}`,
-`apps/web/src/features/accounts/**`, `apps/web/src/sw/**`, `e2e/hub/**` (new), `scripts/safety-pins/h4.mjs` + plants.
+`apps/web/src/features/accounts/**`, `apps/web/src/sw/**`, `e2e/hub/**` (new), `scripts/safety-pins/h4.mjs` + plants;
+for the move: `apps/web/src/features/hub/move/**` (new), the scope hook in `packages/core/src/lidarr/gate.ts`, and
+`apps/web/src/data/{accounts.ts, scope.ts}` hook lines.
 
 **Behaviour.**
 1. Boot reads `/hub/api/info`. `off` → today's app exactly. `setup` → Choice offers "Create the first account" (and
@@ -534,7 +606,13 @@ boot.tsx, pages.tsx, Nav.tsx, idleLock.ts}`, `apps/web/src/features/connect/{Con
 3. Settings › Your Magpie account (everyone) and Settings › Magpie server (admins): §6's words, `AccountPage` lists
    service sign-ins only for services the admin has set. Invite links: on http (no async clipboard) the link shows in a
    read-only field with "Select the link and copy it."
-4. A 401 `signed_out` anywhere returns to Choice with "You've been signed out. Sign in again to carry on." The service
+4. **Moving (§4.9).** Settings › This browser › Move to a Magpie account: sign in, prove (D-P24 with samples from the
+   queue, played lately and the match snapshot), then hub mode adopts the old account scope (stored on the hub-mode
+   account record) so themes, fonts, Home templates, library choice, queue, played lately and the artwork cache stay;
+   the Lidarr ledger is carried by D-P25 with an `instanceScope` override on the gate's scope (`packages/core/src/lidarr/
+   gate.ts` 221: hook line, owned by H4); slskd per D-P26. Then the sign-in copy offer (§4.9, unticked). Back: "Sign in
+   as before" with the saved server keeps everything (W490).
+5. A 401 `signed_out` anywhere returns to Choice with "You've been signed out. Sign in again to carry on." The service
    worker never caches `/hub/**`.
 
 **Review focus:** `choiceShowsBothWhenDirectSignInOn`, `onlyTheMagpieAccountWhenOff`, `noChoiceWhenHubOff`,
@@ -542,7 +620,9 @@ boot.tsx, pages.tsx, Nav.tsx, idleLock.ts}`, `apps/web/src/features/connect/{Con
 `serviceSignInSaysNothingChangesThere`, `adminServerTestAndSaveEveryResult`, `unencryptedAddressNeedsAnOk`,
 `peopleLastAdminGuard`, `newPeopleStartWithoutLidarrOrSlskd`, `devicesListAndSignOut`,
 `hubModeSendsOnlyToHubAndAppAssets` (Playwright: no `/px` request at all), `hubModeHidesTheVaultLock`,
-`signedOutReturnsToChoice`, `swNeverCachesHub`, plain-http project `hubSignInWorksOnHttpWithTheWarning`, axe on every
+`signedOutReturnsToChoice`, `swNeverCachesHub`,
+`moveKeepsThemesHomeTemplatesQueueAndPlayedLately`, `moveNeedsTheSameLibrary`, `moveCarriesTheLedgerOnlyOnProof`,
+`copySignInsSendsOnlyTickedOnesAndNeverAddresses`, `backToSignInAsBeforeKeepsEverything`, plain-http project `hubSignInWorksOnHttpWithTheWarning`, axe on every
 new page, the five viewports.
 
 ### 5.I iOS / tvOS (`/Users/dr_ecs/Dev/magpie`, branch `v0.0.1-custom`)
@@ -560,6 +640,8 @@ MusicBrainzClient.swift}`, `Packages/MagpieKit/Sources/NavidromeKit/LibraryArtOr
 `scripts/check-writes.sh`, `scripts/check-writes-selftest.sh`, `dev/hub/start.sh` (new).
 
 **Behaviour.**
+0. **Contract change after I1 started (owner answer 7):** `HubMe`'s navidrome, aurral and audiomuse entries gain an
+   optional `username` (≤ 256), read in the bounded decoder; the shared fixtures change with it.
 1. `HubClient(base:transport:)`: `info()` (always first; nothing else is sent until it answers `"magpie":"hub"` with
    `api` 1), `signIn(username:password:deviceName:deviceKind:)` → `HubDeviceCredential {deviceId, deviceToken,
    libraryKey}` + `HubMe`, `me()`, `signOut()`. Bounded decoders (64 KiB answers, names ≤ 256, unknown enum values read as
@@ -589,7 +671,7 @@ MusicBrainzClient.swift}`, `Packages/MagpieKit/Sources/NavidromeKit/LibraryArtOr
    127.0.0.1) signs in, reads the library, HEADs a stream URL with a Range, reads Lidarr's status, signs the device out
    and sees `signedOut`.
 
-**Review focus:** `HubContractTests.decodesEveryFixture`, `.refusesOversizeAndOddAnswers`, `.everyErrorCodeMaps`;
+**Review focus:** `HubContractTests.readsUpstreamUsernames`, `HubContractTests.decodesEveryFixture`, `.refusesOversizeAndOddAnswers`, `.everyErrorCodeMaps`;
 `HubClientTests.infoBeforeAnyPassword`, `.signInGivesTheDeviceCredential`, `.newerServerSaysSo`,
 `.misdirectedHostSaysSo`; `HubTransportTests.stripsClientCredentialsAndAddsBearer`, `.refusesOffHubURLsWhileActive`,
 `.passesThroughWhileInactive`, `.signedOutCalledOncePerCredential`, `.writesCarryMagpieClient`;
@@ -612,7 +694,12 @@ added by I1 at I2's request, or by the controller), `Packages/MagpieKit/Tests/Ma
 `App/AppModel+Requests.swift`, `App/AppModel+MadeForYou.swift`, `App/AppModel+PlayTopSongs.swift`,
 `App/AppModel+LidarrTopSongs.swift`, `App/AppModel+TopSongs.swift`, `App/AppModel+CombinedSearch.swift`,
 `App/AppModel+Lyrics.swift`, `App/Accounts/SignInSharing.swift`, `Tests/MagpieTests/Hub*Tests.swift`,
-`Tests/MagpieUITests/HubSignInUITests.swift`.
+`Tests/MagpieUITests/HubSignInUITests.swift`; for the move (§4.9, D690–D694): `App/Hub/{AppModel+HubMove.swift,
+HubMoveProof.swift, HubCarried.swift}` (new), hook lines in `App/AppModel+Finds.swift` (`navidromeScope`),
+`App/AppModel+AurralFeeds.swift`, `App/AppModel+Requests.swift`, `App/AppModel+Scrobbling.swift`, and the
+`instanceScope` override in `Packages/MagpieKit/Sources/LidarrKit/{WriteGate.swift, LidarrClient.swift}` (a gate file:
+no new write, `check-writes.sh` stays green; security review looks at it), `Tests/MagpieTests/HubMove*Tests.swift`,
+`Packages/MagpieKit/Tests/LidarrKitTests/InstanceScopeOverrideTests.swift`.
 
 **Behaviour.**
 1. "Where's your music?" gains a third row, **Magpie server** (§6), symbol `person.2.badge.key` (fallback
@@ -642,7 +729,13 @@ added by I1 at I2's request, or by the controller), `Packages/MagpieKit/Tests/Ma
 5. `signed_out` (from `HubTransport` or `me()`): playback stops, the token and library key are forgotten (address and
    username kept for the form), the sign-in shows with §6's notice. Sign out: `signOut()` best effort, then today's
    sign-out.
-6. Exposed for I3 (I2 produces, I3 consumes):
+6. **The move (§4.9).** `moveToHub(address:username:password:)` → `.moved(carriedLidarr: Bool)`, `.notTheSame`,
+   `.couldntCheck`, `.busy`; `startFreshWithHub()`, `signInDirectlyInstead()`, `forgetEarlierSignIns()`,
+   `hasEarlierSignIns`. In Magpie server mode `navidromeScope`, `artworkScope`, the Aurral feed scope and account key
+   return `carried` values when present; the Lidarr client gets the carried `instanceScope` only while `me`'s Lidarr
+   instance equals the recorded one. `scrobbleQueueBelongs(to:)` sees the carried scope, so the queue stays; the
+   ListenBrainz rule of D-P27 applies. Downloads in progress are re-queued with Magpie server URLs.
+7. Exposed for I3 (I2 produces, I3 consumes):
 
 ```swift
 struct HubMode: Equatable, Sendable {           // App/Hub/AppModel+Hub.swift
@@ -653,6 +746,9 @@ extension AppModel {
     var hubMode: HubMode? { get }               // nil when signed in directly
     var hubAccountPage: URL? { get }            // <hub>/settings/magpie-account
     func signOutOfHub() async
+    var hasEarlierSignIns: Bool { get }                      // owner answer 7
+    func moveToHub(address: URL, username: String, password: String) async -> HubMoveResult
+    func startFreshWithHub() async; func signInDirectlyInstead() async; func forgetEarlierSignIns()
 }
 ```
 
@@ -664,7 +760,15 @@ extension AppModel {
 `.mainTransportRefusesOffHubURLs`;
 `OutsideArtHubTests.coversAndArtistPicturesGoThroughTheHub`, `.offListHostShowsThePlaceholderAndSendsNothing`,
 `.noOutsideHostContactedInHubMode`, `.directModeUnchanged`, `.hostTableMatchesTheWebCopy`; `HubTransportCoverageTests.everyHubBoundTransportIsWrapped`;
-`HubSignInUITests.signsInAgainstStubHub` (the UI-test launch argument wires `StubHub`).
+`HubSignInUITests.signsInAgainstStubHub` (the UI-test launch argument wires `StubHub`);
+move: `HubMoveTests.keepsDownloadsCatalogueHomeFindsAndQueue` (every per-account key and folder still read after the
+move, the scrobble queue not cleared), `.neverRunsSignOut`, `.usernameAloneIsNotProof`, `.sampleMismatchCarriesNothing`,
+`.couldntCheckChangesNothing`, `.startFreshLeavesOldDataUntouched`, `.waitsWhileAWriteIsInFlight`,
+`.aurralCarriedOnlyForTheSameUserId`, `.signInDirectlyInsteadFindsEverything`, `.directSignInsKeptUntilForgotten`,
+`.hubSignOutClearsAsToday`, `.listenBrainzQueueOnlyToTheSameUser`, `.deviceSettingsUntouched`;
+`HubMoveLidarrTests.ledgerCarriedOnlyWhenEveryEntryMatches`, `.oneMismatchCarriesNothing`,
+`.overrideDroppedWhenTheInstanceChanges`, `.emptyLedgerNeedsTheFindsRoot`, `.notCarriedMeansEmptyLedgerAndSwitchOff`,
+`.slskdNeverCarried`; `InstanceScopeOverrideTests.confinementUsesTheOverride`, `.noOverrideIsByteForByteToday`.
 
 #### I3: Settings in Magpie server mode (D668–D674)
 
@@ -679,13 +783,17 @@ each service whose state isn't `not_set_up` (the Magpie server page lists the re
 …"). Each service page hides its sign-in form and Disconnect, shows the state line (text + symbol, §6) and, for
 `needs_sign_in` and `sign_in_refused`, **Open Magpie server** (opens `hubAccountPage` in Safari); per-device settings
 stay (Allow changes, Finds set-up, monitoring, Keep playing, smart playlist length, Count plays). Sign-in sharing is
-replaced by its one line. "Finish setting up" never asks for a sign-in the hub holds. Amends D73, D216, D607 (seven
+replaced by its one line. "Finish setting up" never asks for a sign-in the hub holds. **Moving (§4.9):** direct mode
+gets the **Move to a Magpie server** row at the foot of Accounts & Servers (its sheet reuses I2's form and shows each
+outcome in §6's words); the Magpie server page gets **Sign in directly instead** and **Forget earlier sign-ins** while
+`hasEarlierSignIns`, and the sign-out confirmation of §6. Amends D73, D216, D607 (seven
 rows at most).
 
 **Review focus:** `HubSettingsTests.everyStateHasWordsAndASymbol`, `.formsHiddenInHubMode`,
 `.notSetUpRowsHiddenAndListed`, `.magpieServerRowFirst`, `.signInSharingReplacedByItsLine`,
 `.finishSettingUpAsksNothingTheHubHolds`; `AccountsAndServersFitTests.sevenRowsFitASmallPhoneInHubMode` (375 × 667,
-D216's rule); `HubSettingsUITests.signOutOfMagpieServer`.
+D216's rule); `HubSettingsUITests.signOutOfMagpieServer`; `HubMoveSettingsTests.moveRowOnlyInDirectMode`,
+`.everyOutcomeHasItsWords`, `.backRowsOnlyWithEarlierSignIns`; `HubMoveUITests.moveAndBackKeepADownload` (StubHub).
 
 #### I4: Apple TV (D675–D681)
 
@@ -700,23 +808,33 @@ D460; device kind `tv`). The TV's own Keychain item, never shared. In hub mode t
 the Aurral library flavour) and Aurral Discover from `HubMe` through `HubTransport`; nothing else (PD10 holds;
 `check-release.sh` keeps `tv_forbidden_modules` and expects `HubKit` allowed). Settings shows "Magpie server" with
 "Signed in as jordan" and Sign out; a service the TV needs that isn't ready says "Set this up on your Magpie server."
-`signed_out` returns to Welcome with §6's notice.
+`signed_out` returns to Welcome with §6's notice. **Moving (§4.9):** TV Settings offers **Move to a Magpie server**
+and, after it, **Sign in directly instead**; the TV's per-library keys are adopted the same way after the D-P24 proof
+(samples from its recently played), and it has no ledger to carry.
 
 **Review focus:** `TVHubSignInTests.offersMagpieServer`, `.passwordOnlyAfterInfo`, `.plainHttpPublicAsksFirst`;
 `TVHubModeTests.libraryThroughTheHub`, `.aurralLibraryWhenNoNavidrome`, `.signedOutReturnsToWelcome`,
-`.noWriterLinked` (check-release); `TVHubSignInUITests.signsInAgainstStubHub`.
+`.noWriterLinked` (check-release); `TVHubMoveTests.keepsTheTVsSettingsAndRecentlyPlayed`,
+`.notTheSameStartsFresh`, `.backToDirectKeepsEverything`; `TVHubSignInUITests.signsInAgainstStubHub`.
 
 ### Decision ranges
 
 | | iOS/tvOS | Web |
 |---|---|---|
-| Plan (§3.1), logged at acceptance | D640–D649 | W660–W669 |
+| Plan (§3.1), logged at acceptance as grouped rows (below) | D640–D649 | W660–W669 |
 | I1 / H1 | D650–D657 | W670–W677 |
 | I2 / H2 | D658–D667 | W678–W689 |
 | I3 / H3 | D668–D674 | W690–W701 |
 | I4 / H4 | D675–D681 | W702–W713 |
 | Security fix pass (S43) | D682–D689 | W714–W721 |
-| Spare (fix rounds, release) | D690–D699 | W722–W729 |
+| Moving (§4.9) overflow for I2 / H4 | D690–D694 | W722–W726 |
+| Spare (fix rounds, release) | D695–D699 | W727–W729 |
+
+Plan rows, grouped (same numbers in both repos' order, D/W): 640/660 storage and keys (D-P1–D-P4); 641/661 credentials
+(D-P5, D-P11, D-P21); 642/662 emulated sign-ins and shapes (D-P6, D-P7); 643/663 addresses, ext and pictures (D-P8,
+D-P18, D-P22); 644/664 permissions (D-P9); 645/665 one mode and moving (D-P10, D-P23, D-P28); 646/666 service sign-ins
+(D-P12, D-P13, D-P20); 647/667 upstream sessions, instances and carried ledgers (D-P14, D-P15, D-P25, D-P26); 648/668
+direct sign-in switch, access password, kept sign-ins (D-P16, D-P17, D-P27); 649/669 TV and the proof (D-P19, D-P24).
 
 ## 6. Copy (final wording)
 
@@ -791,6 +909,30 @@ turned on for you. Ask whoever runs your Magpie server." (`lock`); not set up (M
 Magpie server: AudioMuse-AI, Soulseek (slskd)." Sign-in sharing's line: "Each device signs in to your Magpie server
 itself." TV: "Set this up on your Magpie server."
 
+**Moving (apps; "this iPad", "this Apple TV"; web says "this browser").**
+- Row: **Move to a Magpie server** — "Keep your settings and downloads, and sign in once for all your music."
+- While checking: "Checking it's the same music…"
+- Moved: "Moved. Your settings and downloads came with you."
+- Moved without Lidarr: add "Magpie won't change what you brought in before from here, as it couldn't be sure it's the
+  same Lidarr. Sign in directly again to keep or let those go."
+- slskd: "Download clean-up is switched off here. Switch it on again in Soulseek (slskd) if you want it."
+- ListenBrainz: "Plays waiting for ListenBrainz stay with your earlier account."
+- Not the same: "This Magpie server's music doesn't look like the music on this iPhone, so nothing was moved." Buttons
+  **Start fresh with the Magpie server** ("Your music here stays as it is, for when you sign in directly again.") and
+  **Stay as I am**.
+- Couldn't check: "Magpie couldn't check your music just now. Nothing has changed. Try again in a moment."
+- Busy: "Magpie is bringing in music right now. Try again when it's finished."
+- Offline: "You're offline. Move when you're back online."
+- Magpie server page: "Your earlier sign-ins are still on this iPhone, so you can go back." **Sign in directly
+  instead** ("Magpie uses your earlier sign-ins and keeps your settings and downloads.") and **Forget earlier
+  sign-ins** (confirm "Forget your earlier sign-ins? You'd need to type them again to go back.").
+- Sign out of the Magpie server, confirm: "Sign out of your Magpie server? Magpie forgets this device's sign-in, your
+  earlier sign-ins and the downloads on this iPhone. To keep them, choose Sign in directly instead."
+- Web: row **Move to a Magpie account** — "Keep this browser's settings and sign in once for all your music." Copy
+  offer: "Keep your sign-ins on your Magpie server too?" with a box per service ("Navidrome (jordan)") and "Magpie
+  checks each one first. Where your Magpie server already has a sign-in, it stays as it is." Buttons **Keep them
+  there** and **Not now**; locked vault: "Unlock this browser's sign-ins first."
+
 ## 7. Global constraints (bind every workstream)
 
 - **Owner data and servers:** tests use fakes, `StubHub`, `createMemoryHubStore` or the local stacks on 127.0.0.1 only;
@@ -842,7 +984,10 @@ error bodies); library-key tokens only on media reads; revocation immediate; ses
 routes; login CSRF on `POST session`; the first-account window (no code, owner answer 5: the race-free transaction and its rate limit);
 `/hub/ext/art` (D-P22: host list, every redirect hop, public addresses only, image-only answers, no credential sent,
 no open picture proxy); invite codes single use; timing-safe compares.
-Store: sealed values bound to row and column; key file mode and ownership; wrong-key behaviour; nothing secret in
+Moving: the proof can't be passed by a username alone or by a different library; a carried Lidarr scope is used only
+while the proven instance holds and never makes an old ledger match another Lidarr; nothing is carried while a write is
+in flight; the `instanceScope` override in `WriteGate.swift` changes no write; the web's copy offer sends only ticked
+sign-ins, through the normal checked endpoint. Store: sealed values bound to row and column; key file mode and ownership; wrong-key behaviour; nothing secret in
 logs or crash output. SSRF: admin addresses through `vetHost` with pinning; no redirects; ext hosts fixed. Rate limits:
 sign-in per client and per username without locking an admin out; hash queue. iOS: password only after `info()`;
 consent for public plain http; `HubTransport` never sends the bearer off the hub; Keychain item this-device-only.
@@ -853,7 +998,8 @@ Pairing a TV by code; editing hub-held sign-ins from the apps; admins setting an
 creating accounts on Navidrome, Aurral or AudioMuse-AI; backup and restore of the data folder from the UI; rotating the
 master key; passkeys, two-factor, single sign-on, e-mail password reset; an activity log; a shared Lidarr ledger on the
 hub (each app keeps its own); outside pictures in the web player (it keeps W19; `/hub/ext/art` is there for it later);
-pictures from artist hosts not on the list (placeholder until added); more than one Magpie server per device; moving existing
+pictures from artist hosts not on the list (placeholder until added); more than one Magpie server per device; carrying data from a Magpie-server-born account to a direct sign-in, and
+carrying slskd's records (D-P26, D-P28); copying sign-ins from the apps to the Magpie account; moving existing
 direct sign-ins into a Magpie account automatically; per-user request budgets towards Aurral; several hub processes or
 replicas (one process, SQLite).
 
@@ -885,7 +1031,11 @@ rules). H2 `contract.ts` + fixtures → H4 and (copied) I1. H3 `hubBase`, `extUr
 `AudioMuseSession.isToken` and the web's `isAudioMuseSession` require; Aurral's token check is non-empty ≤ 4,096).
 Media URLs work without headers (library-key token). The TV links no writer. A new Lidarr behind the same hub gets a new
 ledger scope (D-P15). An app with a temporary password is told what to do. A hub without a data folder changes nothing.
-Owner answers 5 and 6 (2026-12-18) are built in: no setup code (H1's race-free `createFirstAdmin`, H2's endpoint, §6's
+Owner answer 7 (moving): D-P10 amended (the move is a switch, never Sign out, because Sign out erases downloads);
+D-P23–D-P28 added; WriteConfinement's instance check (G3/G4) still holds because the carried scope is used only with a
+proven, instance-bound ledger. Producer → consumer: H2 `me.username` fields → I1 decoder (contract change after I1
+started) → I2's proof; I2 move API → I3 and (pattern) I4; H4 owns the web move and the gate scope hook. H1's store
+doesn't change (usernames are already in `user_services`). Owner answers 5 and 6 (2026-12-18) are built in: no setup code (H1's race-free `createFirstAdmin`, H2's endpoint, §6's
 note) and `/hub/ext/art` (H3 serves, I2 asks; I4 untouched, as the TV shows no outside pictures — I4 confirms; if it
 does, it uses I2's `OutsideArt` hub route unchanged). Producer → consumer added: H3 `outsideArtHosts.json` → I2's copy
 (controller copies and diffs). D-P22 amends D119/D122 for hub mode only (direct mode keeps any public host). Open: the
