@@ -33,9 +33,10 @@ struct SuggestedSongs: View {
             Color.clear.frame(height: 1).accessibilityHidden(true)
         }
         // Started when the section scrolls into view (a lazy row), and again after a pull to refresh (`generation`) or
-        // when the playlist's songs change; its sets are kept, so a re-read after an add never rebuilds them.
+        // when the playlist's songs change; its sets are kept, so a re-read after an add never rebuilds them. Round 43
+        // (D695): the songs themselves, not their count: an add here and a removal elsewhere still clear the sets.
         .task(id: Start(sets: entry.key, generation: entry.generation, offered: model.suggestionsOffered,
-                        count: songs.count)) {
+                        songs: songs.map(\.id))) {
             started = await model.startSuggestions(for: playlist, songs: songs)
         }
         .onDisappear { entry.stop() }
@@ -46,7 +47,7 @@ struct SuggestedSongs: View {
         var sets: String
         var generation: Int
         var offered: Bool
-        var count: Int
+        var songs: [String]
     }
 
     @ViewBuilder private func section(_ entry: SuggestionEntry) -> some View {

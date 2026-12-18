@@ -340,6 +340,83 @@ import Testing
         #expect(!entry.songs.contains(second))
     }
 
+    // MARK: - Round 43 (owner, 2026-12-18; D695): an added song leaves, and its place goes to one the playlist hasn't
+
+    /// Every song in the four sets (the cycle walked round and back to where it was).
+    func allSets(_ entry: SuggestionEntry) async -> [String] {
+        var all: [String] = []
+        for _ in 0..<4 { all += entry.songs.map(\.id); entry.newSongs(); await entry.settle() }
+        return all
+    }
+
+    @Test func anAddsReplacementIsNeverOneThePlaylistHoldsNow() async throws {
+        let (model, playlist, _) = try await setUp()
+        let entry = await start(model, playlist)
+        let before = entry.songs.map(\.id)
+        let added = try #require(before.first)
+        // Elsewhere, since the sets were made (the page not yet read again): the songs next in line went in (each seed's
+        // answer is 40 songs, s10…s49: four sets and a reserve of s42…s49, so s46… are left to take the place).
+        let elsewhere = SuggestionsRig.ids(42...45)
+        rig.server.put("pl1", .init(name: "Road pl1", owner: "admin", readonly: false, songs: ["s1", "s2", "s3"] + elsewhere))
+        #expect(await model.addSuggestion(entry.songs[0], to: playlist, in: entry) == nil)
+        await entry.settle()
+        let now = Set(try #require(rig.server.list("pl1")).songs)
+        #expect(now.contains(added) && entry.songs.count == 8)
+        #expect(!entry.songs.contains { now.contains($0.id) }, "shown: \(entry.songs.map(\.id))")
+        #expect(Array(entry.songs.map(\.id).dropFirst()) == Array(before.dropFirst()), "it took the added song's place")
+        // Nor in any set still to come.
+        #expect(!(await allSets(entry)).contains { now.contains($0) })
+    }
+
+    @Test func anotherCopyOfASuggestionInThePlaylistLeavesTheSets() async throws {
+        let (model, playlist, _) = try await setUp()
+        let entry = await start(model, playlist)
+        let shown = entry.songs
+        let twin = try #require(shown.first)
+        // The page reads again holding the same song under another id (a second copy in the library).
+        let copy = Song(id: "copy", title: twin.title, artist: twin.artist, album: "Another Album", duration: 200)
+        _ = await model.startSuggestions(for: playlist, songs: rig.songs(["s1", "s2", "s3"]) + [copy])
+        await entry.settle()
+        #expect(!entry.songs.contains(twin) && entry.songs.count == 8, "shown: \(entry.songs.map(\.id))")
+        #expect(!(await allSets(entry)).contains(twin.id))
+    }
+
+    @Test func aReplacementNotFoundAfterAnAddIsFoundWhenThePageReadsAgain() async throws {
+        let (model, playlist, _) = try await setUp()
+        let entry = await start(model, playlist)
+        let added = try #require(entry.songs.first)
+        // The library's song read is down when the add lands: the added song leaves, its replacement can't be found yet.
+        rig.broken.withLock { $0 = true }
+        #expect(await model.addSuggestion(added, to: playlist, in: entry) == nil)
+        await entry.settle()
+        #expect(!entry.songs.contains(added))
+        rig.broken.withLock { $0 = false }
+        // The page reads again after the add (the revision moved): the gap is filled.
+        _ = await model.startSuggestions(for: playlist, songs: rig.songs(["s1", "s2", "s3", added.id]))
+        await entry.settle()
+        #expect(entry.songs.count == 8 && !entry.songs.contains(added), "shown: \(entry.songs.map(\.id))")
+    }
+
+    @Test func aPlaylistChangedWhileTheSetsAreMadeIsLeftOutOfThem() async throws {
+        let (model, playlist, _) = try await setUp()
+        let hold = OSAllocatedUnfairLock(initialState: true)
+        rig.am.override { _ in
+            let deadline = ContinuousClock.now + .seconds(20)   // held until the test lets go
+            while hold.withLock({ $0 }), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+            return nil
+        }
+        _ = await model.startSuggestions(for: playlist, songs: rig.songs(["s1", "s2", "s3"]))
+        let entry = model.suggestionEntry(for: playlist.id)
+        #expect(entry.phase == .loading)
+        // Meanwhile the playlist gained the songs that would be shown first; the page reads again.
+        let gained = SuggestionsRig.ids(10...17)
+        _ = await model.startSuggestions(for: playlist, songs: rig.songs(["s1", "s2", "s3"] + gained))
+        hold.withLock { $0 = false }
+        await entry.settle()
+        #expect(entry.phase == .ready && entry.songs.count == 8)
+        #expect(!(await allSets(entry)).contains { gained.contains($0) })
+    }
+
     @Test func aFailedReadOfThePlaylistsFileIsNotAnUnprovenPlaylist() async throws {
         let (model, playlist, _) = try await setUp()
         rig.nativeBroken.withLock { $0 = true }
