@@ -417,6 +417,18 @@ import Testing
         #expect(!(await allSets(entry)).contains { gained.contains($0) })
     }
 
+    /// The section starts again (and so reconciles) when the playlist's songs change, not only their count: an add here
+    /// and a removal elsewhere leave the count as it was.
+    @Test func theSectionStartsAgainWhenTheSongsChangeNotOnlyTheirCount() async throws {
+        let (model, playlist, entry) = try await setUp()
+        func key(_ ids: [String]) -> SuggestedSongs.Start {
+            SuggestedSongs.start(entry: entry, offered: model.suggestionsOffered, songs: rig.songs(ids))
+        }
+        #expect(key(["s1", "s2", "s3"]) == key(["s1", "s2", "s3"]))
+        #expect(key(["s1", "s2", "s3"]) != key(["s1", "s3", "s10"]), "one removed elsewhere, one added here")
+        _ = playlist
+    }
+
     @Test func aFailedReadOfThePlaylistsFileIsNotAnUnprovenPlaylist() async throws {
         let (model, playlist, _) = try await setUp()
         rig.nativeBroken.withLock { $0 = true }

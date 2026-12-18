@@ -35,14 +35,18 @@ struct SuggestedSongs: View {
         // Started when the section scrolls into view (a lazy row), and again after a pull to refresh (`generation`) or
         // when the playlist's songs change; its sets are kept, so a re-read after an add never rebuilds them. Round 43
         // (D695): the songs themselves, not their count: an add here and a removal elsewhere still clear the sets.
-        .task(id: Start(sets: entry.key, generation: entry.generation, offered: model.suggestionsOffered,
-                        songs: songs.map(\.id))) {
+        .task(id: Self.start(entry: entry, offered: model.suggestionsOffered, songs: songs)) {
             started = await model.startSuggestions(for: playlist, songs: songs)
         }
         .onDisappear { entry.stop() }
     }
 
-    private struct Start: Hashable {
+    /// What starts the section again (tests read it).
+    static func start(entry: SuggestionEntry, offered: Bool, songs: [Song]) -> Start {
+        Start(sets: entry.key, generation: entry.generation, offered: offered, songs: songs.map(\.id))
+    }
+
+    struct Start: Hashable {
         /// The entry's key, not only the playlist: the libraries read (or chosen) after the page opened start its new sets.
         var sets: String
         var generation: Int
