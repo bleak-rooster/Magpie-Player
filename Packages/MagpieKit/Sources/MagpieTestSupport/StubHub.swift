@@ -238,13 +238,12 @@ public final class StubHub: HTTPTransport, @unchecked Sendable {
 
     private func proxy(_ request: URLRequest, kind: HubServiceKind, rest: String) async throws -> (Data, HTTPURLResponse) {
         let url = request.url ?? base
-        let (upstream, allowed, refused) = state.withLock { s in
-            (s.upstreams[kind], kind == .lidarr ? s.lidarrAllowed : kind == .slskd ? s.slskdAllowed : true, s.refused.contains(kind))
+        let (upstream, allowed) = state.withLock { s in
+            (s.upstreams[kind], kind == .lidarr ? s.lidarrAllowed : kind == .slskd ? s.slskdAllowed : true)
         }
         guard let upstream else { return Self.refusal(url, .notSetUp) }
         guard allowed else { return Self.refusal(url, .notPermitted) }
         guard let signIn = upstream.signIn else { return Self.refusal(url, .serviceSignInNeeded) }
-        _ = refused
         let method = (request.httpMethod ?? "GET").uppercased()
         guard var forward = stripped(request, to: upstream.base, rest: rest) else { return Self.reply(url, 400) }
         switch (kind, signIn) {
