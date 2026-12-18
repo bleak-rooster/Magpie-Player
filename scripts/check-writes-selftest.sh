@@ -1196,5 +1196,42 @@ done
 planted+=("${hub_inplace[@]}")
 # END R43 I1
 
+# BEGIN R43 I2: signing in to a Magpie server, running through it, and the move
+# Round 43 I2 (owner answer 7; D659, D661, D692): the Lidarr scope override reaching a request or taken in any shape, an
+# override given off its pinned lines, the sign-in item shared, and the picture route asking an unlisted host or taking
+# an answer from elsewhere.
+i2_inplace=(
+  "Packages/MagpieKit/Sources/LidarrKit/WriteGate.swift|sed|s/        request.setValue(apiKey, forHTTPHeaderField: \"X-Api-Key\")/        request.setValue(scopeOverride ?? apiKey, forHTTPHeaderField: \"X-Api-Key\")/"
+  "Packages/MagpieKit/Sources/LidarrKit/WriteGate.swift|sed|s/        self.scopeOverride = instanceScope.flatMap { Self.isScope(\$0) ? \$0 : nil }/        self.scopeOverride = instanceScope/"
+  "App/Requests/Planted.swift|new|import LidarrKit"$'\n'"func planted(_ t: HTTPTransport) -> LidarrClient { LidarrClient(base: URL(string: \"https://x.example\")!, apiKey: \"k\", transport: t, instanceScope: oldScope) }"
+  "App/Hub/HubConnectionStore.swift|sed|s/keychain: SessionStore.standard.keychain.pinned(to: .local))/keychain: SessionStore.standard.keychain)/"
+  "App/Accounts/SignInSharing.swift|sed|s/AudioMuseConnectionStore.key\]/AudioMuseConnectionStore.key, HubConnectionStore.key]/"
+  "Packages/MagpieKit/Sources/MagpieCore/OutsideArt.swift|sed|s/        guard Self.isListed(outside) else { return nil }/        guard true else { return nil }/"
+  "Packages/MagpieKit/Sources/MagpieCore/OutsideArt.swift|sed|s/        if viaHub { return response.url == nil || response.url == url ? data : nil }/        if viaHub { return data }/"
+)
+for entry in "${i2_inplace[@]}"; do
+  rel="${entry%%|*}" rest="${entry#*|}"
+  mode="${rest%%|*}" text="${rest#*|}"
+  file="$work/$rel"
+  if [ "$mode" = new ]; then
+    mkdir -p "$(dirname "$file")"; printf '%s\n' "$text" > "$file"
+    if out=$("$work/scripts/check-writes.sh" 2>&1); then echo "selftest: NOT caught: $entry" >&2; failed=1
+    elif ! grep -qE 'G1:.*D(659|661|692)' <<< "$out"; then echo "selftest: failed without a D659/D661/D692 reason: $entry" >&2; failed=1; fi
+    rm -f "$file"
+    continue
+  fi
+  cp "$file" "$file.orig"
+  if [ "$mode" = append ]; then printf '%s\n' "$text" >> "$file"; else sed -i '' "$text" "$file"; fi
+  if cmp -s "$file.orig" "$file"; then echo "selftest: the plant didn't apply: $entry" >&2; failed=1
+  elif out=$("$work/scripts/check-writes.sh" 2>&1); then
+    echo "selftest: NOT caught: $entry" >&2; failed=1
+  elif ! grep -qE 'G1:.*D(659|661|692)' <<< "$out"; then
+    echo "selftest: failed without a D659/D661/D692 reason: $entry" >&2; failed=1
+  fi
+  cp "$file.orig" "$file"; rm -f "$file.orig"
+done
+planted+=("${i2_inplace[@]}")
+# END R43 I2
+
 [ "$failed" = 0 ] || exit 1
 echo "check-writes selftest: all ${#planted[@]} planted violations and ${#weakened[@]} allow-list weakenings caught; the clean tree passes"

@@ -1539,7 +1539,10 @@ PINS
   # pinned one.
   lrclib_makes=$(grep -rnE --include='*.swift' 'LrcLib(\.init)?[[:space:]]*\(' "${product[@]}" | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' || true)
   { [ "$(printf '%s\n' "$lrclib_makes" | grep -oE 'LrcLib(\.init)?[[:space:]]*\(' | grep -c . || true)" = 1 ] &&
-    printf '%s\n' "$lrclib_makes" | grep -qF 'LrcLib(transport: GatedTransport(LrcLibTransport(), gate: offlineGate, role: .outside), userAgent:'; } ||
+    printf '%s\n' "$lrclib_makes" | grep -qF 'LrcLib(transport: GatedTransport(lrclibHubTransport, gate: offlineGate, role: .outside), userAgent:' &&
+    # Round 43 I2 (D660): the transport is LRCLIB's own no-redirect one, bound to the Magpie server, made once.
+    [ "$(grep -rhcE --include='*.swift' 'HubTransport\(LrcLibTransport\(\)' App | paste -sd+ - | bc)" = 1 ] &&
+    grep -qxF '        let bound = HubTransport(LrcLibTransport(), credential: hub.transports.first?.credential, onSignedOut: hubSignedOutHandler)' App/Hub/AppModel+Hub.swift; } ||
     { echo "G1: LRCLIB's client made other than once, with its no-redirect transport" >&2; bad=1; }
   lrclib_transport="Packages/MagpieKit/Sources/MagpieCore/LrcLibTransport.swift"
   if [ -f "$lrclib_src" ]; then
@@ -2057,19 +2060,30 @@ OGPL
 App/AppModel.swift|@ObservationIgnored let previewTransport: HTTPTransport
 App/AppModel.swift|@ObservationIgnored let transport: HTTPTransport
 App/AppModel.swift|@ObservationIgnored private let probeTransport: HTTPTransport
-App/AppModel.swift|let gatedTransport = GatedTransport(transport, gate: offlineGate, role: .main)
+App/AppModel.swift|let gatedTransport = GatedTransport(mainHub, gate: offlineGate, role: .main)
+App/AppModel.swift|@ObservationIgnored let injectedTransportForTesting: HTTPTransport
 App/AppModel.swift|previewTransport: HTTPTransport? = nil,
 App/AppModel.swift|private func songPages(for s: Session) -> MatchIndexStore.PageFetcher {
 App/AppModel.swift|probeTransport: HTTPTransport = URLSessionTransport(timeout: 6),
 App/AppModel.swift|self.audioFetcher = audioFetcher ?? URLSessionAudioFetcher()
 App/AppModel.swift|self.backgroundAudioFetcher = backgroundAudioFetcher ?? (Self.isHostedTest ? nil : BackgroundAudioFetcher.shared)
-App/AppModel.swift|self.previewTransport = GatedTransport(previewTransport ?? PreviewResolver.defaultTransport(), gate: offlineGate, role: .outside)
-App/AppModel.swift|self.probeTransport = GatedTransport(probeTransport, gate: offlineGate, role: .probe)
+App/AppModel.swift|let mainHub = HubTransport(transport), probeHub = HubTransport(probeTransport)
+App/AppModel.swift|let previewHub = HubTransport(previewTransport ?? PreviewResolver.defaultTransport())
+App/AppModel.swift|self.previewTransport = GatedTransport(previewHub, gate: offlineGate, role: .outside)
+App/AppModel.swift|self.probeTransport = GatedTransport(probeHub, gate: offlineGate, role: .probe)
 App/AppModel.swift|transport: HTTPTransport = URLSessionTransport(),
 App/AppModel+AurralFeeds.swift|static func proxy(for base: URL, dataDirectory: URL, transport: HTTPTransport) -> AurralImageProxy {
 App/AppModel+Downloads.swift|(backgroundAudioFetcher as? BackgroundAudioFetcher)?.onEventsFinished = { @MainActor [weak self] in
-App/AppModel+Lyrics.swift|lrclib: LrcLib(transport: GatedTransport(LrcLibTransport(), gate: offlineGate, role: .outside), userAgent: LrcLib.userAgent(version: Self.marketingVersion)))
-App/AppModel+OutsideArt.swift|let transport = GatedTransport(outside, gate: offlineGate, role: .outside)
+App/AppModel+Lyrics.swift|lrclib: LrcLib(transport: GatedTransport(lrclibHubTransport, gate: offlineGate, role: .outside), userAgent: LrcLib.userAgent(version: Self.marketingVersion), hubBase: hubBase))
+App/AppModel+OutsideArt.swift|var transport = GatedTransport(outside, gate: offlineGate, role: .outside)
+App/Hub/AppModel+Hub.swift|@ObservationIgnored private(set) var transports: [HubTransport] = []
+App/Hub/AppModel+Hub.swift|@ObservationIgnored var lrclib: HubTransport?
+App/Hub/AppModel+Hub.swift|func bind(_ transport: HubTransport) { transports.append(transport) }
+App/Hub/AppModel+Hub.swift|var lrclibHubTransport: HubTransport {
+App/Hub/AppModel+Hub.swift|let bound = HubTransport(LrcLibTransport(), credential: hub.transports.first?.credential, onSignedOut: hubSignedOutHandler)
+App/Hub/AppModel+HubMove.swift|let client = HubClient(base: base, transport: HubTransport(transport, credential: HubCredential(base: base, token: credential.deviceToken)),
+App/Hub/AppModel+HubMove.swift|let proofTransport = HubTransport(transport, credential: HubCredential(base: address, token: signIn.credential.deviceToken))
+App/AppModel+OutsideArt.swift|if hubRoute != nil { transport = GatedTransport(self.transport, gate: offlineGate, role: .outside) }
 App/AppModel+OutsideArt.swift|static var outsideArtTransportForTesting: HTTPTransport?
 App/AppModel+OutsideArt.swift|var outside: HTTPTransport = OutsideArtTransport()
 App/Downloads/AudioFetcher.swift|func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
@@ -2121,6 +2135,8 @@ OGEOF
   og_ways='(AsyncImage|AVURLAsset|AVAsset|AV[A-Za-z]*Player|AVPlayerItem|NWConnection|SFSafariViewController|Mirror|WKWebView)([[:space:]]*\.init)?[[:space:]]*\(|WKWebView|(Data|String|NSData)([[:space:]]*\.init)?[[:space:]]*\([[:space:]]*contentsOf:'
   cat > "$og_root/og_want_ways_app" <<'OGEOF'
 App/AppModel+AurralFeeds.swift|guard let url = fileURL, let data = try? Data(contentsOf: url), data.count <= Self.maxBytes,
+App/Hub/AppModel+HubMove.swift|guard let data = try? Data(contentsOf: url), data.count <= 4 * 1024 * 1024,
+App/Hub/HubConnectionStore.swift|var customMirror: Mirror { Mirror(self, children: ["": Redactor.sanitize(base), "": username]) }
 App/AppModel+AurralFeeds.swift|let data = try? Data(contentsOf: url), data.count < 64 * 1024,
 App/AppModel+AurralFeeds.swift|let data = try? Data(contentsOf: url), data.count < 64 * 1024,
 App/Artwork/ArtworkDiskCache.swift|return try? Data(contentsOf: url)
@@ -2153,6 +2169,7 @@ Packages/MagpieKit/Sources/AurralKit/AurralSession.swift|public var customMirror
 Packages/MagpieKit/Sources/LidarrKit/LocalFile.swift|read: (URL) throws -> Data = { try Data(contentsOf: $0) }) throws -> T {
 Packages/MagpieKit/Sources/MagpieCore/AtomicFile.swift|return try JSONDecoder().decode(type, from: Data(contentsOf: url))
 Packages/MagpieKit/Sources/MagpieCore/OutsideArtCache.swift|guard let data = try? Data(contentsOf: file), !data.isEmpty, data.count <= OutsideArtPolicy.maxBytes else { return nil }
+Packages/MagpieKit/Sources/MagpieCore/OutsideArt.swift|guard let url = tableURL, let data = try? Data(contentsOf: url), data.count <= 16 * 1024,
 Packages/MagpieKit/Sources/MagpieTestSupport/SharedLoginTransport.swift|guard let salt = try? Data(contentsOf: file), salt.count == 32 else { throw URLError(.cannotOpenFile) }
 Packages/MagpieKit/Sources/MagpieTestSupport/SharedLoginTransport.swift|if let salt = try? Data(contentsOf: file), salt.count == 32 { return salt }
 Packages/MagpieKit/Sources/MagpieTestSupport/SharedLoginTransport.swift|let kept = try? Data(contentsOf: file) {
@@ -2223,11 +2240,11 @@ OGEOF
       'transport: HTTPTransport = URLSessionTransport(),' \
       'probeTransport: HTTPTransport = URLSessionTransport(timeout: 6),' \
       'previewTransport: HTTPTransport? = nil,' \
-      'let gatedTransport = GatedTransport(transport, gate: offlineGate, role: .main)' \
-      'self.probeTransport = GatedTransport(probeTransport, gate: offlineGate, role: .probe)' \
-      'listenBrainz: { [tokenStore, transport = gatedTransport, listenBrainzLimiter] in' \
+      'let mainHub = HubTransport(transport), probeHub = HubTransport(probeTransport)' \
+      'self.injectedTransportForTesting = transport' \
+      'listenBrainz: { [tokenStore, transport = gatedTransport, listenBrainzLimiter, hubBox] in' \
       'tokenStore.load().map { ListenBrainzClient(transport: transport, token: $0, limiter: listenBrainzLimiter,' \
-      'self.previewTransport = GatedTransport(previewTransport ?? PreviewResolver.defaultTransport(), gate: offlineGate, role: .outside)' | sort)"
+      'let previewHub = HubTransport(previewTransport ?? PreviewResolver.defaultTransport())' | sort)"
   # The gate itself: `inner` private (its test peek Debug-only, used by no product code), asked before both sends, sent
   # only those two ways, manual refuses everything, and automatic's rule is exactly these lines, each once.
   for want in '    private let inner: HTTPTransport' '        case .manual: return false' \
@@ -2717,6 +2734,48 @@ if [ -z "${G1_SRC:-}" ]; then
     { echo "G1: $hub_transport: sends other than its four pinned ones (D653)" >&2; bad=1; }
 fi
 # END R43 I1
+
+# BEGIN R43 I2: signing in to a Magpie server, running through it, and the move
+# Round 43 I2 (owner, 2026-12-18; owner answer 7; D659–D661, D692): pinned here:
+#   - the Lidarr scope override (D692) changes no request: `LidarrConnection` keeps it private, takes it only in today's
+#     shape, reads it only in `instanceScope`, and `send` never names it; the app passes it only on its two client lines,
+#     from `hubCarriedLidarrScope`, and nowhere else in App/ or TV/;
+#   - the Magpie server sign-in item is on this device only (`pinned(to: .local)`) and never among the shared sign-ins;
+#   - in Magpie server mode outside pictures are asked of the server only for a listed host, and an answer from any other
+#     URL is dropped (D661).
+if [ -z "${G1_SRC:-}" ]; then
+  i2_gate="Packages/MagpieKit/Sources/LidarrKit/WriteGate.swift"
+  for want in '    private let scopeOverride: String?' \
+              '        self.scopeOverride = instanceScope.flatMap { Self.isScope($0) ? $0 : nil }' \
+              '        if let scopeOverride { return scopeOverride }' \
+              '        s.utf8.count == 24 && s.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }'; do
+    [ "$(grep -cxF -- "$want" "$i2_gate")" = 1 ] ||
+      { echo "G1: $i2_gate: the Lidarr scope override isn't exactly as pinned (D692; not exactly once: $want)" >&2; bad=1; }
+  done
+  [ "$(grep -vE '^[[:space:]]*//' "$i2_gate" | grep -c 'scopeOverride' || true)" = 3 ] ||
+    { echo "G1: $i2_gate: the Lidarr scope override is read other than in instanceScope (D692)" >&2; bad=1; }
+  # Not in send: the lines between `fileprivate func send(` and the next `}` at its indentation never name it.
+  awk '/^    fileprivate func send\(/{on=1} on && /scopeOverride|instanceScope/{bad=1} on && /^    }$/{on=0} END{exit bad}' "$i2_gate" ||
+    { echo "G1: $i2_gate: the Lidarr scope override reaches a request (D692)" >&2; bad=1; }
+  # (`instanceScope:` is the last argument of both inits, so a value given is followed by its closing parenthesis.)
+  i2_uses=$(grep -rnE --include='*.swift' 'instanceScope:[[:space:]]*[a-z][A-Za-z0-9_.?!]*[[:space:]]*\)' App TV 2>/dev/null | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' |
+            sed -E 's/^([^:]+):[0-9]+:[[:space:]]*/\1|/' | sort | tr '\n' '#' || true)
+  [ "$i2_uses" = 'App/AppModel.swift|instanceScope: hubCarriedLidarrScope)   // Round 43 I2 (D692): the carried ledger, while proven#App/AppModel.swift|instanceScope: hubCarriedLidarrScope).instanceScope }   // Round 43 I2 (D692)#' ] ||
+    { echo "G1: a Lidarr scope override given in App/ or TV/ off its two pinned lines (D692): $i2_uses" >&2; bad=1; }
+  grep -qxF '    static let standard = HubConnectionStore(keychain: SessionStore.standard.keychain.pinned(to: .local))' App/Hub/HubConnectionStore.swift ||
+    { echo "G1: App/Hub/HubConnectionStore.swift: the Magpie server sign-in isn't kept on this device only (D659)" >&2; bad=1; }
+  if grep -nE 'HubConnectionStore\.key|"hub\.connection"' App/Accounts/SignInSharing.swift >/dev/null 2>&1; then
+    echo "G1: the Magpie server sign-in is among the shared sign-ins (D659)" >&2; bad=1
+  fi
+  i2_art="Packages/MagpieKit/Sources/MagpieCore/OutsideArt.swift"
+  for want in '                guard let routed = hub.url(for: url) else { return nil }' \
+              '        if viaHub { return response.url == nil || response.url == url ? data : nil }' \
+              '        guard Self.isListed(outside) else { return nil }'; do
+    [ "$(grep -cxF -- "$want" "$i2_art")" = 1 ] ||
+      { echo "G1: $i2_art: the Magpie server's picture route isn't exactly as pinned (D661; not exactly once: $want)" >&2; bad=1; }
+  done
+fi
+# END R43 I2
 
 [ "$bad" = 0 ] || { echo "G1 check failed: route Lidarr writes through LidarrWriteGate (or extend the allowlist in $0)" >&2; exit 1; }
 echo "G1 check: no write verbs outside LidarrWriteGate in ${product[*]}${tests[*]:+ and ${tests[*]}} (allowlisted: Navidrome auth/login, dev-only IT helpers)"
