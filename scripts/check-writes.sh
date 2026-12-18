@@ -88,6 +88,14 @@
 #       guard throws before any is sent (the test asserts nothing reached its in-process fake).
 #   Packages/MagpieKit/Sources/AudioMuseKit/AudioMuseRoute.swift, AudioMuseClient.swift  G1 allowlist: audiomuse sign-in
 #       Round 41 A1 (D600): AudioMuse-AI's sign-in, its one POST; its other call is a GET (both pinned whole below).
+#   Packages/MagpieKit/Sources/HubKit/HubClient.swift  G1 allowlist: hub sign-in / G1 allowlist: hub sign-out
+#       Round 43 I1 (owner, 2026-12-18; D652): a device's own sign-in to a Magpie server (`POST /hub/api/devices`) and
+#       sign-out (`DELETE /hub/api/devices/current`); they change only the server's list of devices. Pinned whole below.
+#   Packages/MagpieKit/Tests/HubKitTests/HubTransportTests.swift  G1 allowlist: hub transport test
+#       Round 43 I1 (D653): write-shaped requests handed to MockTransport through `HubTransport`; nothing leaves the process.
+#   Packages/MagpieKit/Sources/MagpieTestSupport/StubHub.swift  G1 allowlist: stub hub
+#       Round 43 I1 (D657): the in-process Magpie server names the verbs it answers and signs in to the in-process
+#       stub services it forwards to; it sends nothing anywhere else (it answers only its own origin).
 #   App/AppModel+AurralDelete.swift  exactly the line `static let confirm = "Delete"`
 #       Round 24 C (D212, fix round 1 I3): the Delete confirmation's button says "Delete" (the plan's words); copy, never
 #       a request's verb. Only that one line in that one file; no tag is honoured for it.
@@ -136,6 +144,10 @@ allow=(
   "Packages/MagpieKit/Sources/AudioMuseKit/AudioMuseRoute.swift|G1 allowlist: audiomuse sign-in"
   "Packages/MagpieKit/Sources/AudioMuseKit/AudioMuseClient.swift|G1 allowlist: audiomuse sign-in"
   "Tests/MagpieTVTests/DiscoverTests.swift|G1 allowlist: tv aurral guard test"
+  "Packages/MagpieKit/Sources/HubKit/HubClient.swift|G1 allowlist: hub sign-in"
+  "Packages/MagpieKit/Sources/HubKit/HubClient.swift|G1 allowlist: hub sign-out"
+  "Packages/MagpieKit/Tests/HubKitTests/HubTransportTests.swift|G1 allowlist: hub transport test"
+  "Packages/MagpieKit/Sources/MagpieTestSupport/StubHub.swift|G1 allowlist: stub hub"
 )
 [ -n "${G1_SRC:-}" ] && allow=("$G1_SRC/NavidromeKit/NavidromeClient.swift|auth/login"
                                "$G1_SRC/MagpieTestSupport/SharedLoginTransport.swift|auth/login")
@@ -1468,6 +1480,8 @@ PINS
   # only in MagpieCore/LrcLib.swift (comments included, anywhere else in product code), on exactly one line (the https
   # `GET /api/get` URL); that file names no other URL, sends only through the one capped send, sets only the plain
   # User-Agent, turns cookies off, refuses a built URL that isn't that scheme, host and path, and keeps the 512 KB cap.
+  # Round 43 I1 (D656): or the Magpie server's one route to it, `<hub>/hub/ext/lrclib/api/get` (http or https, the
+  # hub's own scheme, host and port), built only by `getURL(hubBase:)`; today's route is the default.
   # Known limit (L fix round 1, LM1 #6): a host spelled in pieces ("lrc" + "lib.net") in another file isn't caught by
   # a grep; review catches that (D312).
   lrclib_src="Packages/MagpieKit/Sources/MagpieCore/LrcLib.swift"
@@ -1497,7 +1511,12 @@ PINS
                 '        request.setValue("en", forHTTPHeaderField: "Accept-Language")' \
                 '        components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")' \
                 '        guard let object = JSONNesting.object(with: data) as? [String: Any] else { return nil }' \
-                '        guard let url = components.url, url.scheme == "https", url.host() == getURL.host(), url.path == getURL.path else {'; do
+                '        guard let url = components.url, let scheme = url.scheme, scheme == "https" || scheme == "http", scheme == getURL.scheme,' \
+                '              url.host() == getURL.host(), url.port == getURL.port, url.path == getURL.path else {' \
+                '        guard let scheme = hubBase.scheme?.lowercased(), scheme == "https" || scheme == "http" else { return nil }' \
+                '        return ServerEndpoint(bases: [hubBase]).url(hubBase, path: "hub/ext/lrclib/api/get")' \
+                '        self.routeURL = hubBase.map { Self.getURL(hubBase: $0) } ?? Self.getURL' \
+                '                               userAgent: String, getURL: URL = LrcLib.getURL) -> URLRequest? {'; do
       grep -qxF -- "$want" "$lrclib_src" || { echo "G1: $lrclib_src: LRCLIB's request rules changed (missing: $want)" >&2; bad=1; }
     done
     [ "$(lcount '(setValue|addValue|allHTTPHeaderFields|httpAdditionalHeaders|httpMethod)([^A-Za-z0-9_]|$)')" = 3 ] ||
@@ -1602,6 +1621,9 @@ PINS
   for f in $(grep -rlE --include='*.swift' '[Xx]-[Aa]pi-[Kk]ey"|"api_key' "${product[@]}" | sort -u || true); do
     case "$f" in
       "$aurral"|Packages/MagpieKit/Sources/LidarrKit/WriteGate.swift|Packages/MagpieKit/Sources/MagpieTestSupport/StubAurral.swift|Packages/MagpieKit/Sources/MagpieCore/Redactor.swift|Packages/MagpieKit/Sources/MagpieCore/RedirectPolicy.swift) ;;
+      # Round 43 I1 (D653, D657): the Magpie server's transport names the key only to strip it; its stub injects the
+      # admin's key into the Lidarr and slskd stubs, as the server does.
+      Packages/MagpieKit/Sources/HubKit/HubTransport.swift|Packages/MagpieKit/Sources/MagpieTestSupport/StubHub.swift) ;;
       *) echo "G1: an API-key request built outside the Lidarr gate and the Aurral client: $f" >&2; bad=1 ;;
     esac
   done
@@ -1866,7 +1888,8 @@ if [ -z "${G1_SRC:-}" ]; then
     file="${s%%:*}" text="${s#*:*:}"
     case "$text" in
       *'X-API-Key'*)
-        case "$file" in "$slclient"|Packages/MagpieKit/Sources/MagpieTestSupport/FakeSlskd.swift) ;;
+        # Round 43 I1 (D657): the stub Magpie server injects the admin's key into FakeSlskd, as the server does.
+        case "$file" in "$slclient"|Packages/MagpieKit/Sources/MagpieTestSupport/FakeSlskd.swift|Packages/MagpieKit/Sources/MagpieTestSupport/StubHub.swift) ;;
           *) echo "G1: the slskd key header outside the slskd client: $file" >&2; bad=1 ;; esac ;;
       *'connection.send('*)
         case "$file" in "$slgatef"|Packages/MagpieKit/Sources/LidarrKit/WriteGate.swift) ;;
@@ -2123,6 +2146,8 @@ OGEOF
 Packages/MagpieKit/Sources/AudioMuseKit/AudioMuseClient.swift|public var customMirror: Mirror { Mirror(self, children: [:]) }
 Packages/MagpieKit/Sources/AudioMuseKit/AudioMuseSession.swift|nonisolated var customMirror: Mirror { Mirror(self, children: [:]) }
 Packages/MagpieKit/Sources/AurralKit/AurralClient.swift|public var customMirror: Mirror { Mirror(self, children: ["": Redactor.sanitize(base)]) }
+Packages/MagpieKit/Sources/HubKit/HubContract.swift|public var customMirror: Mirror { Mirror(self, children: ["": deviceId]) }
+Packages/MagpieKit/Sources/HubKit/HubTransport.swift|public var customMirror: Mirror { Mirror(self, children: ["": Redactor.sanitize(base)]) }
 Packages/MagpieKit/Sources/AurralKit/AurralImageProxy.swift|guard let file, let data = try? Data(contentsOf: file), data.count <= 4 * 1024 * 1024,
 Packages/MagpieKit/Sources/AurralKit/AurralSession.swift|public var customMirror: Mirror { Mirror(self, children: ["": user.username]) }
 Packages/MagpieKit/Sources/LidarrKit/LocalFile.swift|read: (URL) throws -> Data = { try Data(contentsOf: $0) }) throws -> T {
@@ -2344,7 +2369,8 @@ if [ -z "${G1_SRC:-}" ]; then
   #     in MagpieTV's `sources:` (the shared App files) imports a forbidden module (any spelling: `@testable`,
   #     `@_exported`, `import struct X.Y`).
   pd10_forbidden='LidarrKit|SlskdKit|Requests|MatchIndex|Search|ListenBrainzKit|CarPlayUI'
-  pd10_modules='MagpieCore NavidromeKit Playback DesignSystem Browse TVCore MagpieTransfer AurralKit'
+  # Round 43 I1 (D650): HubKit (MagpieCore only; it sends only the device's own sign-in and sign-out, pinned in R43 I1).
+  pd10_modules='MagpieCore NavidromeKit Playback DesignSystem Browse TVCore MagpieTransfer AurralKit HubKit'
   pd10_import="^[[:space:]]*(@[_a-zA-Z]+[[:space:]]+)*import[[:space:]]+((struct|class|enum|protocol|func|var|let|typealias)[[:space:]]+)?($pd10_forbidden)([[:space:].;]|$)"
   pd10_pkg="Packages/MagpieKit/Package.swift"
   # One target's dependency names: comments and `package: "…"` dropped, every quoted name inside the bracket-matched
@@ -2639,10 +2665,58 @@ if [ -z "${G1_SRC:-}" ]; then
     print "$ARGV " if /\bAudioMuseClient`?\s*[?!]?\s*\{\s*(?:return\s+)?\.\s*`?init\b/' {} + || true)
   [ -z "$am_bare" ] || { echo "G1: an AudioMuse-AI client made by a bare .init (D600): $am_bare" >&2; bad=1; }
   am_named=$(grep -rlE --include='*.swift' 'similar_tracks|audiomuse_jwt' "${product[@]}" | sort | tr '\n' ' ' || true)
-  [ "$am_named" = "$am_route $am_kit/AudioMuseSession.swift Packages/MagpieKit/Sources/MagpieTestSupport/StubAudioMuse.swift " ] ||
+  # Round 43 I1 (D657): and the stub Magpie server, which answers AudioMuse-AI's sign-in with the placeholder cookie.
+  [ "$am_named" = "$am_route $am_kit/AudioMuseSession.swift Packages/MagpieKit/Sources/MagpieTestSupport/StubAudioMuse.swift Packages/MagpieKit/Sources/MagpieTestSupport/StubHub.swift " ] ||
     { echo "G1: AudioMuse-AI's route or cookie named outside AudioMuseKit (D600): $am_named" >&2; bad=1; }
 fi
 # END R41 A1
+
+# BEGIN R43 I1: the Magpie server (HubKit)
+# Round 43 I1 (owner, 2026-12-18; D652, D653): HubKit sends exactly four calls, all from HubClient.swift: `GET
+# hub/api/info` (always first), `POST hub/api/devices` (the device's sign-in), `GET hub/api/me` and `DELETE
+# hub/api/devices/current` (its sign-out). Pinned:
+#   - the kit's paths are exactly those four literals, in HubClient.swift only;
+#   - exactly two write verbs in the kit, each the line under its marker, each on its own path;
+#   - one send in HubClient.swift, capped at the contract's 64 KiB; no session made anywhere in the kit;
+#   - HubTransport refuses any origin but the server's before sending, strips the clients' credentials, and sends only
+#     through its inner transport (both sends prepared first).
+if [ -z "${G1_SRC:-}" ]; then
+  hub_kit="Packages/MagpieKit/Sources/HubKit"
+  hub_client="$hub_kit/HubClient.swift"
+  hub_transport="$hub_kit/HubTransport.swift"
+  hub_code() { grep -vhE '^[[:space:]]*//' "$@" 2>/dev/null || true; }
+  hub_paths=$(grep -rhoE --include='*.swift' '"hub/[^"]*"' "$hub_kit" | sort | tr '\n' ' ')
+  [ "$hub_paths" = '"hub/\(kind.rawValue)" "hub/api/devices" "hub/api/devices/current" "hub/api/info" "hub/api/me" ' ] ||
+    { echo "G1: HubKit's calls aren't exactly info, devices, me and devices/current (D652): $hub_paths" >&2; bad=1; }
+  [ "$(grep -rlE --include='*.swift' '"hub/api/' "$hub_kit" | tr '\n' ' ')" = "$hub_client " ] ||
+    { echo "G1: a Magpie server call named outside HubClient.swift (D652)" >&2; bad=1; }
+  hub_writes=$(hub_code "$hub_kit"/*.swift | grep -E 'httpMethod[[:space:]]*=[^=]' | grep -vxF '        request.httpMethod = "GET"' | sed -E 's/^[[:space:]]+//' | tr '\n' '|')
+  [ "$hub_writes" = 'request.httpMethod = "POST"|request.httpMethod = "DELETE"|' ] ||
+    { echo "G1: HubKit's write verbs aren't exactly the sign-in's POST and the sign-out's DELETE (D652): $hub_writes" >&2; bad=1; }
+  perl -0777 -ne 'exit 1 unless m{var request = try request\("hub/api/devices"\)\n\s*// G1 allowlist: hub sign-in[^\n]*\n\s*request\.httpMethod = "POST"\n}
+                  && m{var request = try request\("hub/api/devices/current"\)\n\s*// G1 allowlist: hub sign-out[^\n]*\n\s*request\.httpMethod = "DELETE"\n}' "$hub_client" ||
+    { echo "G1: $hub_client: the sign-in or sign-out isn't its one path, marker and verb (D652)" >&2; bad=1; }
+  [ "$(hub_code "$hub_client" | grep -oE '\.send([^A-Za-z0-9_]|$)' | grep -c . || true)" = 1 ] &&
+    grep -qxF '        do { return try await transport.send(request, maxBytes: HubContract.maxAnswerBytes) } catch {' "$hub_client" ||
+    { echo "G1: $hub_client: sent other than through the one capped send (D652)" >&2; bad=1; }
+  if hub_code "$hub_kit"/*.swift | grep -qE 'URLSession|SameOriginRedirects|\.data[[:space:]]*\([[:space:]]*(for|from)'; then
+    echo "G1: a session or a direct load in HubKit (D652)" >&2; bad=1
+  fi
+  for want in '        guard let url = request.url, Self.isSameOrigin(url, credential.base) else { throw HubError.offHub }' \
+              '    static let clientCredentialHeaders: Set<String> = ["authorization", "cookie", "x-api-key", "x-nd-authorization",' \
+              '                                                       "x-magpie-am-session"]' \
+              '        guard let (prepared, credential) = try prepare(request) else { return try await inner.send(request) }' \
+              '        guard let (prepared, credential) = try prepare(request) else { return try await inner.send(request, maxBytes: maxBytes) }' \
+              '        let answer = try await inner.send(prepared)' \
+              '        let answer = try await inner.send(prepared, maxBytes: maxBytes)' \
+              '    private let inner: HTTPTransport'; do
+    [ "$(grep -cxF -- "$want" "$hub_transport")" = 1 ] ||
+      { echo "G1: $hub_transport: the Magpie server's transport rule changed (D653; not exactly once: $want)" >&2; bad=1; }
+  done
+  [ "$(hub_code "$hub_transport" | grep -oE '\.send([^A-Za-z0-9_]|$)' | grep -c . || true)" = 4 ] ||
+    { echo "G1: $hub_transport: sends other than its four pinned ones (D653)" >&2; bad=1; }
+fi
+# END R43 I1
 
 [ "$bad" = 0 ] || { echo "G1 check failed: route Lidarr writes through LidarrWriteGate (or extend the allowlist in $0)" >&2; exit 1; }
 echo "G1 check: no write verbs outside LidarrWriteGate in ${product[*]}${tests[*]:+ and ${tests[*]}} (allowlisted: Navidrome auth/login, dev-only IT helpers)"

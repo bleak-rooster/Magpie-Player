@@ -58,6 +58,9 @@ targets:
       # Round 32 C1 (D429): the settings transfer.
       - package: MagpieKit
         product: MagpieTransfer
+      # Round 43 I1 (D650): signing in to a Magpie server and sending everything through it.
+      - package: MagpieKit
+        product: HubKit
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.bleak-rooster.magpie
@@ -174,6 +177,8 @@ targets:
         product: MagpieTransfer
       - package: MagpieKit   # Round 33 A1 (D519): Aurral sign-in and Discover, read only (TV/Aurral/TVAurral.swift)
         product: AurralKit
+      - package: MagpieKit   # Round 43 I1 (D650): the Magpie server's sign-in and transport (I4); sends only its own
+        product: HubKit      # sign-in and sign-out (PD10 holds)
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.bleak-rooster.magpie

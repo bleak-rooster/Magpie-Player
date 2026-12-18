@@ -1165,5 +1165,36 @@ done
 planted+=("${am_inplace[@]}")
 # END R41 A1
 
+# BEGIN R43 I1: the Magpie server (HubKit)
+# Round 43 I1 (owner, 2026-12-18; D652, D653): a third write verb (under a copied marker), another path, a second send
+# or a session in HubKit; HubTransport sending off the server's origin, keeping a cookie, or sending unprepared.
+hub_dir="Packages/MagpieKit/Sources/HubKit"
+hub_inplace=(
+  "$hub_dir/HubClient.swift|append|func planted(_ r: inout URLRequest) {"$'\n'"    // G1 allowlist: hub sign-in"$'\n'"    r.httpMethod = \"PUT\""$'\n'"}"
+  "$hub_dir/HubClient.swift|sed|s#var request = try request(\"hub/api/devices\")#var request = try request(\"hub/api/admin/users\")#"
+  "$hub_dir/HubClient.swift|append|func planted(_ t: any HTTPTransport, _ r: URLRequest) async throws { _ = try await t.send(r) }"
+  "$hub_dir/HubPlaceholders.swift|append|func planted() async throws { _ = try await URLSession.shared.data(from: URL(fileURLWithPath: \"/\")) }"
+  "$hub_dir/HubPlaceholders.swift|append|let planted = \"hub/api/admin/users\""
+  "$hub_dir/HubTransport.swift|sed|s/guard let url = request.url, Self.isSameOrigin(url, credential.base) else/guard let url = request.url, true else/"
+  "$hub_dir/HubTransport.swift|sed|s/\[\"authorization\", \"cookie\", /[\"authorization\", /"
+  "$hub_dir/HubTransport.swift|append|extension HubTransport { func planted(_ r: URLRequest, _ i: HTTPTransport) async throws { _ = try await i.send(r) } }"
+)
+for entry in "${hub_inplace[@]}"; do
+  rel="${entry%%|*}" rest="${entry#*|}"
+  mode="${rest%%|*}" text="${rest#*|}"
+  file="$work/$rel"
+  cp "$file" "$file.orig"
+  if [ "$mode" = append ]; then printf '%s\n' "$text" >> "$file"; else sed -i '' "$text" "$file"; fi
+  if cmp -s "$file.orig" "$file"; then echo "selftest: the plant didn't apply: $entry" >&2; failed=1
+  elif out=$("$work/scripts/check-writes.sh" 2>&1); then
+    echo "selftest: NOT caught: $entry" >&2; failed=1
+  elif ! grep -qE 'G1:.*D65[23]' <<< "$out"; then
+    echo "selftest: failed without a D652/D653 reason: $entry" >&2; failed=1
+  fi
+  cp "$file.orig" "$file"; rm -f "$file.orig"
+done
+planted+=("${hub_inplace[@]}")
+# END R43 I1
+
 [ "$failed" = 0 ] || exit 1
 echo "check-writes selftest: all ${#planted[@]} planted violations and ${#weakened[@]} allow-list weakenings caught; the clean tree passes"
