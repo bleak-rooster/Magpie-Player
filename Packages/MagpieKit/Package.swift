@@ -25,9 +25,16 @@ let package = Package(
         // Round 32 T0 (D455, D456): browse rules shared by the phone and the TV; the TV's own pure rules.
         .library(name: "Browse", targets: ["Browse"]),
         .library(name: "TVCore", targets: ["TVCore"]),
+        // Round 43 I1 (owner, 2026-12-18; D650): signing in to a Magpie server and running every request through it.
+        .library(name: "HubKit", targets: ["HubKit"]),
     ],
     targets: [
-        .target(name: "MagpieCore"),
+        // Round 43 I1 (D650): the outside-art host table I2 reads in Magpie server mode (D-P22), a copy of the web's.
+        .target(name: "MagpieCore", resources: [.copy("Resources/outsideArtHosts.json")]),
+        // Round 43 I1 (owner, 2026-12-18; D650): the Magpie server's contract, its sign-in client and the transport that
+        // sends everything through it. MagpieCore only, so the TV can link it (PD10: it sends only its own sign-in
+        // and sign-out).
+        .target(name: "HubKit", dependencies: ["MagpieCore"]),
         .target(name: "NavidromeKit", dependencies: ["MagpieCore"]),
         .target(name: "ListenBrainzKit", dependencies: ["MagpieCore"]),
         .target(name: "LidarrKit", dependencies: ["MagpieCore"]),
@@ -52,7 +59,7 @@ let package = Package(
         // Round 32 C1 (owner, 2026-12-06): the settings transfer (a versioned, bounded snapshot of choices kept in iCloud's
         // key-value store). MagpieCore only: the TV links it and never a write-capable module (D429).
         .target(name: "MagpieTransfer", dependencies: ["MagpieCore"]),
-        .target(name: "MagpieTestSupport", dependencies: ["MagpieCore", "AurralKit", "MagpieTransfer"]),
+        .target(name: "MagpieTestSupport", dependencies: ["MagpieCore", "AurralKit", "MagpieTransfer", "HubKit"]),
         // Round 32 T0 (D456): the TV's pure rules (sign-in, and what later TV workstreams add). Never a writer:
         // no Lidarr, slskd, ListenBrainz, Requests, MatchIndex or Search (PD10, scripts/check-writes.sh).
         // Round 33 A1 (owner, 2026-12-08; D514): AurralKit for its pure Discover rules (D181 names, D202 identity) and
@@ -91,6 +98,12 @@ let package = Package(
                                    "MagpieTestSupport"]),
         // Round 32 T0 (D455, D456).
         .testTarget(name: "BrowseTests", dependencies: ["Browse", "MagpieCore"]),
+        // Round 43 I1 (D650–D657): the contract's fixtures (byte for byte the web's), the client, the transport, and the
+        // unchanged clients through `StubHub`.
+        .testTarget(name: "HubKitTests",
+                    dependencies: ["HubKit", "MagpieCore", "MagpieTestSupport", "NavidromeKit", "AurralKit", "AudioMuseKit",
+                                   "LidarrKit", "SlskdKit", "ListenBrainzKit"],
+                    resources: [.copy("Fixtures")]),
         .testTarget(name: "TVCoreTests", dependencies: ["TVCore", "NavidromeKit", "MagpieCore", "MagpieTestSupport", "AurralKit"]),
     ],
     swiftLanguageModes: [.v6]

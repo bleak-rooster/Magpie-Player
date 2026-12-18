@@ -1,0 +1,38 @@
+{
+  "user": {
+    "id": "u_5d1c0e9a2b7f4c38",
+    "username": "jordan",
+    "isAdmin": false,
+    "mustChangePassword": false
+  },
+  "services": {
+    "navidrome": {
+      "state": "ready",
+      "instance": "9f2c41d07a6be583",
+      "username": "jordan"
+    },
+    "aurral": {
+      "state": "needs_sign_in",
+      "instance": "41aa07c3d9e2b816"
+    },
+    "audiomuse": {
+      "state": "not_set_up"
+    },
+    "lidarr": {
+      "state": "ready",
+      "instance": "c07e2b9a51d4f368"
+    },
+    "slskd": {
+      "state": "not_permitted"
+    },
+    "listenbrainz": {
+      "state": "ready",
+      "username": "jordan"
+    }
+  },
+  "device": {
+    "id": "d_0f3a9c1e7b2d4a60",
+    "name": "iPhone",
+    "kind": "iphone"
+  }
+}

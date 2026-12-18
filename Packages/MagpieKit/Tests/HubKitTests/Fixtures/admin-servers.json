@@ -1,0 +1,24 @@
+{
+  "servers": {
+    "navidrome": {
+      "address": "http://nas.local:4533",
+      "instance": "9f2c41d07a6be583",
+      "hasKey": false,
+      "unencrypted": false
+    },
+    "aurral": {
+      "address": "https://music.example/aurral",
+      "instance": "41aa07c3d9e2b816",
+      "hasKey": false,
+      "unencrypted": false
+    },
+    "audiomuse": null,
+    "lidarr": {
+      "address": "http://nas.local:8686",
+      "instance": "c07e2b9a51d4f368",
+      "hasKey": true,
+      "unencrypted": false
+    },
+    "slskd": null
+  }
+}

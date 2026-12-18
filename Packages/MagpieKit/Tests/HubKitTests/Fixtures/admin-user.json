@@ -1,0 +1,16 @@
+{
+  "id": "u_8e4b2a9c0d1f7e63",
+  "username": "sam",
+  "isAdmin": false,
+  "mustChangePassword": true,
+  "lidarr": false,
+  "slskd": false,
+  "services": {
+    "navidrome": "needs_sign_in",
+    "aurral": "needs_sign_in",
+    "audiomuse": "not_set_up",
+    "listenbrainz": "not_set_up"
+  },
+  "devices": 0,
+  "createdAt": "2026-12-18T09:45:00Z"
+}

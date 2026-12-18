@@ -1,0 +1,20 @@
+{
+  "devices": [
+    {
+      "id": "d_0f3a9c1e7b2d4a60",
+      "name": "iPhone",
+      "kind": "iphone",
+      "createdAt": "2026-12-18T09:30:00Z",
+      "lastSeenAt": "2026-12-18T10:00:00Z",
+      "current": true
+    },
+    {
+      "id": "d_7a21c9e04b3f8d15",
+      "name": "Firefox on Linux",
+      "kind": "browser",
+      "createdAt": "2026-12-12T18:05:00Z",
+      "lastSeenAt": "2026-12-17T21:40:00Z",
+      "current": false
+    }
+  ]
+}
