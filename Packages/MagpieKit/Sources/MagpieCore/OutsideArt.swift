@@ -179,6 +179,52 @@ public enum OutsideArtPolicy {
     }
 }
 
+/// Round 43 I2 (owner answer 6, 2026-12-18; plan D-P22; D661): in Magpie server mode outside pictures go through the
+/// server: the URL the loader would have fetched (after `isAllowed` / `isAllowedLidarrCover`, which still apply) is asked
+/// as `GET <hub>/hub/ext/art/<base64url of the URL>` through the app's server-bound transport. Only HTTPS on 443 to the
+/// Cover Art Archive, archive.org (and its subdomains) and the artist-picture hosts of `outsideArtHosts.json` (the web's
+/// table, copied byte for byte) are asked; any other host shows the placeholder and nothing is sent. The phone follows no
+/// redirect and looks no outside name up (the server does both, on the same list). Narrower than direct mode on purpose:
+/// fail closed.
+public struct OutsideArtHub: Sendable, Equatable {
+    public let base: URL
+
+    public init(base: URL) { self.base = base }
+
+    /// Where the table is (MagpieCore's resource).
+    public static var tableURL: URL? { Bundle.module.url(forResource: "outsideArtHosts", withExtension: "json") }
+
+    /// The artist-picture hosts the server may fetch from (`{"hosts": [...]}`, at most 64 plain names); empty when the
+    /// table can't be read (then only the archive hosts are asked).
+    public static let listedHosts: [String] = {
+        guard let url = tableURL, let data = try? Data(contentsOf: url), data.count <= 16 * 1024,
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let hosts = object["hosts"] as? [String] else { return [] }
+        return Array(hosts.prefix(64)).filter { name in
+            !name.isEmpty && name.count <= 253 && name.unicodeScalars.allSatisfy {
+                ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "." || $0 == "-"
+            }
+        }
+    }()
+
+    /// Whether the server may be asked for `url`: HTTPS, port 443, no user info, never a refused media host, and an
+    /// archive host or one on the list.
+    public static func isListed(_ url: URL) -> Bool {
+        guard url.scheme?.lowercased() == "https", url.user == nil, url.password == nil, url.port == nil || url.port == 443,
+              let host = url.host()?.lowercased(), !host.isEmpty, !RefusedMediaHosts.refuses(host: host) else { return false }
+        return OutsideArtPolicy.isArchiveHost(host) || listedHosts.contains(host)
+    }
+
+    /// `<hub>/hub/ext/art/<base64url(url)>`, or nil when the URL isn't one the server may be asked for.
+    public func url(for outside: URL) -> URL? {
+        guard Self.isListed(outside) else { return nil }
+        let encoded = Data(outside.absoluteString.utf8).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+        return ServerEndpoint(bases: [base]).url(base, path: "hub/ext/art/" + encoded)
+    }
+}
+
 /// Who is waiting for a picture (B1 fix round): a page on screen goes before a background prefetch.
 public enum OutsideArtPriority: Int, Sendable, Comparable {
     case background = 0, visible = 1
@@ -218,6 +264,8 @@ public final class OutsideArtLoader {
     private let disk: OutsideArtDiskCache?
     private let limiter: AsyncLimiter?
     private let stepTimeout: Duration
+    /// Round 43 I2 (D661): Magpie server mode asks the server for every picture.
+    private let hub: OutsideArtHub?
     private var images: [OutsideArtKey: CGImage] = [:]
     /// Keys the disk had no copy of (asked once per loader; a load that succeeds adds the copy).
     private var diskMisses: Set<OutsideArtKey> = []
@@ -233,13 +281,17 @@ public final class OutsideArtLoader {
     ///   - maxArtistLookups: Lidarr lookups per result set (a search's visible artist rows); a page of recommended
     ///     artists passes more.
     ///   - stepTimeout: the most one network step may take once it has its turn.
+    ///   - hub: Round 43 I2 (D661): in Magpie server mode, the server every picture is asked of (`transport` is then the
+    ///     app's server-bound transport); nil: direct, as before.
     public init(transport: HTTPTransport, userAgent: String, artistImage: ArtistImage?,   // Round 28 O1 fix round 1 (M4): no default
                 isOffline: @escaping @MainActor () -> Bool, maxPixel: Int = 500,
                 maxArtistLookups: Int = OutsideArtPolicy.maxArtistLookups, covers: OutsideCoverFallbacks = .init(),
-                disk: OutsideArtDiskCache? = nil, limiter: AsyncLimiter? = nil, stepTimeout: Duration = .seconds(20)) {
+                disk: OutsideArtDiskCache? = nil, limiter: AsyncLimiter? = nil, stepTimeout: Duration = .seconds(20),
+                hub: OutsideArtHub? = nil) {
         self.transport = transport; self.userAgent = userAgent; self.artistImage = artistImage
         self.isOffline = isOffline; self.maxPixel = maxPixel; self.maxArtistLookups = maxArtistLookups
         self.covers = covers; self.disk = disk; self.limiter = limiter; self.stepTimeout = stepTimeout
+        self.hub = hub
     }
 
     /// Images held now (tests).
@@ -302,7 +354,7 @@ public final class OutsideArtLoader {
             artistLookups += 1
         }
         let sources = Sources(transport: transport, userAgent: userAgent, artistImage: artistImage, covers: covers,
-                              limiter: limiter, stepTimeout: stepTimeout, priority: priority)
+                              limiter: limiter, stepTimeout: stepTimeout, priority: priority, hub: hub)
         // Second fix round (re-review Important 1): the album's name is looked up when the Aurral step runs, not now, so
         // a name the page notes after its rows started loading still counts.
         let hint: @Sendable () async -> OutsideAlbumHint? = { [weak self] in
@@ -354,6 +406,7 @@ public final class OutsideArtLoader {
         let limiter: AsyncLimiter?
         let stepTimeout: Duration
         let priority: OutsideArtPriority
+        let hub: OutsideArtHub?
 
         /// One network step: waits its turn, then at most `stepTimeout` (the wait never counts against it).
         func step<T: Sendable>(_ op: @escaping @Sendable () async throws -> T?) async -> T? {
@@ -369,6 +422,11 @@ public final class OutsideArtLoader {
         func fetch(_ url: URL, allowed: Bool) async -> Data? {
             guard allowed, !Task.isCancelled else { return nil }
             let transport = transport, userAgent = userAgent
+            if let hub {
+                // Round 43 I2 (D661): asked of the server, only for a listed host; the answer must come from that URL.
+                guard let routed = hub.url(for: url) else { return nil }
+                return await step { await OutsideArtLoader.get(routed, transport: transport, userAgent: userAgent, viaHub: true) }
+            }
             return await step { await OutsideArtLoader.get(url, transport: transport, userAgent: userAgent) }
         }
 
@@ -410,7 +468,9 @@ public final class OutsideArtLoader {
     }
 
     /// One GET: the image bytes when it answered 200 with a picture-sized body from where it may come from.
-    nonisolated static func get(_ url: URL, transport: HTTPTransport, userAgent: String) async -> Data? {
+    /// Round 43 I2 (D661): `viaHub`: `url` is the Magpie server's; an answer from anywhere else (a redirect followed) is
+    /// dropped.
+    nonisolated static func get(_ url: URL, transport: HTTPTransport, userAgent: String, viaHub: Bool = false) async -> Data? {
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.httpShouldHandleCookies = false
@@ -420,6 +480,7 @@ public final class OutsideArtLoader {
         guard let (data, response) = try? await transport.send(request), response.statusCode == 200,
               response.expectedContentLength <= OutsideArtPolicy.maxBytes, data.count <= OutsideArtPolicy.maxBytes,
               !data.isEmpty, !Task.isCancelled else { return nil }
+        if viaHub { return response.url == nil || response.url == url ? data : nil }
         // Belt and braces: an answer that ended up anywhere the redirect policy wouldn't follow is dropped.
         if let final = response.url, final != url, !OutsideArtPolicy.allowsRedirect(from: url, to: final) { return nil }
         if let final = response.url, final.scheme?.lowercased() != "https" { return nil }

@@ -13,8 +13,10 @@ public struct LidarrClient: Sendable {
     let connection: LidarrConnection
 
     /// `base` is the Lidarr root, optionally with a reverse-proxy path (`https://host/lidarr`); it is preserved.
-    public init(base: URL, apiKey: String, transport: HTTPTransport) {
-        self.connection = LidarrConnection(base: base, apiKey: apiKey, transport: transport)
+    /// Round 43 I2 (owner answer 7; D-P25, D692): `instanceScope`, the direct Lidarr's scope after a proven move to a
+    /// Magpie server (the app passes it only while the server's Lidarr is the instance proven); nil is today's client.
+    public init(base: URL, apiKey: String, transport: HTTPTransport, instanceScope: String? = nil) {
+        self.connection = LidarrConnection(base: base, apiKey: apiKey, transport: transport, instanceScope: instanceScope)
     }
 
     /// Identifies this Lidarr server for on-device records (ledger, requests): a hash of the address and the

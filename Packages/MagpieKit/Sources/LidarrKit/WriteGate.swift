@@ -13,16 +13,28 @@ struct LidarrConnection: Sendable {
     fileprivate let base: URL
     fileprivate let apiKey: String
     fileprivate let transport: HTTPTransport
+    /// Round 43 I2 (owner answer 7; D-P25, D692): after a proven move to a Magpie server, the direct Lidarr's scope, so
+    /// its ledger confines as before. Only a scope in today's shape (24 lowercase hex) is kept. It changes no request:
+    /// the address, key, verbs, paths and bodies are exactly what they would be without it.
+    private let scopeOverride: String?
 
-    init(base: URL, apiKey: String, transport: HTTPTransport) {
+    init(base: URL, apiKey: String, transport: HTTPTransport, instanceScope: String? = nil) {
         self.endpoint = ServerEndpoint(bases: [base])
         self.base = base
         self.apiKey = apiKey
         self.transport = transport
+        self.scopeOverride = instanceScope.flatMap { Self.isScope($0) ? $0 : nil }
     }
 
-    /// Hash of the address and API key (`LidarrClient.instanceScope`); the key itself never leaves this type.
+    /// Today's scope shape: 24 lowercase hex (12 bytes of SHA-256).
+    static func isScope(_ s: String) -> Bool {
+        s.utf8.count == 24 && s.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+    }
+
+    /// Hash of the address and API key (`LidarrClient.instanceScope`); the key itself never leaves this type. Round 43
+    /// I2 (D692): the carried scope instead, when one was given.
     var instanceScope: String {
+        if let scopeOverride { return scopeOverride }
         var text = base.absoluteString.lowercased()
         while text.hasSuffix("/") { text.removeLast() }
         let digest = SHA256.hash(data: Data("\(text)|\(apiKey)".utf8))
