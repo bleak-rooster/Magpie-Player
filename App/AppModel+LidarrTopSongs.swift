@@ -185,7 +185,7 @@ extension AppModel {
 
     private func readListenBrainzTopSongs(mbid: MBID?) async -> LidarrTopSongs.Answer<LidarrTopSongCandidate> {
         guard let mbid else { return .unavailable }
-        let client = ListenBrainzClient(transport: transport, token: tokenStore.load(), limiter: listenBrainzLimiter)
+        let client = makeListenBrainzClient(token: tokenStore.load())   // Round 43 I2: through the Magpie server in that mode
         let depth = LidarrTopSongs.readDepth(.listenBrainz)
         switch await Deadline.run(Self.lidarrTopSongsWait, sleep: lidarrTopSongsSession.sleep(for: .listenBrainz), {
             try await client.topRecordingsForArtist(mbid, limit: depth)

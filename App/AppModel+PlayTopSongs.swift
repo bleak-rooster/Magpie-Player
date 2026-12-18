@@ -88,7 +88,7 @@ extension AppModel {
         switch request.provider {
         case .listenBrainz?:
             guard hasListenBrainzToken else { return [] }
-            let client = ListenBrainzClient(transport: transport, token: tokenStore.load(), limiter: listenBrainzLimiter)
+            let client = makeListenBrainzClient(token: tokenStore.load())   // Round 43 I2: through the Magpie server in that mode
             let depth = LidarrTopSongs.readDepth(.listenBrainz)
             // Fix round 1 (design M5, review M2): the read and the look-ups together within the builder's deadline.
             let found = await Deadline.run(QueueBuilder.readWait, sleep: queueBuilder.sleep) { @MainActor in

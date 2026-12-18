@@ -33,6 +33,8 @@ struct ConnectView: View {
         // Round 29 E1 (D379): never the sign-in (or the old library) while a switch finishes.
         if model.librarySource.finishingSwitch {
             FinishingSwitchView().magpieScreen()
+        } else if model.hubMode != nil {
+            HubNoLibraryView().magpieScreen()   // Round 43 I2: signed in to a Magpie server, its library not ready here
         } else {
             connect
         }
@@ -51,6 +53,8 @@ struct ConnectView: View {
                     FirstRunChoiceRows(choice: $source).padding(.vertical, Tokens.Spacing.s)
                     if source == .aurral {
                         AurralFirstRunForm(choice: $source)
+                    } else if source == .hub {
+                        HubSignInForm(moves: model.hasDirectDataForMove)   // Round 43 I2 (D658, §4.9)
                     } else {
                     if let sharedOffer { sharedSignInRow(sharedOffer) }   // Round 32 K1 (D440)
                     Text("Your music server")
@@ -145,6 +149,7 @@ struct ConnectView: View {
             .magpieScreen()
         }
         .task { sharedOffer = model.sharedSignInOffer() }   // Round 32 K1 (D440): read once per appearance
+        .onAppear { if model.hubSavedForm != nil { source = .hub } }   // Round 43 I2 (D663): the Magpie server's form again
         .onChange(of: error) { _, new in
             if let new { AccessibilityNotification.Announcement(new).post() }
         }

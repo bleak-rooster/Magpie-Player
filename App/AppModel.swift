@@ -1,6 +1,7 @@
 import AurralKit
 import DesignSystem
 import Foundation
+import HubKit
 import LidarrKit
 import ListenBrainzKit
 import MagpieCore
@@ -143,7 +144,9 @@ final class AppModel {
     /// Soulseek" for it (off by default, per slskd).
     var slskd: SlskdConnection?
     var slskdChangesAllowed = false
-    @ObservationIgnored var slskdStore: any SlskdConnectionStoring = SlskdConnectionStore.standard
+    @ObservationIgnored var slskdStore: any SlskdConnectionStoring = SlskdConnectionStore.standard {
+        didSet { wrapHubStores() }   // Round 43 I2 (D660): a store set later (tests) is switched too
+    }
     /// Round 24 (D217–D221): "Keep Soulseek connected" (AppModel+SlskdKeepConnected).
     let slskdKeep = SlskdKeepConnectedState()
     /// Round 41 A2 (D605): the optional AudioMuse-AI connection (AppModel+AudioMuse).
@@ -203,6 +206,7 @@ final class AppModel {
         didSet {
             if isForeground != oldValue { homeFeedForegroundChanged(isForeground) }   // P5: Home's retries
             guard isForeground, !oldValue else { return }
+            hubCameToFront()   // Round 43 I2 (D660): `me` again, at most once a minute
             // I3: the Lidarr item may still have been unreadable when the session was restored.
             if session != nil, reloadKeychainItems() { rebuildRunner() }
             pollRequests()
@@ -259,6 +263,7 @@ final class AppModel {
     @ObservationIgnored private var matchIndexTask: Task<Void, Never>?
     @ObservationIgnored private let matchIndexDirectory: URL?
     @ObservationIgnored private var musicBrainzClient: MusicBrainzClient?
+    @ObservationIgnored private var musicBrainzHubBase: URL?   // Round 43 I2: the mode it was made for
     /// R19: what the outside artist and album pages read from MusicBrainz, in memory for this session only.
     @ObservationIgnored var outsideCatalogStore: OutsideCatalog?
     @ObservationIgnored let lidarrTopSongsSession = LidarrTopSongsSession()   // Round 26 K2 (D264)
@@ -281,6 +286,15 @@ final class AppModel {
     @ObservationIgnored var preferencesReadLocked: Preferences?
     @ObservationIgnored let transport: HTTPTransport
     @ObservationIgnored private let probeTransport: HTTPTransport
+    // Round 43 I2 (owner, 2026-12-18; D658–D663): Magpie server mode (App/Hub). The main, probe and preview transports are
+    // bound to the server through `HubTransport` (inside the offline gate, so the gate still sees the bare ping and the
+    // login); the sign-in stores are switched by `hub.box`.
+    let hub: HubState
+    #if DEBUG
+    /// Tests: the transport a test passed in, under the offline gate's and the Magpie server's wrappers.
+    @ObservationIgnored let injectedTransportForTesting: HTTPTransport
+    #endif
+    // Round 43 I2 end
     @ObservationIgnored private let box: ClientBox
     @ObservationIgnored private var reconnectTask: Task<Bool, Never>?
     @ObservationIgnored private var reconnectGeneration = 0
@@ -417,8 +431,26 @@ final class AppModel {
          network: (any NetworkStatusProviding)? = nil,
          audioFetcher: (any AudioFetching)? = nil,
          backgroundAudioFetcher: (any ResumableAudioFetching)? = nil,
-         protectedDataAvailableAtLaunch: Bool? = nil) {
+         protectedDataAvailableAtLaunch: Bool? = nil,
+         hubStore: (any HubConnectionStoring)? = nil) {
         let box = ClientBox()
+        // Round 43 I2 (D659, D660): a saved Magpie server switches the stores before anything below reads them.
+        let hubStore = hubStore ?? Self.defaultHubStore()
+        let hubBox = HubBox()
+        let hubSaved = Self.primeHub(hubBox, from: hubStore)
+        let store: any SessionStoring = HubSwitchedSessionStore(direct: store, box: hubBox)
+        let lidarrStore: any LidarrConnectionStoring = HubSwitchedLidarrStore(direct: lidarrStore, box: hubBox)
+        let tokenStore: any ListenBrainzTokenStoring = HubSwitchedTokenStore(direct: tokenStore, box: hubBox)
+        let aurralStore: any AurralConnectionStoring = HubSwitchedAurralStore(direct: aurralStore, box: hubBox)
+        self.hub = HubState(box: hubBox, store: hubStore,
+                            direct: HubDirectStores(session: (store as? HubSwitchedSessionStore)?.direct ?? store,
+                                                    lidarr: (lidarrStore as? HubSwitchedLidarrStore)?.direct ?? lidarrStore,
+                                                    token: (tokenStore as? HubSwitchedTokenStore)?.direct ?? tokenStore,
+                                                    aurral: (aurralStore as? HubSwitchedAurralStore)?.direct ?? aurralStore))
+        #if DEBUG
+        self.injectedTransportForTesting = transport
+        #endif
+        // Round 43 I2 end
         self.audioFetcher = audioFetcher ?? URLSessionAudioFetcher()
         self.backgroundAudioFetcher = backgroundAudioFetcher ?? (Self.isHostedTest ? nil : BackgroundAudioFetcher.shared)
         self.store = store
@@ -428,9 +460,11 @@ final class AppModel {
         self.matchIndexDirectory = matchIndexDirectory
         self.lidarr = lidarrStore.load()
         // Round 28 O1 (D328): the main and probe transports through the offline gate.
-        let gatedTransport = GatedTransport(transport, gate: offlineGate, role: .main)
+        // Round 43 I2 (D660): each bound to the Magpie server inside the gate (passes everything through in direct mode).
+        let mainHub = HubTransport(transport), probeHub = HubTransport(probeTransport)
+        let gatedTransport = GatedTransport(mainHub, gate: offlineGate, role: .main)
         self.transport = gatedTransport
-        self.probeTransport = GatedTransport(probeTransport, gate: offlineGate, role: .probe)
+        self.probeTransport = GatedTransport(probeHub, gate: offlineGate, role: .probe)
         // Round 28 O1 end
         self.box = box
         self.theme = theme
@@ -473,10 +507,12 @@ final class AppModel {
             box: box, counting: counting, findsIdentity: findsIdentity, settings: scrobbleSettings,
             queue: ScrobbleQueue(fileURL: ScrobbleQueue.defaultURL(in: data)),
             // Round 28 O1 (D328): the gated transport, not the parameter.
-            listenBrainz: { [tokenStore, transport = gatedTransport, listenBrainzLimiter] in   // the token is read at send time
+            listenBrainz: { [tokenStore, transport = gatedTransport, listenBrainzLimiter, hubBox] in   // the token is read at send time
             // Round 28 O1 end
+                // Round 43 I2 (D660, D-P27): through the Magpie server's ListenBrainz in that mode (its placeholder
+                // token; none while direct plays wait for their own account).
                 tokenStore.load().map { ListenBrainzClient(transport: transport, token: $0, limiter: listenBrainzLimiter,
-                                                           clientVersion: Self.marketingVersion) }
+                                                           clientVersion: Self.marketingVersion, hubBase: hubBox.active?.base) }
             },
             isOffline: { [offlineBox] in offlineBox.isOffline })
         self.scrobbles = scrobbles
@@ -499,8 +535,17 @@ final class AppModel {
         self.sleepTimer = SleepTimer(player: player)
         self.previewPlayer = PreviewPlayer(engine: previewEngine ?? AVPreviewEngine(), mainPlayer: player)
         // Round 28 O1 (D328): previews and Aurral's image proxy through the offline gate.
-        self.previewTransport = GatedTransport(previewTransport ?? PreviewResolver.defaultTransport(), gate: offlineGate, role: .outside)
+        // Round 43 I2 (D660): bound to the Magpie server too (Aurral's open routes are the server's in that mode).
+        let previewHub = HubTransport(previewTransport ?? PreviewResolver.defaultTransport())
+        self.previewTransport = GatedTransport(previewHub, gate: offlineGate, role: .outside)
         // Round 28 O1 end
+        // Round 43 I2 (D660): the three transports take the credential together; a `signed_out` answer returns to sign-in.
+        for bound in [mainHub, probeHub, previewHub] {
+            bound.setOnSignedOut(hubSignedOutHandler)
+            hub.bind(bound)
+        }
+        finishHubLaunch(hubSaved)
+        // Round 43 I2 end
         applyEngineWindow()
         countedPlays.setOnCounted { [weak self] in self?.noteCountedPlay($0) }   // Round 30 A (D401)
         localFiles.setOnDamaged { [weak self] in self?.downloads?.dropBadFile(songId: $0) }
@@ -627,6 +672,7 @@ final class AppModel {
         // Round 32 K1
         if resets { SignInSharing.standard.stopSharingHere(declining: false) }   // fix round 1 (KL6): clears stay local
         // Round 32 K1 end
+        if resets { HubConnectionStore.standard.clear() }   // Round 43 I2: no Magpie server sign-in carries over either
         if resets, !uiTesting {
             store.clear()
             LidarrConnectionStore.standard.clear()
@@ -672,6 +718,14 @@ final class AppModel {
 
     /// The saved library, opened (`resumeSavedSession` once no switch is left to finish).
     func openLibrary() {
+        // Round 43 I2 (D660): a Magpie server item read once the Keychain is readable; `me` asked fresh.
+        guard readHubBeforeOpening() else {
+            isWaitingForUnlock = true
+            observeUnlock()
+            return
+        }
+        refreshHubMeSoon()
+        // Round 43 I2 end
         // Round 32 K1
         reconcileSharedAccount()   // fix round 1 (TR-M2, KL4): an account gone or replaced elsewhere, cleaned up here
         // Round 32 K1 end
@@ -831,6 +885,81 @@ final class AppModel {
         homeFeedSlot = nil
     }
 
+    // Round 43 I2
+    /// Round 43 I2 (owner answer 7; §4.9 step 5, D691): the library ends for a switch between direct sign-ins and a
+    /// Magpie server: playback pauses and the queue stays; downloads, pre-downloads, the reconnect and the match index
+    /// stop. Nothing is deleted or sent (never `signOut()`).
+    func endLibraryForModeSwitch() {
+        sleepTimer.cancel()
+        queueBuilder.cancel()
+        if player.isPlaying { player.toggle() }
+        playbackHint = nil
+        stopDownloads(erase: false)
+        stopMatchIndex(erase: false)
+        reconnectTask = nil
+        sessionGeneration += 1
+        librarySource.refused = false
+        librarySource.busyUntil = nil
+        session = nil
+        box.set(nil)
+        libraryEdits.reset()
+        advertisedExtensions = nil
+        homeFeedSlot?.stop()
+        homeFeedSlot = nil
+    }
+
+    /// Round 43 I2 (D660): every connection read again through the switched stores (Lidarr, slskd, AudioMuse-AI,
+    /// ListenBrainz, Aurral), so each follows the mode. Nothing is written to any store.
+    func reloadConnectionsForModeSwitch() {
+        lidarr = lidarrStore.load()
+        lidarrStatus = nil
+        readLidarrPermissions()
+        if lidarr == nil { changesAllowed = false; lidarrSetup = nil }
+        readSlskdConnection()
+        readAudioMuseConnection()
+        let hasToken = tokenStore.load() != nil
+        if hasToken != hasListenBrainzToken { hasListenBrainzToken = hasToken }
+        listenBrainzTokenChanged()
+        let aurral = discover.store.load()
+        if aurral?.account != discover.connection?.account {
+            discover.forgetReads()   // memory only: what is saved per account stays under its keys
+            discover.use(aurral)
+        }
+    }
+
+    /// Round 43 I2 (D659): the saved item read before the stores are (so a Magpie server's connections, never the direct
+    /// ones behind them, are what `init` reads).
+    nonisolated static func primeHub(_ box: HubBox, from store: any HubConnectionStoring) -> HubConnection? {
+        guard case .connection(let connection) = store.load() else { return nil }
+        if let credential = connection.credential, let saved = connection.me {
+            box.set(.hub(HubBox.Active(base: connection.base, username: connection.username, credential: credential,
+                                       me: saved.me(username: connection.username), carried: connection.carried)))
+        } else {
+            box.set(.signedOut)
+        }
+        return connection
+    }
+
+    /// Round 43 I2: the rest of the launch's Magpie server state, once the model exists.
+    private func finishHubLaunch(_ saved: HubConnection?) {
+        wrapHubStores()
+        hub.connection = saved
+        guard let saved else { return }
+        if let active = hub.box.active {
+            hub.setCredential(HubCredential(base: active.base, token: active.credential.deviceToken))
+            syncHubMode()
+        } else {
+            hub.signedOutNotice = saved.credential == nil
+        }
+    }
+
+    /// Round 43 I2 (D660): slskd's and AudioMuse-AI's stores are settable (tests); each is switched by `hub.box` too.
+    func wrapHubStores() {
+        if !(slskdStore is HubSwitchedSlskdStore) { slskdStore = HubSwitchedSlskdStore(direct: slskdStore, box: hub.box) }
+        audioMuseState.hubBox = hub.box
+    }
+    // Round 43 I2 end
+
     /// D379 (d), fix round 1 (task M3): where the match index's snapshots are (the switch deletes only the old one's).
     var matchIndexDirectoryForSwitch: URL? { matchIndexDirectory }
 
@@ -865,6 +994,7 @@ final class AppModel {
     /// Tries each address in order; the first that answers is used. Saves to the Keychain on success.
     func signIn(urls: [URL], username: String, password: String) async throws {
         guard !urls.isEmpty else { throw SignInError.noAddress }
+        forgetSignedOutHub()   // Round 43 I2 (D-P10): signing in directly leaves a signed-out Magpie server's form
         leaveOfflineModeForSignIn()   // Round 28 O1 fix round 1 (security H1): signing in is an explicit act
         // H4: when ATS would refuse every address, say so before anything is tried.
         let blocked = urls.filter(atsBlocks)
@@ -1045,6 +1175,7 @@ final class AppModel {
             }
             return try noteLibraryAnswered(noteLocalSuccess(await op(retry)))
         } catch {
+            noteHubRefusal(error)   // Round 43 I2 (D660): a refusal through a Magpie server asks `me` again
             noteLibraryAnswer(in: error)   // a Subsonic error is an answer (D325)
             noteLibraryBusy(error)   // Round 29 E1 (D382): a 429 is an answer too, and waits
             noteLibraryRefused(error)   // Round 29 E1 (D378): Aurral refused the password: signed out, not a switch
@@ -1071,6 +1202,7 @@ final class AppModel {
             }
             throw error
         } catch {
+            noteHubRefusal(error)   // Round 43 I2 (D660)
             noteLibraryAnswer(in: error)
             noteLibraryBusy(error)   // Round 29 E1 (D382)
             noteLibraryRefused(error)   // Round 29 E1 (D378)
@@ -1286,7 +1418,10 @@ final class AppModel {
 
     /// The connected Lidarr's instance (`LidarrClient.instanceScope`: address + API key), if any.
     /// Read from the saved connection, not `lidarrClient`: nothing is sent, and it stays known while consent is pending.
-    var lidarrScope: String? { lidarr.map { LidarrClient(base: $0.base, apiKey: $0.apiKey, transport: transport).instanceScope } }
+    var lidarrScope: String? {
+        lidarr.map { LidarrClient(base: $0.base, apiKey: $0.apiKey, transport: transport,
+                                  instanceScope: hubCarriedLidarrScope).instanceScope }   // Round 43 I2 (D692)
+    }
 
     /// Security M3: the write switch and the setup belong to one Lidarr. Disconnect and sign-out forget both,
     /// so the next Lidarr starts with writes off and is set up afresh.
@@ -1327,7 +1462,9 @@ final class AppModel {
     }
 
     /// Owner consent to plain http per address (security H2), kept with the app's settings.
-    var plainHTTPConsent: PlainHTTPConsent { PlainHTTPConsent(defaults: appDefaults) }
+    /// Round 43 I2 (D662): in Magpie server mode every address is the server's, so its own consent (per address, the secret
+    /// `hubPassword`) is the one asked.
+    var plainHTTPConsent: PlainHTTPConsent { hub.box.isActive ? hubPasswordConsent : PlainHTTPConsent(defaults: appDefaults) }
 
     /// The owner said yes to sending credentials unencrypted to these addresses.
     func allowPlainHTTP(_ urls: [URL]) {
@@ -1340,7 +1477,8 @@ final class AppModel {
     var lidarrClient: LidarrClient? {
         guard !lidarrStepsAside else { return nil }   // Round 29 E4 (D391): in Aurral only nothing is sent to Lidarr
         guard let lidarr, plainHTTPConsent.allows(lidarr.base) else { return nil }
-        return LidarrClient(base: lidarr.base, apiKey: lidarr.apiKey, transport: transport)
+        return LidarrClient(base: lidarr.base, apiKey: lidarr.apiKey, transport: transport,
+                            instanceScope: hubCarriedLidarrScope)   // Round 43 I2 (D692): the carried ledger, while proven
     }
 
     /// Checks the address and key (`/system/status`), reads the setup (audit, no writes) and saves the
@@ -1429,8 +1567,11 @@ final class AppModel {
     /// Try (A8), the outside artist and album pages (R19) and Search's album tracklists (round 14, D95: at most three
     /// releases a search, after Lidarr answered) use it; never one call per search row.
     var musicBrainz: MusicBrainzClient {
-        if let musicBrainzClient { return musicBrainzClient }
-        let client = MusicBrainzClient(transport: transport, userAgent: MusicBrainzClient.userAgent(version: Self.marketingVersion))
+        // Round 43 I2 (D660): one client per mode (its 1-a-second turn kept within each).
+        if let kept = musicBrainzClient, musicBrainzHubBase == hubBase { return kept }
+        musicBrainzHubBase = hubBase
+        let client = MusicBrainzClient(transport: transport, userAgent: MusicBrainzClient.userAgent(version: Self.marketingVersion),
+                                       hubBase: hubBase)   // Round 43 I2 (D660): through the Magpie server in that mode
         musicBrainzClient = client
         return client
     }
@@ -1441,6 +1582,7 @@ final class AppModel {
     /// Stable across address failover (same server, different route).
     var artworkScope: String? {
         guard let s = session else { return nil }
+        if let hubScope = hubArtworkScope { return hubScope }   // Round 43 I2 (D690): carried, or the server's per instance
         return "\(s.endpoint.bases[0].absoluteString)|\(s.username)"
     }
 

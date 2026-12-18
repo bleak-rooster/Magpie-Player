@@ -12,7 +12,8 @@ extension AppModel {
     /// §3 c): the active library account's, so in Aurral only it is Aurral's library (the name is kept): Home's shelves,
     /// records, downloads, the match index, Discover's and Finds' keys and the Aurral playlists placement are per library.
     var navidromeScope: String? {
-        session.map { Self.libraryScope(base: $0.endpoint.bases[0], username: $0.username, source: $0.source) }
+        if let hubScope = hubLibraryScope { return hubScope }   // Round 43 I2 (D690): carried after a proven move
+        return session.map { Self.libraryScope(base: $0.endpoint.bases[0], username: $0.username, source: $0.source) }
     }
 
     /// Reads the Finds setup of the current Lidarr and Navidrome account (nil unless both are there).

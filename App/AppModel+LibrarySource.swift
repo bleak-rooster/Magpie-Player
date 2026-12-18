@@ -143,6 +143,7 @@ extension AppModel {
 
     /// The Aurral account's key for its saved choice (a hash: never the address or the name).
     nonisolated static func aurralAccountKey(_ connection: AurralConnection) -> String {
+        if let carried = HubCarriedAurralKeys.shared.key(for: connection.account) { return carried }   // Round 43 I2 (D690)
         var text = connection.base.absoluteString.lowercased()
         while text.hasSuffix("/") { text.removeLast() }
         let digest = SHA256.hash(data: Data("aurral|\(text)|\(connection.username.lowercased())".utf8))
@@ -207,7 +208,8 @@ extension AppModel {
     /// D383: the Aurral-only library client for `connection`, or nil while its address waits for the Aurral password's
     /// consent or the password is gone (Aurral refused it): no `/rest` URL can be built then.
     func makeAurralLibraryClient(_ connection: AurralConnection) -> NavidromeClient? {
-        guard aurralAllows(connection.base), let password = connection.password else { return nil }
+        // Round 43 I2 (§4.5): through a Magpie server the library's password is the device's library key.
+        guard aurralAllows(connection.base), let password = hubAurralLibraryPassword(connection) ?? connection.password else { return nil }
         return NavidromeClient(endpoint: ServerEndpoint(bases: [connection.base]),
                                credentials: NavidromeCredentials(username: connection.username, password: password),
                                transport: transport,
@@ -223,7 +225,8 @@ extension AppModel {
                                credentials: NavidromeCredentials(username: connection.username, password: ""),
                                transport: transport, flavour: .aurral(username: connection.username, password: ""))
         return Session(client: client, endpoint: ServerEndpoint(bases: [connection.base]),
-                       credentials: NavidromeCredentials(username: connection.username, password: connection.password ?? ""),
+                       credentials: NavidromeCredentials(username: connection.username,
+                                                         password: hubAurralLibraryPassword(connection) ?? connection.password ?? ""),   // Round 43 I2
                        activeBase: connection.base, isAdmin: isAdmin, source: .aurralOnly)
     }
 
@@ -313,6 +316,7 @@ extension AppModel {
     /// Aurral 3 (contract 2) makes the library session with D's Aurral flavour. With an older Aurral nothing is kept:
     /// throws `AurralOnlyNeedsAurral3` (section 8's line; Navidrome is offered). Lidarr can be connected later, or never.
     func signInWithAurral(base: URL, username: String, password: String) async throws {
+        forgetSignedOutHub()   // Round 43 I2 (D-P10): signing in directly leaves a signed-out Magpie server's form
         leaveOfflineModeForSignIn()
         _ = try await connectAurral(base: base, username: username, password: password)
         guard aurralContract == .v2_3x, let connection = discover.connection else {

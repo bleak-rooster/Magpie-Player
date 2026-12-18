@@ -19,7 +19,7 @@ extension AppModel {
     /// A9: the token only ever goes to api.listenbrainz.org. Nil without a token: the section is absent.
     private func madeForYou() -> MadeForYou? {
         guard let token = tokenStore.load() else { return nil }
-        return MadeForYou(client: ListenBrainzClient(transport: transport, token: token, limiter: listenBrainzLimiter))
+        return MadeForYou(client: makeListenBrainzClient(token: token))   // Round 43 I2
     }
 
     /// Reads the "Made for you" shelf for the token saved now. Without a token the shelf is empty. A read that fails
@@ -32,7 +32,7 @@ extension AppModel {
             return
         }
         let generation = listenBrainzTokenGeneration
-        let made = MadeForYou(client: ListenBrainzClient(transport: transport, token: token, limiter: listenBrainzLimiter))
+        let made = MadeForYou(client: makeListenBrainzClient(token: token))   // Round 43 I2
         let found = await made.playlists()
         guard !Task.isCancelled, generation == listenBrainzTokenGeneration, tokenStore.load() == token else { return }
         if !found.isEmpty { madeForYouShelf = found }

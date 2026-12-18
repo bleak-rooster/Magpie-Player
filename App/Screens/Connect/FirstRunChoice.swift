@@ -1,6 +1,7 @@
 import DesignSystem
 import MagpieCore
 import SwiftUI
+import UIKit
 
 /// Round 29 E1 (owner, 2026-11-23, Q1; D377): the first screen asks "Where's your music?": **Navidrome** (today's
 /// sign-in, unchanged, shown below by default so nothing moves for it) or **Aurral** (address, username, password: D72's
@@ -8,10 +9,29 @@ import SwiftUI
 /// (text plus a symbol), 44 pt or taller, read by VoiceOver as one button with its state.
 enum FirstRunSource: String, CaseIterable, Hashable {
     case navidrome, aurral
+    case hub   // Round 43 I2 (D658): a Magpie server (identifier `first-run-hub`)
 
-    var title: String { self == .navidrome ? FirstRunCopy.navidrome : FirstRunCopy.aurral }
-    var detail: String { self == .navidrome ? FirstRunCopy.navidromeDetail : FirstRunCopy.aurralDetail }
-    var symbol: String { self == .navidrome ? "server.rack" : "sparkles" }
+    var title: String {
+        switch self {
+        case .navidrome: FirstRunCopy.navidrome
+        case .aurral: FirstRunCopy.aurral
+        case .hub: HubCopy.rowTitle
+        }
+    }
+    var detail: String {
+        switch self {
+        case .navidrome: FirstRunCopy.navidromeDetail
+        case .aurral: FirstRunCopy.aurralDetail
+        case .hub: HubCopy.rowDetail
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .navidrome: "server.rack"
+        case .aurral: "sparkles"
+        case .hub: UIImage(systemName: HubCopy.symbol) == nil ? HubCopy.fallbackSymbol : HubCopy.symbol
+        }
+    }
 }
 
 struct FirstRunChoiceRows: View {

@@ -74,7 +74,7 @@ extension AppModel {
             }
         case .listenBrainz:
             guard let mbid else { return [] }
-            let client = ListenBrainzClient(transport: transport, token: tokenStore.load(), limiter: listenBrainzLimiter)
+            let client = makeListenBrainzClient(token: tokenStore.load())   // Round 43 I2
             let recordings = try await client.topRecordingsForArtist(mbid, limit: limit)
             var rows: [TopSongRow] = []
             for (i, r) in recordings.enumerated() {

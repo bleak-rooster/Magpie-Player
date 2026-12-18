@@ -493,6 +493,7 @@ extension AppModel {
     /// The feeds' disk copy follows the signed-in Navidrome account and Aurral user.
     var aurralFeedsScope: String? {
         guard let navidrome = navidromeScope, let connection = discover.connection else { return nil }
+        if let carried = hubCarriedAurralKeys { return carried.feedScope }   // Round 43 I2 (D690): the proven Aurral user's
         return AurralFeeds.scope(navidrome: navidrome, aurralBase: connection.base, aurralUser: connection.username)
     }
 

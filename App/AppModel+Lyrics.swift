@@ -203,10 +203,16 @@ private struct LyricsReadSkipped: Error {}
 /// D311: with Find lyrics online on, the pane asks LRCLIB (`LrcLib`) when the server had none or hasn't answered in
 /// 6 s; the server's read goes on either way, and its answer is used next time (D313: what's on show stays).
 extension AppModel {
+    /// LRCLIB's client, through the offline gate (Round 28 O1, D328). Round 43 I2 (D660): bound to the Magpie server and
+    /// asking `<hub>/hub/ext/lrclib` in that mode; made again whenever the mode changes.
+    func attachLyricsClient() {
+        lyricsKeeper.attach(defaults: appDefaults,
+                            lrclib: LrcLib(transport: GatedTransport(lrclibHubTransport, gate: offlineGate, role: .outside), userAgent: LrcLib.userAgent(version: Self.marketingVersion), hubBase: hubBase))
+    }
+
     /// Called once from `init`: the switch, LRCLIB's client, and the watcher on the current song.
     func watchLyrics() {
-        lyricsKeeper.attach(defaults: appDefaults,
-                            lrclib: LrcLib(transport: GatedTransport(LrcLibTransport(), gate: offlineGate, role: .outside), userAgent: LrcLib.userAgent(version: Self.marketingVersion)))   // Round 28 O1 (D328)
+        attachLyricsClient()
         lyricsKeeper.onFindOnlineOff = { [weak self] in self?.findLyricsOnlineTurnedOff() }   // Round 28 O2 (L4)
         lyricsWatch = Task { [weak self, player] in
             let inputs = Observations { @MainActor [weak self] in

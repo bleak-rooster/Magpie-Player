@@ -314,7 +314,7 @@ extension AppModel {
         guard !trimmed.isEmpty else { return try setListenBrainzToken(nil) }
         guard !isForcedOffline else { throw ListenBrainzTokenError.unreachable }   // Offline mode On: nothing is sent
         do {
-            _ = try await ListenBrainzClient(transport: transport, token: trimmed, limiter: listenBrainzLimiter).tokenUser()
+            _ = try await makeListenBrainzClient(token: trimmed).tokenUser()   // Round 43 I2
         } catch ListenBrainzError.unauthorized {
             throw ListenBrainzTokenError.notAccepted
         } catch {

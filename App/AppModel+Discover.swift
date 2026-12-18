@@ -42,7 +42,8 @@ extension AppModel {
     /// only with the owner's OK for that address *and* for the Aurral password: a round-12 OK (given for the API key)
     /// or another service's doesn't count.
     var aurralPasswordConsent: PlainHTTPConsent {
-        PlainHTTPConsent(defaults: appDefaults, key: "magpie.plainHTTPConsent.aurralPassword")
+        if hub.box.isActive { return hubPasswordConsent }   // Round 43 I2 (D662): every address is the Magpie server's
+        return PlainHTTPConsent(defaults: appDefaults, key: "magpie.plainHTTPConsent.aurralPassword")
     }
 
     func aurralAllows(_ url: URL) -> Bool { plainHTTPConsent.allows(url) && aurralPasswordConsent.allows(url) }

@@ -24,8 +24,8 @@ extension AppModel {
             let catalog = outsideCatalog
             let tracklists = TracklistSongs(release: { try await catalog.release(releaseGroup: $0) })
             // A9: the token only ever goes to api.listenbrainz.org; the client never sends it to labs.
-            let listenBrainz = ListenBrainzClient(transport: transport, token: tokenStore.load(),
-                                                  clientVersion: Self.marketingVersion)
+            let listenBrainz = makeListenBrainzClient(token: tokenStore.load(), limited: false,   // Round 43 I2
+                                                      clientVersion: Self.marketingVersion)
             sources.append(.lidarr(shared, timeout: sourceTimeout))
             if sourceTimeout >= MergedSearch.sourceTimeout {
                 // The phone: the songs wait for Lidarr's search and then tracklist reads; ListenBrainz is the backup.

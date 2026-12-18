@@ -28,7 +28,11 @@ extension AppModel {
         #if DEBUG
         if let testing = Self.outsideArtTransportForTesting { outside = testing }
         #endif
-        let transport = GatedTransport(outside, gate: offlineGate, role: .outside)   // Round 28 O1 (D328)
+        var transport = GatedTransport(outside, gate: offlineGate, role: .outside)   // Round 28 O1 (D328)
+        // Round 43 I2 (owner answer 6; D-P22, D661): in Magpie server mode every picture is asked of the server
+        // (`hub/ext/art`, its host list), through the app's server-bound transport; no outside host is contacted.
+        let hubRoute = hubBase.map { OutsideArtHub(base: $0) }
+        if hubRoute != nil { transport = GatedTransport(self.transport, gate: offlineGate, role: .outside) }
         let musicBrainz = musicBrainz
         return OutsideArtLoader(
             transport: transport, userAgent: MusicBrainzClient.userAgent(version: Self.marketingVersion),
@@ -45,7 +49,7 @@ extension AppModel {
                     return try await client.albumCoverURL(releaseGroup: rg)
                 },
                 aurralCover: { [weak self] rg, hint in try await self?.aurralAlbumCover(rg, hint) }),
-            disk: outsideArtDisk, limiter: Self.outsideArtLimiter)
+            disk: outsideArtDisk, limiter: Self.outsideArtLimiter, hub: hubRoute)
     }
 
     /// B1 fix round (review 1, D125): the last source before the placeholder: the cover Aurral's catalog search names

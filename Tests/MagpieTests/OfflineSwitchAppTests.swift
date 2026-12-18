@@ -648,10 +648,8 @@ final class ManualReachabilityClock: ReachabilityClock, Sendable {
 extension AppModel {
     /// Tests: the transport a test passed in, under the offline gate's wrapper (D328).
     /// (`MagpieCore.` because MadeForYouAppTests has a `GatedTransport` of its own.)
-    var injectedTransport: HTTPTransport {
-        let kept: HTTPTransport = transport
-        return (kept as? MagpieCore.GatedTransport)?.innerForTesting ?? kept
-    }
+    /// Round 43 I2: under the Magpie server's wrapper too (`HubTransport` inside the gate), so the model keeps it.
+    var injectedTransport: HTTPTransport { injectedTransportForTesting }
 
     /// Tests: moves `clock` to `time` one wake at a time (each probe finishes before the next wake), as the real clock
     /// would, so no tick arrives late. Returns false if the machine didn't settle.

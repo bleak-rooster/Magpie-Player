@@ -12,7 +12,15 @@ import Observation
     var finding: AudioMuseFinding = .listening
     /// The one client of the saved connection: it holds the session, in memory only.
     @ObservationIgnored var client: AudioMuseClient?
-    @ObservationIgnored var store: any AudioMuseConnectionStoring = AudioMuseConnectionStore.standard
+    @ObservationIgnored var store: any AudioMuseConnectionStoring = AudioMuseConnectionStore.standard {
+        didSet { switchForHub() }   // Round 43 I2 (D660)
+    }
+    /// Round 43 I2 (D660): the Magpie server switch; set by the model, and every store set later is wrapped by it.
+    @ObservationIgnored var hubBox: HubBox? { didSet { switchForHub() } }
+    private func switchForHub() {
+        guard let hubBox, !(store is HubSwitchedAudioMuseStore) else { return }
+        store = HubSwitchedAudioMuseStore(direct: store, box: hubBox)
+    }
     /// A few random library songs for the test (tests hand their own, in place of the library's answer).
     @ObservationIgnored var testSongs: (@Sendable () async throws -> [Song])?
     /// Counts each Test and connect, Disconnect and fresh read, so a test that was left behind saves nothing (R41 A2 fix
