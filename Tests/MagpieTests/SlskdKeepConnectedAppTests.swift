@@ -109,7 +109,7 @@ import Testing
     // MARK: - The page
 
     @Test func settings_slskdIsTopLevelAndLidarrRowGone() {
-        #expect(SettingsPage.accountsAndServers == [.account, .lidarr, .aurral, .listenBrainz, .slskd])
+        #expect(SettingsPage.accountsAndServers == [.account, .lidarr, .aurral, .listenBrainz, .slskd, .audioMuse])
         #expect(SettingsPage.topLevel.prefix(5) == [.account, .lidarr, .aurral, .listenBrainz, .slskd])
         #expect(SettingsView.identifier(.slskd) == "settings-slskd", "the identifier is kept")
         #expect(!RequestsSettingsView.pageLinks.contains(.slskd), "Lidarr's page no longer opens it")

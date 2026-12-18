@@ -74,13 +74,14 @@ import UIKit
     /// Downloads in Lidarr) are gone from the top level.
     @Test func accountsAndServersFirst() {
         #expect(SettingsCopy.accountsAndServers == "Accounts & Servers")
-        #expect(SettingsPage.accountsAndServers == [.account, .lidarr, .aurral, .listenBrainz, .slskd])   // R24 (D216)
+        #expect(SettingsPage.accountsAndServers == [.account, .lidarr, .aurral, .listenBrainz, .slskd, .audioMuse])   // R24 (D216); R41 A2 (D605)
         // Round 32 I2 (D452): the iPhone's list (an iPad's has no CarPlay row: SettingsIPadTests).
-        #expect(SettingsPage.topLevel(on: .phone) == [.account, .lidarr, .aurral, .listenBrainz, .slskd,
+        #expect(SettingsPage.topLevel(on: .phone) == [.account, .lidarr, .aurral, .listenBrainz, .slskd, .audioMuse,
                                                       .playback, .downloads, .homeAndLibrary, .carPlay, .appearance, .about])
         #expect(SettingsView.identifier(.carPlay) == "settings-carplay", "Z3's CarPlay, promoted to the top level")
         #expect(SettingsPage.accountsAndServers.map(SettingsView.identifier)
-                == ["settings-account", "settings-lidarr-account", "settings-aurral", "settings-listenbrainz", "settings-slskd"])
+                == ["settings-account", "settings-lidarr-account", "settings-aurral", "settings-listenbrainz", "settings-slskd",
+                   "settings-audiomuse"])
         #expect([SettingsCopy.navidrome, SettingsCopy.lidarr, SettingsCopy.aurral, SettingsCopy.listenBrainz]
                 == ["Navidrome", "Lidarr", "Aurral", "ListenBrainz"])
     }
@@ -144,19 +145,19 @@ import UIKit
         defer { window.isHidden = true }
         let list = try #require(Self.scrollView(in: sheet.view), "the top level is a list")
         let rows = (0..<list.numberOfSections).reduce(0) { $0 + list.numberOfItems(inSection: $1) }
-        // Round 28 O1 (D323): Offline mode first, in a section of its own; then the five accounts and servers.
+        // Round 28 O1 (D323): Offline mode first, in a section of its own; then the six accounts and servers (R41: AudioMuse-AI).
         // Round 32 I2 (D452): six pages on an iPhone (CarPlay among them), five on an iPad.
         // Round 32 C1 (D432, D433): then Your settings, here its switch and the "nothing from other devices yet" line.
-        #expect(rows == (DeviceCopy.current == .pad ? 11 : 12) + 2,
-                "Offline mode, five accounts and servers, the pages, then Your settings")
+        #expect(rows == (DeviceCopy.current == .pad ? 12 : 13) + 2,
+                "Offline mode, six accounts and servers, the pages, then Your settings")
         #expect(list.numberOfItems(inSection: 0) == 1, "Offline mode, alone at the top")
         let visible = list.bounds.height - list.adjustedContentInset.top - list.adjustedContentInset.bottom
         print("T21b settings: content \(list.contentSize.height) pt in \(visible) pt visible (sheet \(sheet.view.frame))")
         #expect(sheet.view.frame.height < 667, "measured inside the sheet, not the whole window")
-        #expect(list.numberOfItems(inSection: 1) == 5)
+        #expect(list.numberOfItems(inSection: 1) == 6)
         // The first screen, in the list's own coordinates, at rest.
         let bottom = list.contentOffset.y + list.bounds.height - list.adjustedContentInset.bottom
-        let accounts = try #require(list.layoutAttributesForItem(at: IndexPath(item: 4, section: 1)))
+        let accounts = try #require(list.layoutAttributesForItem(at: IndexPath(item: 5, section: 1)))
         #expect(accounts.frame.maxY <= bottom, "the Accounts & Servers block fits the first screen")
         if list.contentSize.height > visible {
             let next = try #require(list.layoutAttributesForItem(at: IndexPath(item: 0, section: 2)))
@@ -199,9 +200,9 @@ import UIKit
         defer { window.isHidden = true }
         let list = try #require(Self.scrollView(in: sheet.view))
         #expect(list.numberOfItems(inSection: 0) == 2, "the switch, then Try again")
-        #expect(list.numberOfItems(inSection: 1) == 5)
+        #expect(list.numberOfItems(inSection: 1) == 6)
         let bottom = list.contentOffset.y + list.bounds.height - list.adjustedContentInset.bottom
-        let accounts = try #require(list.layoutAttributesForItem(at: IndexPath(item: 4, section: 1)))
+        let accounts = try #require(list.layoutAttributesForItem(at: IndexPath(item: 5, section: 1)))
         #expect(accounts.frame.maxY <= bottom, "the Accounts & Servers block fits the first screen offline too")
         try Self.render(window, "settings-375x667-offline.png")
     }
