@@ -52,6 +52,11 @@ struct TakenSongs {
         return true
     }
 
+    /// Whether `song`, or a copy of it, is taken (nothing is taken by asking).
+    func holds(_ song: SimilarSong) -> Bool {
+        ids.contains(song.id) || Self.name(song).map(names.contains) == true
+    }
+
     private static func name(_ song: SimilarSong) -> String? {
         let title = SongIdentity.titleKey(song.title), artist = SongIdentity.artistKey(song.artist)
         return title.isEmpty || artist.isEmpty ? nil : artist + "\n" + title

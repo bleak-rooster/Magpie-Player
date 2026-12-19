@@ -215,8 +215,8 @@ enum SuggestionLookup {
     }
 }
 
-/// Why an add sent nothing.
-enum SuggestionAddError: Error { case alreadyThere }
+/// Why an add sent nothing. Round 43 (D695): with the playlist as the add's own read found it.
+enum SuggestionAddError: Error { case alreadyThere([SimilarSong]) }
 
 /// What `startSuggestions` found (Review fix round 1, I3, M4).
 enum SuggestionStart: Equatable {
@@ -258,6 +258,8 @@ enum SuggestionStart: Equatable {
     /// Taken out: not in the library, a find, a copy, or added. Never put back.
     @ObservationIgnored private var taken: Set<String> = []
     @ObservationIgnored private var askedMore = false
+    /// Round 43 (D695): the playlist as a re-read found it while the sets were being made; left out of them once made.
+    @ObservationIgnored private var changedMeanwhile: [SimilarSong]?
     @ObservationIgnored private var started: Date?
     @ObservationIgnored private var run = 0
     @ObservationIgnored private var loading: Task<Void, Never>?
@@ -266,7 +268,7 @@ enum SuggestionStart: Equatable {
     @ObservationIgnored private var queue: [Op] = []
     @ObservationIgnored private var pendingRefreshes = 0
 
-    private enum Op { case refresh, took(String), ahead }
+    private enum Op { case refresh, leaveOut([SimilarSong]), ahead }
 
     init(key: String, playlistId: String, state: SuggestionsState) { self.key = key; self.playlistId = playlistId; self.state = state }
 
@@ -277,19 +279,24 @@ enum SuggestionStart: Equatable {
     func start(playlist: [Song], deps: SuggestionDeps, retry: Bool = false) {
         let fresh = started.map { state.now().timeIntervalSince($0) < SuggestionsState.keep } ?? false
         if !retry, fresh, phase != .failed, phase != .signedOut, phase != .idle {
-            reconcile(Set(playlist.map(\.id)))
+            reconcile(playlist.map(Self.simple))
             return
         }
         begin(playlist: playlist, deps: deps)
     }
 
     /// Review fix round 1 (I2): a suggestion the playlist now holds (added elsewhere) leaves its set and the next unused one
-    /// takes its place; the other sets keep their order.
-    private func reconcile(_ ids: Set<String>) {
+    /// takes its place; the other sets keep their order. Round 43 (owner, 2026-12-18; D695): by the playlist as it is now,
+    /// a song's other copies too, in every set and the reserve (`SuggestionSets.leaveOut`); a re-read while the sets are
+    /// still being made is left out of them once they are; and a place an earlier add left unfilled (the library didn't
+    /// answer) is filled now.
+    private func reconcile(_ playlist: [SimilarSong]) {
+        if phase == .loading { changedMeanwhile = playlist; return }
         guard phase == .ready else { return }
-        let held = Set(sets.sets.joined().map(\.id)).union(sets.reserve.map(\.id)).intersection(ids)
-        for id in held.sorted() { took(id) }
+        enqueue(.leaveOut(playlist))
     }
+
+    nonisolated static func simple(_ song: Song) -> SimilarSong { SimilarSong(id: song.id, title: song.title, artist: song.artist) }
 
     private func begin(playlist: [Song], deps: SuggestionDeps) {
         cancelAll()
@@ -300,6 +307,7 @@ enum SuggestionStart: Equatable {
         resolved = [:]
         taken = []
         askedMore = false
+        changedMeanwhile = nil
         started = state.now()
         songs = []
         canRefresh = false
@@ -335,6 +343,7 @@ enum SuggestionStart: Equatable {
         sets = SuggestionSets(playlist: [], answers: [])
         resolved = [:]
         taken = []
+        changedMeanwhile = nil
         songs = []
         canRefresh = false
         started = nil
@@ -371,7 +380,7 @@ enum SuggestionStart: Equatable {
             rule = deps.libraryRule(Array(sample.values))
             var barred = deps.barredIds.union(sample.values.filter { deps.barredByPlace($0) }.map(\.song.id))
             var looked = Set(sample.keys)
-            let simple = playlist.map { SimilarSong(id: $0.id, title: $0.title, artist: $0.artist) }
+            let simple = playlist.map(Self.simple)
             let first = try await vetSeeds({ SuggestionSets.seeds(playlist: ids, barred: $0, seed: state.seed()) },
                                            barred: &barred, looked: &looked, deps: deps)
             var answers = try await ask(first, deps: deps, answered: &answered)
@@ -391,6 +400,10 @@ enum SuggestionStart: Equatable {
             guard run == mine, !Task.isCancelled else { return }
             sets = built
             publish()
+            if let changed = changedMeanwhile, phase != .none {   // Round 43 (D695): first, so the look-ahead never shows one
+                changedMeanwhile = nil
+                enqueue(.leaveOut(changed))
+            }
             if phase != .none { enqueue(.ahead) }
         } catch {
             guard run == mine, !Task.isCancelled, !Self.isCut(error) else { return }
@@ -478,7 +491,7 @@ enum SuggestionStart: Equatable {
     }
 
     /// The song was added to the playlist: the next unused one takes its place; the other sets stay.
-    func took(_ id: String) { enqueue(.took(id)) }
+    func took(_ id: String) { enqueue(.leaveOut([SimilarSong(id: id, title: "", artist: "")])) }
 
     private func enqueue(_ op: Op) {
         queue.append(op)
@@ -514,9 +527,10 @@ enum SuggestionStart: Equatable {
                 // Stays on the set shown, and says so (Review fix round 1, I4); pressing again tries again.
                 if run == mine, !Self.isCut(error) { refreshFailed = true }
             }
-        case .took(let id):
-            taken.insert(id)
-            sets.takeOut(id)
+        case .leaveOut(let playlist):
+            // Round 43 (D695): every song the playlist holds leaves every set and the reserve; what takes a place is none
+            // it holds. The shown set is then found, which also fills a place an earlier failed lookup left empty.
+            taken.formUnion(sets.leaveOut(playlist))
             publish()
             var filled = sets
             do {
@@ -545,20 +559,23 @@ enum SuggestionStart: Equatable {
 
     // MARK: - Adding
 
-    /// The + after its confirmation: one add at a time, one send. `send` is the model's `add(_:to:)` with its proof.
-    /// Returns the words for a failure; a cut-short add says nothing.
-    func add(_ song: Song, alreadyIn playlistName: String, send: () async throws -> Void) async -> String? {
+    /// The + after its confirmation: one add at a time, one send. `send` is the model's `add(_:to:)` with its proof, and
+    /// answers the playlist as its own read found it before sending. Returns the words for a failure; a cut-short add says
+    /// nothing. Round 43 (owner, 2026-12-18; D695): the added song and everything else that read found leave the sets, so
+    /// its place goes to a song the playlist doesn't hold now, not only one it didn't hold when the sets were made.
+    func add(_ song: Song, alreadyIn playlistName: String, send: () async throws -> [SimilarSong]) async -> String? {
         guard addingId == nil, songs.contains(where: { $0.id == song.id }) else { return nil }
         addingId = song.id
         defer { addingId = nil }
-        do { try await send() } catch {
-            if case SuggestionAddError.alreadyThere = error {   // added elsewhere meanwhile: out of the sets, nothing sent
-                took(song.id)
+        let now: [SimilarSong]
+        do { now = try await send() } catch {
+            if case SuggestionAddError.alreadyThere(let now) = error {   // added elsewhere meanwhile: out of the sets, nothing sent
+                enqueue(.leaveOut(now + [Self.simple(song)]))
                 return PlaylistCopy.alreadyIn(playlistName)
             }
             return Self.isCut(error) ? nil : PlaylistEditError.message(for: error)
         }
-        took(song.id)
+        enqueue(.leaveOut(now + [Self.simple(song)]))
         return nil
     }
 }
@@ -612,9 +629,13 @@ extension AppModel {
     /// The + after its confirmation: through `add(_:to:)` and its proof, one at a time.
     func addSuggestion(_ song: Song, to playlist: Playlist, in entry: SuggestionEntry) async -> String? {
         await entry.add(song, alreadyIn: playlist.name) {
-            // Read again first: added elsewhere within the 6 hours, it is already there and nothing is sent.
-            if try await !self.songsAlreadyIn(playlist, of: [song.id]).ids.isEmpty { throw SuggestionAddError.alreadyThere }
+            // Read again first: added elsewhere within the 6 hours, it is already there and nothing is sent. Round 43
+            // (D695): that read is the playlist as it is now, which the sets are then cleared of.
+            let (_, now) = try await self.request { [id = playlist.id] in try await $0.playlist(id: id) }
+            let held = now.map(SuggestionEntry.simple)
+            if now.contains(where: { $0.id == song.id }) { throw SuggestionAddError.alreadyThere(held) }
             try await self.add([song.id], to: playlist)
+            return held
         }
     }
 

@@ -101,4 +101,48 @@ import Testing
         let renamed = SuggestionSets(playlist: playlist, answers: [[SimilarSong(id: "p2", title: "", artist: "")]], barred: ["find"])
         #expect(renamed.songs.isEmpty)
     }
+
+    // MARK: - Round 43 (owner, 2026-12-18; D695): the playlist as it is now
+
+    /// A song the playlist holds now (added from the suggestions, or elsewhere since the sets were made) leaves every set
+    /// and the reserve, by its id or by its name (another copy of it), and what takes its place is none the playlist holds.
+    @Test func thePlaylistAsItIsNowLeavesEverySetAndTheReserve() {
+        var sets = SuggestionSets(playlist: [], answers: [Self.songs(40)])
+        #expect(sets.reserve.map(\.id) == ["a33", "a34", "a35", "a36", "a37", "a38", "a39", "a40"])
+        // Now holds a3 (shown), a12 (a later set), a33 (the reserve's next) and another copy of a34 under its own id.
+        let now = [SimilarSong(id: "p1", title: "Mine", artist: "Someone"), Self.songs(40)[2], Self.songs(40)[11],
+                   Self.songs(40)[32], SimilarSong(id: "copy", title: "Title a34", artist: "Artist a34")]
+        let gone = sets.leaveOut(now)
+        #expect(Set(gone) == ["a3", "a12", "a33", "a34"])
+        #expect(sets.songs.map(\.id) == ["a1", "a2", "a35", "a4", "a5", "a6", "a7", "a8"], "a3's place, by one it doesn't hold")
+        #expect(sets.sets[1].map(\.id) == ["a9", "a10", "a11", "a36", "a13", "a14", "a15", "a16"])
+        #expect(Array(sets.sets.dropFirst(2)) == Array(SuggestionSets(playlist: [], answers: [Self.songs(40)]).sets.dropFirst(2)))
+        #expect(sets.reserve.map(\.id) == ["a37", "a38", "a39", "a40"])
+        let held = Set(now.map(\.id))
+        #expect(!(sets.sets.joined() + sets.reserve).contains { held.contains($0.id) || $0.title == "Title a34" })
+        // Asked again with the same playlist, nothing moves.
+        let before = sets
+        #expect(sets.leaveOut(now).isEmpty && sets == before)
+    }
+
+    /// The song just added and the playlist read with it: its place goes to the next one the playlist doesn't hold.
+    @Test func anAddsReplacementIsNeverOneThePlaylistHolds() {
+        var sets = SuggestionSets(playlist: [], answers: [Self.songs(36)])
+        // Elsewhere, meanwhile: a33 and a34 (the reserve's first two) went into the playlist; then a5 is added from here.
+        _ = sets.leaveOut([Self.songs(36)[32], Self.songs(36)[33], Self.songs(36)[4]])
+        #expect(sets.songs.map(\.id) == ["a1", "a2", "a3", "a4", "a35", "a6", "a7", "a8"])
+        #expect(sets.reserve.map(\.id) == ["a36"])
+    }
+
+    /// Controller ruling (round 43, D695): with no reserve left, the last song of the last set not shown fills the gap,
+    /// and never one the playlist holds.
+    @Test func withNoReserveTheLastSetNotShownLendsButNeverASongThePlaylistHolds() {
+        var sets = SuggestionSets(playlist: [], answers: [Self.songs(10)])
+        #expect(sets.sets.map(\.count) == [8, 2] && sets.reserve.isEmpty)
+        // a2 added from here; a10 (the last set's last song) is in the playlist too.
+        let gone = sets.leaveOut([Self.songs(10)[1], Self.songs(10)[9]])
+        #expect(Set(gone) == ["a2", "a10"])
+        #expect(sets.sets.map { $0.map(\.id) } == [["a1", "a9", "a3", "a4", "a5", "a6", "a7", "a8"]])
+        #expect(sets.shown == 0)
+    }
 }
