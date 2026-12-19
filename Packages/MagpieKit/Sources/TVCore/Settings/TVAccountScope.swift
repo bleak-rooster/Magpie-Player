@@ -18,6 +18,7 @@ public enum TVAccountScope {
     }
 
     public static func scope(_ session: TVSavedSession) -> String? {
+        if let carried = session.accountScopeOverride { return carried }   // Round 43 I4 (D678): carried by the move
         guard let base = session.endpoint.bases.first else { return nil }
         return scope(base: base, username: session.credentials.username, source: session.source)
     }

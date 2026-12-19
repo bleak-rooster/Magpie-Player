@@ -122,7 +122,12 @@ check_variant testflight-carplay yes
 # makes and calls an AurralClient, reads on an allow-list only) and at run time (TVAurralReadOnlyTransport); the
 # shipped binary carries AurralKit's whole public API, whose symbols can't tell a read from a write, so it leaves this
 # list rather than be checked here (fix round 2, controller ruling).
+# Round 43 I4 (owner, 2026-12-18; D681, plan §5 I4 `TVHubModeTests.noWriterLinked`): HubKit is linked now (the Magpie
+# server's sign-in and transport, D650): it sends only the device's own sign-in, account read and sign-out (pinned in
+# scripts/check-writes.sh, R43 I1), so it is allowed, and its symbols must show (the check isn't vacuous); the
+# forbidden list is unchanged, so reaching a writer through the Magpie server still fails here.
 tv_forbidden_modules=(LidarrKit SlskdKit Requests MatchIndex Search ListenBrainzKit)
+tv_allowed_hub_module=HubKit
 # Round 33 A1 fix round 2: the symbols a module defines: mangled names starting `$s<length><Module>` (after `_`).
 tv_module_symbols() {
   local m="$1"
@@ -216,6 +221,9 @@ print("\n".join(sorted({a.get("Name", "") for a in json.load(sys.stdin) if a.get
     # write: read-only is enforced by the run-time guard `TVAurralReadOnlyTransport` (pinned and tested) and the source
     # pins in scripts/check-writes.sh, not here.
     [ "$(tv_module_symbols AurralKit)" != 0 ] || fail "tvos: AurralKit symbols missing from the dSYM (D519: it is linked)"
+    # Round 43 I4 (D681): noWriterLinked: HubKit is there (allowed), and none of the writers came in with it.
+    [ "$(tv_module_symbols "$tv_allowed_hub_module")" != 0 ] \
+      || fail "tvos: $tv_allowed_hub_module symbols missing from the dSYM (D681: the Magpie server's sign-in is linked)"
   fi
   # Round 32 TV security fix round (L3; D454): the UI tests' launch switch (`-MagpieTVUITest`: its own settings and
   # Keychain, a seeded queue) is DEBUG-only; a Release binary that still carries the string fails.
@@ -225,7 +233,7 @@ print("\n".join(sorted({a.get("Name", "") for a in json.load(sys.stdin) if a.get
   elif strings -a "$bin" 2>/dev/null | grep -q 'MagpieTVUITest'; then
     fail "tvos: the Release binary carries the UI tests' launch switch (MagpieTVUITest)"
   fi
-  echo "   bundle id $(pb CFBundleIdentifier "$plist"), entitlements $ent, linked: none of ${tv_forbidden_modules[*]}"
+  echo "   bundle id $(pb CFBundleIdentifier "$plist"), entitlements $ent, linked: none of ${tv_forbidden_modules[*]} ($tv_allowed_hub_module allowed)"
 }
 
 # D491: the TV's icon and top shelf are what scripts/render-tv-icons.swift draws from the green cover (D44), byte for

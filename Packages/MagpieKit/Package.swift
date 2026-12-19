@@ -64,7 +64,7 @@ let package = Package(
         // no Lidarr, slskd, ListenBrainz, Requests, MatchIndex or Search (PD10, scripts/check-writes.sh).
         // Round 33 A1 (owner, 2026-12-08; D514): AurralKit for its pure Discover rules (D181 names, D202 identity) and
         // the saved Aurral sign-in; read only: nothing in TVCore constructs or calls `AurralClient` (check-writes.sh).
-        .target(name: "TVCore", dependencies: ["MagpieCore", "NavidromeKit", "Browse", "AurralKit"]),
+        .target(name: "TVCore", dependencies: ["MagpieCore", "NavidromeKit", "Browse", "AurralKit", "HubKit"]),   // R43 I4 (D675)
         .testTarget(name: "MagpieCoreTests", dependencies: ["MagpieCore", "MagpieTestSupport"]),
         .testTarget(name: "MagpieTransferTests", dependencies: ["MagpieTransfer", "MagpieCore", "MagpieTestSupport"]),
         .testTarget(name: "NavidromeKitTests",
@@ -104,7 +104,8 @@ let package = Package(
                     dependencies: ["HubKit", "MagpieCore", "MagpieTestSupport", "NavidromeKit", "AurralKit", "AudioMuseKit",
                                    "LidarrKit", "SlskdKit", "ListenBrainzKit"],
                     resources: [.copy("Fixtures"), .copy("Calls")]),
-        .testTarget(name: "TVCoreTests", dependencies: ["TVCore", "NavidromeKit", "MagpieCore", "MagpieTestSupport", "AurralKit"]),
+        .testTarget(name: "TVCoreTests", dependencies: ["TVCore", "NavidromeKit", "MagpieCore", "MagpieTestSupport", "AurralKit",
+                                                        "HubKit"]),
     ],
     swiftLanguageModes: [.v6]
 )

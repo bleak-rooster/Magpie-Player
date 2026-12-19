@@ -1,5 +1,6 @@
 import AurralKit
 import Foundation
+import HubKit
 import MagpieCore
 import Observation
 import TVCore
@@ -148,6 +149,7 @@ final class TVAurral {
             defaults.set(true, forKey: Self.pendingClearKey)
         }
         generation += 1
+        isThroughHub = false   // Round 43 I4
         client = nil
         state = .signedOut
         base = nil
@@ -155,6 +157,48 @@ final class TVAurral {
         version = nil
         prefill = nil
     }
+
+    // MARK: - Round 43 I4 (owner, 2026-12-18; D677): Aurral through a Magpie server
+
+    /// Discover's Aurral is the Magpie server's (its emulated sign-in, plan §4.5): nothing of it is kept on this TV.
+    private(set) var isThroughHub = false
+
+    /// Aurral at `<hub>/hub/aurral` with §4.5's placeholders: the Magpie username and `magpie-hub`, which the server
+    /// strips for the user's own Aurral sign-in. Same read-only guard as ever; the session is never saved, its renewals
+    /// and refusals write nothing (a refusal asks to set it up on the Magpie server, `state` `needsSignIn`).
+    func useHub(base: URL, username: String) {
+        generation += 1
+        isThroughHub = true
+        self.base = base
+        self.username = username
+        version = nil
+        prefill = nil
+        let generation = generation
+        let session = AurralSession(username: username, password: HubPlaceholders.aurralPassword, login: nil,
+                                    onRefused: { [weak self] in Task { @MainActor in self?.hubRefused(generation: generation) } })
+        client = AurralClient(base: base, session: session, transport: TVAurralReadOnlyTransport(base: base, inner: transport))
+        state = .signedIn
+        Task { await self.readVersion(generation: generation) }
+    }
+
+    /// Leaves Aurral without a word to it and without touching what is kept (a move to or from a Magpie server, or
+    /// being signed out by one): the direct sign-in stays saved for a return (D-P27).
+    func suspend() {
+        generation += 1
+        isThroughHub = false
+        client = nil
+        state = .signedOut
+        base = nil
+        username = nil
+        version = nil
+        prefill = nil
+    }
+
+    private func hubRefused(generation: Int) {
+        guard generation == self.generation, isThroughHub else { return }
+        state = .needsSignIn
+    }
+    // Round 43 I4 end
 
     // MARK: - Reads (the allow-list)
 
@@ -200,6 +244,7 @@ final class TVAurral {
 
     private func use(_ saved: TVSavedAurral) {
         generation += 1
+        isThroughHub = false   // Round 43 I4
         base = saved.base
         username = saved.login?.user.username ?? saved.username
         client = makeClient(saved)
@@ -219,13 +264,13 @@ final class TVAurral {
     }
 
     private func renewed(_ login: AurralLogin, generation: Int) {
-        guard generation == self.generation, var saved = store.loadAurral() else { return }
+        guard generation == self.generation, !isThroughHub, var saved = store.loadAurral() else { return }
         saved.login = login
         try? store.saveAurral(saved)
     }
 
     private func refused(generation: Int) {
-        guard generation == self.generation, var saved = store.loadAurral() else { return }
+        guard generation == self.generation, !isThroughHub, var saved = store.loadAurral() else { return }
         saved.password = nil
         saved.login = nil
         try? store.saveAurral(saved)
