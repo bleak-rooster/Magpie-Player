@@ -27,7 +27,8 @@
         "instance": "c07e2b9a51d4f368"
       },
       "slskd": {
-        "state": "not_permitted"
+        "state": "not_permitted",
+        "instance": "5b8e0d2f6a9c1374"
       },
       "listenbrainz": {
         "state": "ready",

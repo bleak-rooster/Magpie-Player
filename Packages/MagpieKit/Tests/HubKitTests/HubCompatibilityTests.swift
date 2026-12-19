@@ -203,8 +203,7 @@ import MagpieTestSupport
     }
 
     /// Fix round 1 (M5): the stub's own answers have exactly the fixtures' keys, at every level (`me` and the sign-in),
-    /// set up as the fixtures are. One known difference: the stub names slskd's instance when it isn't permitted, as
-    /// §4.3 says ("instance: present whenever the admin has set the service"), where `me.json` has none.
+    /// set up as the fixtures are (the web's `me.json` names slskd's instance when it isn't permitted too, §4.3).
     @Test func stubHubAnswersCarryTheFixturesKeys() async throws {
         let stub = StubHub()
         stub.setUpstream(.navidrome, base: URL(string: "http://nas.local:4533")!, transport: MockTransport(),
@@ -225,7 +224,7 @@ import MagpieTestSupport
         func shape(_ value: Any, at path: String = "") -> [String] {
             guard let o = value as? [String: Any] else { return [path] }
             return o.keys.sorted().flatMap { key -> [String] in
-                path.hasSuffix(".services.slskd") && key == "instance" ? [] : shape(o[key] ?? NSNull(), at: path + "." + key)
+                shape(o[key] ?? NSNull(), at: path + "." + key)
             }
         }
         for (data, fixture) in [(meData, "me.json"), (signInData, "devices-sign-in.json"), (infoData, "info.json")] {

@@ -56,6 +56,9 @@ enum HubLibrary {
         t.stub(pathSuffix: "/api/library", body: Data("[\(list)]".utf8))
         t.stub(pathSuffix: "/rest/getMusicFolders", body: Data(#"{"subsonic-response":{"status":"ok","version":"1.16.1","musicFolders":{"musicFolder":[\#(list)]}}}"#.utf8))
         t.stub(pathSuffix: "/api/song", body: Data("[]".utf8))
+        // A play queued across a move is drained against the new address: this library answers it "try later", so it stays
+        // queued and a test can count it (otherwise the drain after a move races the count).
+        t.stub(pathSuffix: "/rest/scrobble") { _ in .init(status: 503, body: Data()) }
     }
 }
 
