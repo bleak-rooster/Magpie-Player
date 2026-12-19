@@ -30,6 +30,10 @@ import Testing
         defaults.set(["f1"], forKey: AppModel.playedFindsKey(scope))
         defaults.set(7, forKey: AppModel.findsLibraryKey(scope))
         defaults.set([1], forKey: AppModel.musicFoldersKey(scope))
+        // The Finds library's song ids as last read (kept per account and library, so a move carries them). Without them
+        // the player's guard fails closed (D29) and the drain right after the move drops every queued play as a possible
+        // find, or not, depending on timing: that was this test's order-dependent failure (a harness seed, not the move).
+        defaults.set(["f1"], forKey: AppModel.findSongIdsKey(scope, libraryId: 7))
         defaults.set(["p1"], forKey: AppModel.discoverPlaylistsKey(scope))
     }
 
@@ -46,9 +50,6 @@ import Testing
     @Test func keepsDownloadsCatalogueHomeFindsAndQueue() async throws {
         let rig = HubRig()
         rig.setNavidrome()
-        // Counting off: no drain races the count below (a drain after the move sends a queued play, which is right, but
-        // makes the count depend on timing); the move itself must still leave the queue alone.
-        rig.defaults.set(false, forKey: AppModel.countPlaysKey)
         let model = try await rig.signedInDirectly()
         let scope = try #require(model.navidromeScope)
         let artwork = model.artworkScope
@@ -66,7 +67,11 @@ import Testing
         #expect(model.downloads?.store.directory == folder)
         #expect(await rig.until { await model.downloads?.store.entries().map(\.songId) == ["s1"] })   // once the store has read its index
         #expect(Self.keysKept(rig.defaults, scope: scope))
-        #expect(await model.scrobbles.queue.pending(.navidrome).count == 1)   // the queue not cleared
+        // Never dropped: the play is still queued (the server answers it "try later"), or it went to the library through
+        // the server. Read in this order, the request is recorded before the queue lets go of it.
+        let waiting = await model.scrobbles.queue.pending(.navidrome).count
+        let sentThroughTheServer = rig.hub.requests.contains { $0.url?.path().hasSuffix("/hub/navidrome/rest/scrobble") == true }
+        #expect(waiting == 1 || sentThroughTheServer)
         #expect(rig.defaults.string(forKey: AppModel.scrobbleQueueAccountKey) == scope)
         // A stream now comes through the server.
         let stream = try #require(model.session?.client.streamURL(songId: "s1", maxBitRate: nil, format: nil))
