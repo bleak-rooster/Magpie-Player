@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import os
 import MagpieCore
 import MagpieTestSupport
 @testable import HubKit
@@ -119,6 +120,31 @@ import MagpieTestSupport
         let none = MockTransport()
         await #expect(throws: HubError.notMagpie) { try await HubClient(base: URL(string: "ftp://music.example")!, transport: none).info() }
         #expect(none.requests.isEmpty)
+    }
+
+    /// Fix round 1 (M3): a sign-out with no device token to send says so, and sends nothing.
+    @Test func signOutNeedsADeviceToken() async throws {
+        let t = try Self.hub()
+        for client in [HubClient(base: Self.base, transport: t), HubClient(base: Self.base, transport: t, deviceToken: "not-a-token")] {
+            await #expect(throws: HubError.signedOut) { try await client.signOut() }
+        }
+        #expect(t.requests.isEmpty)
+    }
+
+    /// Fix round 1 (M4): only the proof (a Magpie server, api 1) is kept; each sign-in reads the server's state afresh.
+    @Test func signInReadsTheStateAfresh() async throws {
+        let t = MockTransport()
+        let reads = OSAllocatedUnfairLock(initialState: 0)
+        t.stub(pathSuffix: "/hub/api/info") { _ in
+            let n = reads.withLock { $0 += 1; return $0 }
+            return .init(status: 200, body: Self.info(state: n == 1 ? "setup" : "ready"))
+        }
+        t.stub(method: "POST", pathSuffix: "/hub/api/devices", status: 201, body: try HubFixtures.data("devices-sign-in.json"))
+        let client = HubClient(base: Self.base, transport: t)
+        await #expect(throws: HubError.setupNeeded) { try await signIn(client) }
+        _ = try await signIn(client)
+        #expect(t.requests.map { "\($0.httpMethod ?? "") \($0.url?.path ?? "")" }
+                == ["GET /hub/api/info", "GET /hub/api/info", "POST /hub/api/devices"])
     }
 
     @Test func meAndSignOutCarryTheDeviceToken() async throws {

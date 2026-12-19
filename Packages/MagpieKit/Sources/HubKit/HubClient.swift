@@ -12,8 +12,9 @@ public actor HubClient {
     public nonisolated let base: URL
     private let transport: HTTPTransport
     private let deviceToken: String?
-    /// The address proved itself a Magpie server speaking this contract.
-    private var proven: HubInfo?
+    /// The address proved itself a Magpie server speaking this contract. Fix round 1 (M4): only that is kept; the
+    /// server's state is read afresh for every sign-in.
+    private var proven = false
 
     /// `deviceToken`: sent as the bearer on `me()` and `signOut()` (in the app `HubTransport` adds it too).
     public init(base: URL, transport: HTTPTransport, deviceToken: String? = nil) {
@@ -31,15 +32,15 @@ public actor HubClient {
             throw HubError.notMagpie
         }
         guard info.api == HubContract.api else { throw HubError.newerServer }
-        proven = info
+        proven = true
         return info
     }
 
     /// Signs this device in (`POST /hub/api/devices`), after `info()` says the server is ready.
     public func signIn(username: String, password: String, deviceName: String,
                        deviceKind: HubDeviceKind) async throws -> HubSignIn {
-        let info = try await proveOnce()
-        switch info.state {
+        let current = try await info()
+        switch current.state {
         case .ready: break
         case .setup: throw HubError.setupNeeded
         case .off: throw HubError.hubOff
@@ -62,20 +63,22 @@ public actor HubClient {
 
     /// The signed-in user's state (`GET /hub/api/me`).
     public func me() async throws -> HubMe {
-        _ = try await proveOnce()
+        try await proveOnce()
         let (data, response) = try await send(get("hub/api/me", bearer: true))
         guard response.statusCode == 200 else { throw Self.failure(response, data) }
         return try HubContract.decodeMe(data)
     }
 
     /// Signs this device out at the server (`DELETE /hub/api/devices/current`). Already signed out counts as done.
+    /// Fix round 1 (M3): without a device token there is nothing to sign out: `signedOut`, and nothing is sent.
     public func signOut() async throws {
-        _ = try await proveOnce()
+        guard let deviceToken else { throw HubError.signedOut }
+        try await proveOnce()
         var request = try request("hub/api/devices/current")
         // G1 allowlist: hub sign-out (the device's own sign-out from the Magpie server)
         request.httpMethod = "DELETE"
         request.setValue("1", forHTTPHeaderField: "X-Magpie-Client")
-        if let deviceToken { request.setValue("Bearer \(deviceToken)", forHTTPHeaderField: "Authorization") }
+        request.setValue("Bearer \(deviceToken)", forHTTPHeaderField: "Authorization")
         let (data, response) = try await send(request)
         if (200..<300).contains(response.statusCode) { return }
         let failure = Self.failure(response, data)
@@ -101,9 +104,8 @@ public actor HubClient {
         }
     }
 
-    private func proveOnce() async throws -> HubInfo {
-        if let proven { return proven }
-        return try await info()
+    private func proveOnce() async throws {
+        if !proven { _ = try await info() }
     }
 
     /// A request to `path` under the base; `notMagpie` when the base isn't a plain web address (nothing is sent).

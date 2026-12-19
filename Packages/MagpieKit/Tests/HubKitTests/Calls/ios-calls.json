@@ -1,5 +1,5 @@
 {
-  "about": "Round 43 I1 (D657): every call the iOS and tvOS apps' clients may send through a Magpie server, per kind, made from MagpieKit's tables (HubKitTests.IOSCallsFixtureTests checks it against them). Paths are relative to /hub/<kind>/ (ext: /hub/<kind>/). query: the names a call may carry; [\"*\"]: that call's own parameters (Subsonic methods, Lidarr reads), the client's credentials being stripped by the server. Writes carry the body sample the iOS tests use.",
+  "about": "Round 43 I1 (D657; fix round 1): every call the iOS and tvOS apps' clients may send through a Magpie server, per kind. Paths are relative to /hub/<kind>/. query: exactly the names the client sends on that call (recorded by running each client: HubKitTests.IOSCallsRecorder), credentials included (the server strips u, t, s); a row the recording can't reach says why in notRecorded and takes its names from the client's own table. Every write carries its body (null: none), as the client builds it.",
   "version": 1,
   "calls": [
     {
@@ -7,16 +7,9 @@
       "method": "GET",
       "pattern": "rest/ping",
       "query": [
-        "*"
-      ],
-      "source": "NavidromeClient"
-    },
-    {
-      "kind": "navidrome",
-      "method": "GET",
-      "pattern": "rest/getUser",
-      "query": [
-        "*"
+        "c",
+        "f",
+        "v"
       ],
       "source": "NavidromeClient"
     },
@@ -25,7 +18,12 @@
       "method": "GET",
       "pattern": "rest/getMusicFolders",
       "query": [
-        "*"
+        "c",
+        "f",
+        "s",
+        "t",
+        "u",
+        "v"
       ],
       "source": "NavidromeClient"
     },
@@ -34,7 +32,12 @@
       "method": "GET",
       "pattern": "rest/getScanStatus",
       "query": [
-        "*"
+        "c",
+        "f",
+        "s",
+        "t",
+        "u",
+        "v"
       ],
       "source": "NavidromeClient"
     },
@@ -43,7 +46,12 @@
       "method": "GET",
       "pattern": "rest/getOpenSubsonicExtensions",
       "query": [
-        "*"
+        "c",
+        "f",
+        "s",
+        "t",
+        "u",
+        "v"
       ],
       "source": "NavidromeClient"
     },
@@ -52,7 +60,13 @@
       "method": "GET",
       "pattern": "rest/getArtists",
       "query": [
-        "*"
+        "c",
+        "f",
+        "musicFolderId",
+        "s",
+        "t",
+        "u",
+        "v"
       ],
       "source": "NavidromeClient"
     },
@@ -61,7 +75,13 @@
       "method": "GET",
       "pattern": "rest/getArtist",
       "query": [
-        "*"
+        "c",
+        "f",
+        "id",
+        "s",
+        "t",
+        "u",
+        "v"
       ],
       "source": "NavidromeClient"
     },
@@ -70,7 +90,13 @@
       "method": "GET",
       "pattern": "rest/getAlbum",
       "query": [
-        "*"
+        "c",
+        "f",
+        "id",
+        "s",
+        "t",
+        "u",
+        "v"
       ],
       "source": "NavidromeClient"
     },
@@ -79,7 +105,17 @@
       "method": "GET",
       "pattern": "rest/getAlbumList2",
       "query": [
-        "*"
+        "c",
+        "f",
+        "genre",
+        "musicFolderId",
+        "offset",
+        "s",
+        "size",
+        "t",
+        "type",
+        "u",
+        "v"
       ],
       "source": "NavidromeClient"
     },
@@ -88,7 +124,13 @@
       "method": "GET",
       "pattern": "rest/getSong",
       "query": [
-        "*"
+        "c",
+        "f",
+        "id",
+        "s",
+        "t",
+        "u",
+        "v"
       ],
       "source": "NavidromeClient"
     },
@@ -97,7 +139,14 @@
       "method": "GET",
       "pattern": "rest/getRandomSongs",
       "query": [
-        "*"
+        "c",
+        "f",
+        "musicFolderId",
+        "s",
+        "size",
+        "t",
+        "u",
+        "v"
       ],
       "source": "NavidromeClient"
     },
@@ -106,7 +155,13 @@
       "method": "GET",
       "pattern": "rest/getGenres",
       "query": [
-        "*"
+        "c",
+        "f",
+        "musicFolderId",
+        "s",
+        "t",
+        "u",
+        "v"
       ],
       "source": "NavidromeClient"
     },
@@ -115,7 +170,16 @@
       "method": "GET",
       "pattern": "rest/getSongsByGenre",
       "query": [
-        "*"
+        "c",
+        "count",
+        "f",
+        "genre",
+        "musicFolderId",
+        "offset",
+        "s",
+        "t",
+        "u",
+        "v"
       ],
       "source": "NavidromeClient"
     },
@@ -124,7 +188,17 @@
       "method": "GET",
       "pattern": "rest/search3",
       "query": [
-        "*"
+        "albumCount",
+        "artistCount",
+        "c",
+        "f",
+        "musicFolderId",
+        "query",
+        "s",
+        "songCount",
+        "t",
+        "u",
+        "v"
       ],
       "source": "NavidromeClient"
     },
@@ -133,7 +207,12 @@
       "method": "GET",
       "pattern": "rest/getPlaylists",
       "query": [
-        "*"
+        "c",
+        "f",
+        "s",
+        "t",
+        "u",
+        "v"
       ],
       "source": "NavidromeClient"
     },
@@ -142,7 +221,13 @@
       "method": "GET",
       "pattern": "rest/getPlaylist",
       "query": [
-        "*"
+        "c",
+        "f",
+        "id",
+        "s",
+        "t",
+        "u",
+        "v"
       ],
       "source": "NavidromeClient"
     },
@@ -151,7 +236,13 @@
       "method": "GET",
       "pattern": "rest/getStarred2",
       "query": [
-        "*"
+        "c",
+        "f",
+        "musicFolderId",
+        "s",
+        "t",
+        "u",
+        "v"
       ],
       "source": "NavidromeClient"
     },
@@ -160,7 +251,13 @@
       "method": "GET",
       "pattern": "rest/getTopSongs",
       "query": [
-        "*"
+        "artist",
+        "c",
+        "f",
+        "s",
+        "t",
+        "u",
+        "v"
       ],
       "source": "NavidromeClient"
     },
@@ -169,7 +266,14 @@
       "method": "GET",
       "pattern": "rest/getSimilarSongs2",
       "query": [
-        "*"
+        "c",
+        "count",
+        "f",
+        "id",
+        "s",
+        "t",
+        "u",
+        "v"
       ],
       "source": "NavidromeClient"
     },
@@ -178,7 +282,13 @@
       "method": "GET",
       "pattern": "rest/getLyricsBySongId",
       "query": [
-        "*"
+        "c",
+        "f",
+        "id",
+        "s",
+        "t",
+        "u",
+        "v"
       ],
       "source": "NavidromeClient"
     },
@@ -187,7 +297,14 @@
       "method": "GET",
       "pattern": "rest/getCoverArt",
       "query": [
-        "*"
+        "c",
+        "f",
+        "id",
+        "s",
+        "size",
+        "t",
+        "u",
+        "v"
       ],
       "source": "NavidromeClient",
       "note": "media read: u,t,s library-key token accepted"
@@ -197,7 +314,17 @@
       "method": "GET",
       "pattern": "rest/stream",
       "query": [
-        "*"
+        "c",
+        "estimateContentLength",
+        "f",
+        "format",
+        "id",
+        "maxBitRate",
+        "s",
+        "t",
+        "timeOffset",
+        "u",
+        "v"
       ],
       "source": "NavidromeClient",
       "note": "media read: u,t,s library-key token accepted"
@@ -206,18 +333,25 @@
       "kind": "navidrome",
       "method": "GET",
       "pattern": "rest/download",
-      "query": [
-        "*"
-      ],
+      "query": [],
       "source": "NavidromeClient",
-      "note": "media read: u,t,s library-key token accepted"
+      "note": "media read: u,t,s library-key token accepted",
+      "notRecorded": "the device-only row the plan names (§4.5); no client call sends it today"
     },
     {
       "kind": "navidrome",
       "method": "GET",
       "pattern": "rest/scrobble",
       "query": [
-        "*"
+        "c",
+        "f",
+        "id",
+        "s",
+        "submission",
+        "t",
+        "time",
+        "u",
+        "v"
       ],
       "source": "NavidromeClient"
     },
@@ -226,7 +360,15 @@
       "method": "GET",
       "pattern": "rest/star",
       "query": [
-        "*"
+        "albumId",
+        "artistId",
+        "c",
+        "f",
+        "id",
+        "s",
+        "t",
+        "u",
+        "v"
       ],
       "source": "NavidromeClient"
     },
@@ -235,7 +377,15 @@
       "method": "GET",
       "pattern": "rest/unstar",
       "query": [
-        "*"
+        "albumId",
+        "artistId",
+        "c",
+        "f",
+        "id",
+        "s",
+        "t",
+        "u",
+        "v"
       ],
       "source": "NavidromeClient"
     },
@@ -244,7 +394,14 @@
       "method": "GET",
       "pattern": "rest/createPlaylist",
       "query": [
-        "*"
+        "c",
+        "f",
+        "name",
+        "s",
+        "songId",
+        "t",
+        "u",
+        "v"
       ],
       "source": "NavidromeClient"
     },
@@ -253,7 +410,16 @@
       "method": "GET",
       "pattern": "rest/updatePlaylist",
       "query": [
-        "*"
+        "c",
+        "f",
+        "name",
+        "playlistId",
+        "s",
+        "songIdToAdd",
+        "songIndexToRemove",
+        "t",
+        "u",
+        "v"
       ],
       "source": "NavidromeClient"
     },
@@ -262,7 +428,13 @@
       "method": "GET",
       "pattern": "rest/deletePlaylist",
       "query": [
-        "*"
+        "c",
+        "f",
+        "id",
+        "s",
+        "t",
+        "u",
+        "v"
       ],
       "source": "NavidromeClient"
     },
@@ -271,7 +443,14 @@
       "method": "GET",
       "pattern": "rest/startScan",
       "query": [
-        "*"
+        "c",
+        "f",
+        "fullScan",
+        "s",
+        "t",
+        "target",
+        "u",
+        "v"
       ],
       "source": "NavidromeClient"
     },
@@ -282,8 +461,8 @@
       "query": [],
       "source": "NavidromeClient",
       "body": {
-        "username": "jordan",
-        "password": "mgpl_0000000000000000000000000000000000000000000"
+        "password": "x",
+        "username": "jordan"
       },
       "note": "answered by the Magpie server (emulated sign-in)"
     },
@@ -292,7 +471,17 @@
       "method": "GET",
       "pattern": "api/album",
       "query": [
-        "*"
+        "_end",
+        "_order",
+        "_sort",
+        "_start",
+        "genre_id",
+        "library_id",
+        "missing",
+        "name",
+        "recently_played",
+        "seed",
+        "starred"
       ],
       "source": "NavidromeClient native"
     },
@@ -301,7 +490,12 @@
       "method": "GET",
       "pattern": "api/artist",
       "query": [
-        "*"
+        "_end",
+        "_order",
+        "_sort",
+        "_start",
+        "library_id",
+        "starred"
       ],
       "source": "NavidromeClient native"
     },
@@ -310,7 +504,10 @@
       "method": "GET",
       "pattern": "api/genre",
       "query": [
-        "*"
+        "_end",
+        "_order",
+        "_sort",
+        "_start"
       ],
       "source": "NavidromeClient native"
     },
@@ -318,9 +515,7 @@
       "kind": "navidrome",
       "method": "GET",
       "pattern": "api/library",
-      "query": [
-        "*"
-      ],
+      "query": [],
       "source": "NavidromeClient native"
     },
     {
@@ -328,7 +523,10 @@
       "method": "GET",
       "pattern": "api/playlist",
       "query": [
-        "*"
+        "_end",
+        "_order",
+        "_sort",
+        "_start"
       ],
       "source": "NavidromeClient native"
     },
@@ -337,7 +535,15 @@
       "method": "GET",
       "pattern": "api/song",
       "query": [
-        "*"
+        "_end",
+        "_order",
+        "_sort",
+        "_start",
+        "id",
+        "library_id",
+        "mbz_recording_id",
+        "starred",
+        "title"
       ],
       "source": "NavidromeClient native"
     },
@@ -346,7 +552,12 @@
       "method": "GET",
       "pattern": "rest/ping",
       "query": [
-        "*"
+        "c",
+        "f",
+        "s",
+        "t",
+        "u",
+        "v"
       ],
       "source": "AurralLibraryMethod.ping"
     },
@@ -355,7 +566,13 @@
       "method": "GET",
       "pattern": "rest/getUser",
       "query": [
-        "*"
+        "c",
+        "f",
+        "s",
+        "t",
+        "u",
+        "username",
+        "v"
       ],
       "source": "AurralLibraryMethod.getUser"
     },
@@ -364,7 +581,12 @@
       "method": "GET",
       "pattern": "rest/getMusicFolders",
       "query": [
-        "*"
+        "c",
+        "f",
+        "s",
+        "t",
+        "u",
+        "v"
       ],
       "source": "AurralLibraryMethod.getMusicFolders"
     },
@@ -373,7 +595,12 @@
       "method": "GET",
       "pattern": "rest/getScanStatus",
       "query": [
-        "*"
+        "c",
+        "f",
+        "s",
+        "t",
+        "u",
+        "v"
       ],
       "source": "AurralLibraryMethod.getScanStatus"
     },
@@ -382,7 +609,12 @@
       "method": "GET",
       "pattern": "rest/getOpenSubsonicExtensions",
       "query": [
-        "*"
+        "c",
+        "f",
+        "s",
+        "t",
+        "u",
+        "v"
       ],
       "source": "AurralLibraryMethod.getOpenSubsonicExtensions"
     },
@@ -391,7 +623,12 @@
       "method": "GET",
       "pattern": "rest/getArtists",
       "query": [
-        "*"
+        "c",
+        "f",
+        "s",
+        "t",
+        "u",
+        "v"
       ],
       "source": "AurralLibraryMethod.getArtists"
     },
@@ -400,7 +637,13 @@
       "method": "GET",
       "pattern": "rest/getArtist",
       "query": [
-        "*"
+        "c",
+        "f",
+        "id",
+        "s",
+        "t",
+        "u",
+        "v"
       ],
       "source": "AurralLibraryMethod.getArtist"
     },
@@ -408,17 +651,22 @@
       "kind": "aurral",
       "method": "GET",
       "pattern": "rest/getArtistInfo2",
-      "query": [
-        "*"
-      ],
-      "source": "AurralLibraryMethod.getArtistInfo2"
+      "query": [],
+      "source": "AurralLibraryMethod.getArtistInfo2",
+      "notRecorded": "allowed by the client's table; no client call sends it today"
     },
     {
       "kind": "aurral",
       "method": "GET",
       "pattern": "rest/getAlbum",
       "query": [
-        "*"
+        "c",
+        "f",
+        "id",
+        "s",
+        "t",
+        "u",
+        "v"
       ],
       "source": "AurralLibraryMethod.getAlbum"
     },
@@ -427,7 +675,16 @@
       "method": "GET",
       "pattern": "rest/getAlbumList2",
       "query": [
-        "*"
+        "c",
+        "f",
+        "genre",
+        "offset",
+        "s",
+        "size",
+        "t",
+        "type",
+        "u",
+        "v"
       ],
       "source": "AurralLibraryMethod.getAlbumList2"
     },
@@ -436,7 +693,13 @@
       "method": "GET",
       "pattern": "rest/getSong",
       "query": [
-        "*"
+        "c",
+        "f",
+        "id",
+        "s",
+        "t",
+        "u",
+        "v"
       ],
       "source": "AurralLibraryMethod.getSong"
     },
@@ -445,7 +708,13 @@
       "method": "GET",
       "pattern": "rest/getRandomSongs",
       "query": [
-        "*"
+        "c",
+        "f",
+        "s",
+        "size",
+        "t",
+        "u",
+        "v"
       ],
       "source": "AurralLibraryMethod.getRandomSongs"
     },
@@ -454,7 +723,12 @@
       "method": "GET",
       "pattern": "rest/getGenres",
       "query": [
-        "*"
+        "c",
+        "f",
+        "s",
+        "t",
+        "u",
+        "v"
       ],
       "source": "AurralLibraryMethod.getGenres"
     },
@@ -463,7 +737,15 @@
       "method": "GET",
       "pattern": "rest/getSongsByGenre",
       "query": [
-        "*"
+        "c",
+        "count",
+        "f",
+        "genre",
+        "offset",
+        "s",
+        "t",
+        "u",
+        "v"
       ],
       "source": "AurralLibraryMethod.getSongsByGenre"
     },
@@ -472,7 +754,16 @@
       "method": "GET",
       "pattern": "rest/search3",
       "query": [
-        "*"
+        "albumCount",
+        "artistCount",
+        "c",
+        "f",
+        "query",
+        "s",
+        "songCount",
+        "t",
+        "u",
+        "v"
       ],
       "source": "AurralLibraryMethod.search3"
     },
@@ -481,7 +772,12 @@
       "method": "GET",
       "pattern": "rest/getPlaylists",
       "query": [
-        "*"
+        "c",
+        "f",
+        "s",
+        "t",
+        "u",
+        "v"
       ],
       "source": "AurralLibraryMethod.getPlaylists"
     },
@@ -490,7 +786,13 @@
       "method": "GET",
       "pattern": "rest/getPlaylist",
       "query": [
-        "*"
+        "c",
+        "f",
+        "id",
+        "s",
+        "t",
+        "u",
+        "v"
       ],
       "source": "AurralLibraryMethod.getPlaylist"
     },
@@ -499,7 +801,12 @@
       "method": "GET",
       "pattern": "rest/getStarred2",
       "query": [
-        "*"
+        "c",
+        "f",
+        "s",
+        "t",
+        "u",
+        "v"
       ],
       "source": "AurralLibraryMethod.getStarred2"
     },
@@ -508,7 +815,13 @@
       "method": "GET",
       "pattern": "rest/getTopSongs",
       "query": [
-        "*"
+        "artist",
+        "c",
+        "f",
+        "s",
+        "t",
+        "u",
+        "v"
       ],
       "source": "AurralLibraryMethod.getTopSongs"
     },
@@ -517,7 +830,14 @@
       "method": "GET",
       "pattern": "rest/getSimilarSongs2",
       "query": [
-        "*"
+        "c",
+        "count",
+        "f",
+        "id",
+        "s",
+        "t",
+        "u",
+        "v"
       ],
       "source": "AurralLibraryMethod.getSimilarSongs2"
     },
@@ -526,7 +846,13 @@
       "method": "GET",
       "pattern": "rest/getLyricsBySongId",
       "query": [
-        "*"
+        "c",
+        "f",
+        "id",
+        "s",
+        "t",
+        "u",
+        "v"
       ],
       "source": "AurralLibraryMethod.getLyricsBySongId"
     },
@@ -535,7 +861,14 @@
       "method": "GET",
       "pattern": "rest/getCoverArt",
       "query": [
-        "*"
+        "c",
+        "f",
+        "id",
+        "s",
+        "size",
+        "t",
+        "u",
+        "v"
       ],
       "source": "AurralLibraryMethod.getCoverArt",
       "note": "media read: u,t,s library-key token accepted"
@@ -545,7 +878,17 @@
       "method": "GET",
       "pattern": "rest/stream",
       "query": [
-        "*"
+        "c",
+        "estimateContentLength",
+        "f",
+        "format",
+        "id",
+        "maxBitRate",
+        "s",
+        "t",
+        "timeOffset",
+        "u",
+        "v"
       ],
       "source": "AurralLibraryMethod.stream",
       "note": "media read: u,t,s library-key token accepted"
@@ -554,18 +897,25 @@
       "kind": "aurral",
       "method": "GET",
       "pattern": "rest/download",
-      "query": [
-        "*"
-      ],
+      "query": [],
       "source": "AurralLibraryMethod.download",
-      "note": "media read: u,t,s library-key token accepted"
+      "note": "media read: u,t,s library-key token accepted",
+      "notRecorded": "the device-only row the plan names (§4.5); no client call sends it today"
     },
     {
       "kind": "aurral",
       "method": "GET",
       "pattern": "rest/scrobble",
       "query": [
-        "*"
+        "c",
+        "f",
+        "id",
+        "s",
+        "submission",
+        "t",
+        "time",
+        "u",
+        "v"
       ],
       "source": "AurralLibraryMethod.scrobble"
     },
@@ -574,7 +924,15 @@
       "method": "GET",
       "pattern": "rest/star",
       "query": [
-        "*"
+        "albumId",
+        "artistId",
+        "c",
+        "f",
+        "id",
+        "s",
+        "t",
+        "u",
+        "v"
       ],
       "source": "AurralLibraryMethod.star"
     },
@@ -583,7 +941,15 @@
       "method": "GET",
       "pattern": "rest/unstar",
       "query": [
-        "*"
+        "albumId",
+        "artistId",
+        "c",
+        "f",
+        "id",
+        "s",
+        "t",
+        "u",
+        "v"
       ],
       "source": "AurralLibraryMethod.unstar"
     },
@@ -592,7 +958,14 @@
       "method": "GET",
       "pattern": "rest/createPlaylist",
       "query": [
-        "*"
+        "c",
+        "f",
+        "name",
+        "s",
+        "songId",
+        "t",
+        "u",
+        "v"
       ],
       "source": "AurralLibraryMethod.createPlaylist"
     },
@@ -601,7 +974,16 @@
       "method": "GET",
       "pattern": "rest/updatePlaylist",
       "query": [
-        "*"
+        "c",
+        "f",
+        "name",
+        "playlistId",
+        "s",
+        "songIdToAdd",
+        "songIndexToRemove",
+        "t",
+        "u",
+        "v"
       ],
       "source": "AurralLibraryMethod.updatePlaylist"
     },
@@ -610,7 +992,13 @@
       "method": "GET",
       "pattern": "rest/deletePlaylist",
       "query": [
-        "*"
+        "c",
+        "f",
+        "id",
+        "s",
+        "t",
+        "u",
+        "v"
       ],
       "source": "AurralLibraryMethod.deletePlaylist"
     },
@@ -631,7 +1019,8 @@
       "pattern": "api/health",
       "query": [],
       "source": "AurralRoute.health",
-      "sample": "api/health"
+      "sample": "api/health",
+      "notRecorded": "query names from AurralRoute.queryNames (the client's own allow-list); its reads aren't recorded here"
     },
     {
       "kind": "aurral",
@@ -639,7 +1028,8 @@
       "pattern": "api/playlists/status",
       "query": [],
       "source": "AurralRoute.playlistsStatus",
-      "sample": "api/playlists/status"
+      "sample": "api/playlists/status",
+      "notRecorded": "query names from AurralRoute.queryNames (the client's own allow-list); its reads aren't recorded here"
     },
     {
       "kind": "aurral",
@@ -647,7 +1037,8 @@
       "pattern": "api/playlists/jobs",
       "query": [],
       "source": "AurralRoute.playlistsJobs",
-      "sample": "api/playlists/jobs"
+      "sample": "api/playlists/jobs",
+      "notRecorded": "query names from AurralRoute.queryNames (the client's own allow-list); its reads aren't recorded here"
     },
     {
       "kind": "aurral",
@@ -655,7 +1046,8 @@
       "pattern": "api/library/lookup/:mbid",
       "query": [],
       "source": "AurralRoute.libraryLookup",
-      "sample": "api/library/lookup/8f3471b5-7e6a-48da-86a9-c1c07a0f47ae"
+      "sample": "api/library/lookup/8f3471b5-7e6a-48da-86a9-c1c07a0f47ae",
+      "notRecorded": "query names from AurralRoute.queryNames (the client's own allow-list); its reads aren't recorded here"
     },
     {
       "kind": "aurral",
@@ -663,7 +1055,8 @@
       "pattern": "api/playlists/start/:flowId",
       "query": [],
       "source": "AurralRoute.startFlow",
-      "sample": "api/playlists/start/flow-1"
+      "sample": "api/playlists/start/flow-1",
+      "body": {}
     },
     {
       "kind": "aurral",
@@ -671,7 +1064,11 @@
       "pattern": "api/auth/login",
       "query": [],
       "source": "AurralRoute.login",
-      "sample": "api/auth/login"
+      "sample": "api/auth/login",
+      "body": {
+        "password": "magpie-hub",
+        "username": "jordan"
+      }
     },
     {
       "kind": "aurral",
@@ -679,7 +1076,8 @@
       "pattern": "api/auth/logout",
       "query": [],
       "source": "AurralRoute.logout",
-      "sample": "api/auth/logout"
+      "sample": "api/auth/logout",
+      "body": null
     },
     {
       "kind": "aurral",
@@ -687,7 +1085,8 @@
       "pattern": "api/health/bootstrap",
       "query": [],
       "source": "AurralRoute.bootstrap",
-      "sample": "api/health/bootstrap"
+      "sample": "api/health/bootstrap",
+      "notRecorded": "query names from AurralRoute.queryNames (the client's own allow-list); its reads aren't recorded here"
     },
     {
       "kind": "aurral",
@@ -695,7 +1094,8 @@
       "pattern": "api/auth/me",
       "query": [],
       "source": "AurralRoute.authMe",
-      "sample": "api/auth/me"
+      "sample": "api/auth/me",
+      "notRecorded": "query names from AurralRoute.queryNames (the client's own allow-list); its reads aren't recorded here"
     },
     {
       "kind": "aurral",
@@ -706,7 +1106,8 @@
         "offset"
       ],
       "source": "AurralRoute.recommendations",
-      "sample": "api/discover"
+      "sample": "api/discover",
+      "notRecorded": "query names from AurralRoute.queryNames (the client's own allow-list); its reads aren't recorded here"
     },
     {
       "kind": "aurral",
@@ -714,7 +1115,8 @@
       "pattern": "api/discover/trending",
       "query": [],
       "source": "AurralRoute.trending",
-      "sample": "api/discover/trending"
+      "sample": "api/discover/trending",
+      "notRecorded": "query names from AurralRoute.queryNames (the client's own allow-list); its reads aren't recorded here"
     },
     {
       "kind": "aurral",
@@ -722,7 +1124,8 @@
       "pattern": "api/discover/trending/genres/:genreId",
       "query": [],
       "source": "AurralRoute.trendingGenre",
-      "sample": "api/discover/trending/genres/132"
+      "sample": "api/discover/trending/genres/132",
+      "notRecorded": "query names from AurralRoute.queryNames (the client's own allow-list); its reads aren't recorded here"
     },
     {
       "kind": "aurral",
@@ -730,7 +1133,8 @@
       "pattern": "api/discover/editorial",
       "query": [],
       "source": "AurralRoute.editorialShelf",
-      "sample": "api/discover/editorial"
+      "sample": "api/discover/editorial",
+      "notRecorded": "query names from AurralRoute.queryNames (the client's own allow-list); its reads aren't recorded here"
     },
     {
       "kind": "aurral",
@@ -742,7 +1146,8 @@
         "albumId"
       ],
       "source": "AurralRoute.editorialLinks",
-      "sample": "api/discover/editorial/links"
+      "sample": "api/discover/editorial/links",
+      "notRecorded": "query names from AurralRoute.queryNames (the client's own allow-list); its reads aren't recorded here"
     },
     {
       "kind": "aurral",
@@ -750,7 +1155,8 @@
       "pattern": "api/discover/editorial/:deezerId",
       "query": [],
       "source": "AurralRoute.editorialPlaylist",
-      "sample": "api/discover/editorial/1111"
+      "sample": "api/discover/editorial/1111",
+      "notRecorded": "query names from AurralRoute.queryNames (the client's own allow-list); its reads aren't recorded here"
     },
     {
       "kind": "aurral",
@@ -758,7 +1164,8 @@
       "pattern": "api/discover/editorial/:deezerId/library",
       "query": [],
       "source": "AurralRoute.editorialAdd",
-      "sample": "api/discover/editorial/1111/library"
+      "sample": "api/discover/editorial/1111/library",
+      "body": null
     },
     {
       "kind": "aurral",
@@ -766,7 +1173,17 @@
       "pattern": "api/discover/feedback",
       "query": [],
       "source": "AurralRoute.discoverFeedback",
-      "sample": "api/discover/feedback"
+      "sample": "api/discover/feedback",
+      "body": {
+        "action": "block_artist",
+        "artistId": "8f3471b5-7e6a-48da-86a9-c1c07a0f47ae",
+        "artistName": "Artist One",
+        "seedContext": [],
+        "sourceContext": "recommended",
+        "tagContext": [
+          "indie"
+        ]
+      }
     },
     {
       "kind": "aurral",
@@ -776,7 +1193,8 @@
         "artistName"
       ],
       "source": "AurralRoute.artistPreview",
-      "sample": "api/artists/8f3471b5-7e6a-48da-86a9-c1c07a0f47ae/preview"
+      "sample": "api/artists/8f3471b5-7e6a-48da-86a9-c1c07a0f47ae/preview",
+      "notRecorded": "query names from AurralRoute.queryNames (the client's own allow-list); its reads aren't recorded here"
     },
     {
       "kind": "aurral",
@@ -789,7 +1207,8 @@
         "deezerAlbumId"
       ],
       "source": "AurralRoute.releaseGroupTracks",
-      "sample": "api/artists/release-group/8f3471b5-7e6a-48da-86a9-c1c07a0f47ae/tracks"
+      "sample": "api/artists/release-group/8f3471b5-7e6a-48da-86a9-c1c07a0f47ae/tracks",
+      "notRecorded": "query names from AurralRoute.queryNames (the client's own allow-list); its reads aren't recorded here"
     },
     {
       "kind": "aurral",
@@ -802,7 +1221,8 @@
         "offset"
       ],
       "source": "AurralRoute.search",
-      "sample": "api/search"
+      "sample": "api/search",
+      "notRecorded": "query names from AurralRoute.queryNames (the client's own allow-list); its reads aren't recorded here"
     },
     {
       "kind": "aurral",
@@ -814,7 +1234,8 @@
         "limit"
       ],
       "source": "AurralRoute.searchUnified",
-      "sample": "api/search/unified"
+      "sample": "api/search/unified",
+      "notRecorded": "query names from AurralRoute.queryNames (the client's own allow-list); its reads aren't recorded here"
     },
     {
       "kind": "aurral",
@@ -822,7 +1243,8 @@
       "pattern": "api/playlists/jobs/:id",
       "query": [],
       "source": "AurralRoute.playlistJobsById",
-      "sample": "api/playlists/jobs/job-1"
+      "sample": "api/playlists/jobs/job-1",
+      "notRecorded": "query names from AurralRoute.queryNames (the client's own allow-list); its reads aren't recorded here"
     },
     {
       "kind": "aurral",
@@ -830,7 +1252,8 @@
       "pattern": "api/playlists/flows/:flowId/download",
       "query": [],
       "source": "AurralRoute.flowDownload",
-      "sample": "api/playlists/flows/flow-1/download"
+      "sample": "api/playlists/flows/flow-1/download",
+      "body": null
     },
     {
       "kind": "aurral",
@@ -838,7 +1261,8 @@
       "pattern": "api/playlists/shared-playlists/:id/tracks/:jobId/research",
       "query": [],
       "source": "AurralRoute.trackResearch",
-      "sample": "api/playlists/shared-playlists/p1/tracks/job-1/research"
+      "sample": "api/playlists/shared-playlists/p1/tracks/job-1/research",
+      "body": null
     },
     {
       "kind": "aurral",
@@ -848,7 +1272,8 @@
         "download"
       ],
       "source": "AurralRoute.deezerPreview",
-      "sample": "api/deezer/preview/3135556.mp3"
+      "sample": "api/deezer/preview/3135556.mp3",
+      "notRecorded": "query names from AurralRoute.queryNames (the client's own allow-list); its reads aren't recorded here"
     },
     {
       "kind": "aurral",
@@ -856,7 +1281,11 @@
       "pattern": "api/image-proxy",
       "query": [],
       "source": "AurralRoute.imageProxy",
-      "sample": "api/image-proxy"
+      "sample": "api/image-proxy",
+      "body": {
+        "src": "<a picture link Aurral named>"
+      },
+      "notRecorded": "needs a picture Aurral named this session; the body is the client's {\"src\": <that link>}"
     },
     {
       "kind": "aurral",
@@ -864,7 +1293,8 @@
       "pattern": "api/image-proxy/:key",
       "query": [],
       "source": "AurralRoute.imageProxyFile",
-      "sample": "api/image-proxy/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.jpg"
+      "sample": "api/image-proxy/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.jpg",
+      "notRecorded": "query names from AurralRoute.queryNames (the client's own allow-list); its reads aren't recorded here"
     },
     {
       "kind": "aurral",
@@ -872,7 +1302,19 @@
       "pattern": "api/playlists/shared-playlists",
       "query": [],
       "source": "AurralRoute.chartFlowCreate",
-      "sample": "api/playlists/shared-playlists"
+      "sample": "api/playlists/shared-playlists",
+      "body": {
+        "name": "Top Worldwide",
+        "sourceName": "Charts",
+        "tracks": [
+          {
+            "albumName": "Album One",
+            "artistName": "Artist One",
+            "durationMs": 200000,
+            "trackName": "Song One"
+          }
+        ]
+      }
     },
     {
       "kind": "aurral",
@@ -880,7 +1322,17 @@
       "pattern": "api/playlists/shared-playlists/:id/tracks",
       "query": [],
       "source": "AurralRoute.chartFlowAppend",
-      "sample": "api/playlists/shared-playlists/p1/tracks"
+      "sample": "api/playlists/shared-playlists/p1/tracks",
+      "body": {
+        "tracks": [
+          {
+            "albumName": "Album One",
+            "artistName": "Artist One",
+            "durationMs": 200000,
+            "trackName": "Song One"
+          }
+        ]
+      }
     },
     {
       "kind": "aurral",
@@ -888,7 +1340,12 @@
       "pattern": "api/playlists/shared-playlists/:id/track-removals",
       "query": [],
       "source": "AurralRoute.chartFlowRemoveSongs",
-      "sample": "api/playlists/shared-playlists/p1/track-removals"
+      "sample": "api/playlists/shared-playlists/p1/track-removals",
+      "body": {
+        "jobIds": [
+          "job-1"
+        ]
+      }
     },
     {
       "kind": "aurral",
@@ -896,7 +1353,8 @@
       "pattern": "api/playlists/shared-playlists/:id",
       "query": [],
       "source": "AurralRoute.chartFlowDelete",
-      "sample": "api/playlists/shared-playlists/p1"
+      "sample": "api/playlists/shared-playlists/p1",
+      "body": null
     },
     {
       "kind": "aurral",
@@ -904,7 +1362,33 @@
       "pattern": "api/playlists/flows",
       "query": [],
       "source": "AurralRoute.recipeFlowCreate",
-      "sample": "api/playlists/flows"
+      "sample": "api/playlists/flows",
+      "body": {
+        "autoDownload": true,
+        "deepDive": false,
+        "excludeTags": [],
+        "mix": {
+          "discover": 6,
+          "focus": 0,
+          "mix": 0,
+          "newReleases": 0,
+          "trending": 6
+        },
+        "name": "Morning",
+        "recentListening": false,
+        "relatedArtists": [],
+        "scheduleDays": [
+          1,
+          5
+        ],
+        "scheduleTime": "09:00",
+        "size": 12,
+        "tags": [
+          "indie"
+        ],
+        "yearFrom": null,
+        "yearTo": null
+      }
     },
     {
       "kind": "aurral",
@@ -912,7 +1396,10 @@
       "pattern": "api/playlists/flows/:id/enabled",
       "query": [],
       "source": "AurralRoute.recipeFlowTurnOn",
-      "sample": "api/playlists/flows/flow-1/enabled"
+      "sample": "api/playlists/flows/flow-1/enabled",
+      "body": {
+        "enabled": true
+      }
     },
     {
       "kind": "aurral",
@@ -920,7 +1407,10 @@
       "pattern": "api/playlists/flows/:id",
       "query": [],
       "source": "AurralRoute.recipeFlowUpdate",
-      "sample": "api/playlists/flows/flow-1"
+      "sample": "api/playlists/flows/flow-1",
+      "body": {
+        "name": "Mornings"
+      }
     },
     {
       "kind": "aurral",
@@ -928,7 +1418,8 @@
       "pattern": "api/playlists/flows/:id",
       "query": [],
       "source": "AurralRoute.recipeFlowDelete",
-      "sample": "api/playlists/flows/flow-1"
+      "sample": "api/playlists/flows/flow-1",
+      "body": null
     },
     {
       "kind": "aurral",
@@ -936,7 +1427,8 @@
       "pattern": "api/playlists/jobs/:jobId/approve",
       "query": [],
       "source": "AurralRoute.jobApprove",
-      "sample": "api/playlists/jobs/job-1/approve"
+      "sample": "api/playlists/jobs/job-1/approve",
+      "body": null
     },
     {
       "kind": "aurral",
@@ -944,7 +1436,8 @@
       "pattern": "api/playlists/jobs/:jobId/deny",
       "query": [],
       "source": "AurralRoute.jobDeny",
-      "sample": "api/playlists/jobs/job-1/deny"
+      "sample": "api/playlists/jobs/job-1/deny",
+      "body": null
     },
     {
       "kind": "aurral",
@@ -952,7 +1445,19 @@
       "pattern": "api/playlists/static-playlists",
       "query": [],
       "source": "AurralRoute.staticPlaylistCreate",
-      "sample": "api/playlists/static-playlists"
+      "sample": "api/playlists/static-playlists",
+      "body": {
+        "name": "Top Worldwide",
+        "sourceName": "Charts",
+        "tracks": [
+          {
+            "albumName": "Album One",
+            "artistName": "Artist One",
+            "durationMs": 200000,
+            "trackName": "Song One"
+          }
+        ]
+      }
     },
     {
       "kind": "aurral",
@@ -960,7 +1465,17 @@
       "pattern": "api/playlists/static-playlists/:id/tracks",
       "query": [],
       "source": "AurralRoute.staticPlaylistAppend",
-      "sample": "api/playlists/static-playlists/p1/tracks"
+      "sample": "api/playlists/static-playlists/p1/tracks",
+      "body": {
+        "tracks": [
+          {
+            "albumName": "Album One",
+            "artistName": "Artist One",
+            "durationMs": 200000,
+            "trackName": "Song One"
+          }
+        ]
+      }
     },
     {
       "kind": "aurral",
@@ -968,7 +1483,12 @@
       "pattern": "api/playlists/static-playlists/:id/track-removals",
       "query": [],
       "source": "AurralRoute.staticPlaylistRemoveSongs",
-      "sample": "api/playlists/static-playlists/p1/track-removals"
+      "sample": "api/playlists/static-playlists/p1/track-removals",
+      "body": {
+        "jobIds": [
+          "job-1"
+        ]
+      }
     },
     {
       "kind": "aurral",
@@ -976,7 +1496,8 @@
       "pattern": "api/playlists/static-playlists/:id",
       "query": [],
       "source": "AurralRoute.staticPlaylistDelete",
-      "sample": "api/playlists/static-playlists/p1"
+      "sample": "api/playlists/static-playlists/p1",
+      "body": null
     },
     {
       "kind": "aurral",
@@ -984,7 +1505,8 @@
       "pattern": "api/playlists/static-playlists/:id/tracks/:jobId/research",
       "query": [],
       "source": "AurralRoute.staticTrackResearch",
-      "sample": "api/playlists/static-playlists/p1/tracks/job-1/research"
+      "sample": "api/playlists/static-playlists/p1/tracks/job-1/research",
+      "body": null
     },
     {
       "kind": "aurral",
@@ -992,7 +1514,8 @@
       "pattern": "api/discover/playlists",
       "query": [],
       "source": "AurralRoute.browseShelf",
-      "sample": "api/discover/playlists"
+      "sample": "api/discover/playlists",
+      "notRecorded": "query names from AurralRoute.queryNames (the client's own allow-list); its reads aren't recorded here"
     },
     {
       "kind": "aurral",
@@ -1000,7 +1523,8 @@
       "pattern": "api/discover/playlists/:provider/:id",
       "query": [],
       "source": "AurralRoute.browseDetail",
-      "sample": "api/discover/playlists/deezer/1111"
+      "sample": "api/discover/playlists/deezer/1111",
+      "notRecorded": "query names from AurralRoute.queryNames (the client's own allow-list); its reads aren't recorded here"
     },
     {
       "kind": "aurral",
@@ -1008,7 +1532,8 @@
       "pattern": "api/discover/playlists/deezer/:deezerId/library",
       "query": [],
       "source": "AurralRoute.browseAdd",
-      "sample": "api/discover/playlists/deezer/1111/library"
+      "sample": "api/discover/playlists/deezer/1111/library",
+      "body": null
     },
     {
       "kind": "aurral",
@@ -1021,7 +1546,8 @@
         "track"
       ],
       "source": "AurralRoute.browseLinks",
-      "sample": "api/discover/playlists/links"
+      "sample": "api/discover/playlists/links",
+      "notRecorded": "query names from AurralRoute.queryNames (the client's own allow-list); its reads aren't recorded here"
     },
     {
       "kind": "aurral",
@@ -1029,7 +1555,13 @@
       "pattern": "api/library/albums/request",
       "query": [],
       "source": "AurralRoute.aurralAlbumRequest",
-      "sample": "api/library/albums/request"
+      "sample": "api/library/albums/request",
+      "body": {
+        "albumMbid": "8f3471b5-7e6a-48da-86a9-c1c07a0f47ae",
+        "albumName": "Album One",
+        "artistMbid": "8f3471b5-7e6a-48da-86a9-c1c07a0f47ae",
+        "artistName": "Artist One"
+      }
     },
     {
       "kind": "aurral",
@@ -1037,7 +1569,13 @@
       "pattern": "api/library/downloads/track",
       "query": [],
       "source": "AurralRoute.aurralTrackRequest",
-      "sample": "api/library/downloads/track"
+      "sample": "api/library/downloads/track",
+      "body": {
+        "albumName": "Album One",
+        "artistName": "Artist One",
+        "durationMs": 200000,
+        "trackName": "Song One"
+      }
     },
     {
       "kind": "aurral",
@@ -1045,7 +1583,8 @@
       "pattern": "api/library/albums/:id/status",
       "query": [],
       "source": "AurralRoute.aurralAlbumStatus",
-      "sample": "api/library/albums/42/status"
+      "sample": "api/library/albums/42/status",
+      "notRecorded": "query names from AurralRoute.queryNames (the client's own allow-list); its reads aren't recorded here"
     },
     {
       "kind": "aurral",
@@ -1053,7 +1592,8 @@
       "pattern": "api/requests",
       "query": [],
       "source": "AurralRoute.aurralRequests",
-      "sample": "api/requests"
+      "sample": "api/requests",
+      "notRecorded": "query names from AurralRoute.queryNames (the client's own allow-list); its reads aren't recorded here"
     },
     {
       "kind": "aurral",
@@ -1061,7 +1601,8 @@
       "pattern": "api/playlists/jobs/:id/cancel",
       "query": [],
       "source": "AurralRoute.aurralJobCancel",
-      "sample": "api/playlists/jobs/job-1/cancel"
+      "sample": "api/playlists/jobs/job-1/cancel",
+      "body": null
     },
     {
       "kind": "aurral",
@@ -1069,7 +1610,8 @@
       "pattern": "api/playlists/jobs/:id/retry",
       "query": [],
       "source": "AurralRoute.aurralJobRetry",
-      "sample": "api/playlists/jobs/job-1/retry"
+      "sample": "api/playlists/jobs/job-1/retry",
+      "body": null
     },
     {
       "kind": "aurral",
@@ -1077,7 +1619,8 @@
       "pattern": "api/library/albums/:id/cancel",
       "query": [],
       "source": "AurralRoute.aurralAlbumCancel",
-      "sample": "api/library/albums/42/cancel"
+      "sample": "api/library/albums/42/cancel",
+      "body": null
     },
     {
       "kind": "aurral",
@@ -1085,7 +1628,8 @@
       "pattern": "api/playlists/static-playlists/:id/sync",
       "query": [],
       "source": "AurralRoute.staticPlaylistSync",
-      "sample": "api/playlists/static-playlists/p1/sync"
+      "sample": "api/playlists/static-playlists/p1/sync",
+      "body": null
     },
     {
       "kind": "audiomuse",
@@ -1094,8 +1638,8 @@
       "query": [],
       "source": "AudioMuseRoute.signIn",
       "body": {
-        "user": "jordan",
-        "password": "magpie-hub"
+        "password": "magpie-hub",
+        "user": "jordan"
       },
       "note": "answered by the Magpie server (emulated sign-in)"
     },
@@ -1104,9 +1648,9 @@
       "method": "GET",
       "pattern": "api/similar_tracks",
       "query": [
+        "eliminate_duplicates",
         "item_id",
         "n",
-        "eliminate_duplicates",
         "radius_similarity"
       ],
       "source": "AudioMuseRoute.similar"
@@ -1123,7 +1667,7 @@
       "method": "GET",
       "pattern": "api/v1/album",
       "query": [
-        "*"
+        "artistId"
       ],
       "source": "LidarrClient"
     },
@@ -1131,9 +1675,7 @@
       "kind": "lidarr",
       "method": "GET",
       "pattern": "api/v1/album/:id",
-      "query": [
-        "*"
-      ],
+      "query": [],
       "source": "LidarrClient"
     },
     {
@@ -1141,7 +1683,7 @@
       "method": "GET",
       "pattern": "api/v1/album/lookup",
       "query": [
-        "*"
+        "term"
       ],
       "source": "LidarrClient"
     },
@@ -1149,18 +1691,14 @@
       "kind": "lidarr",
       "method": "GET",
       "pattern": "api/v1/artist",
-      "query": [
-        "*"
-      ],
+      "query": [],
       "source": "LidarrClient"
     },
     {
       "kind": "lidarr",
       "method": "GET",
       "pattern": "api/v1/artist/:id",
-      "query": [
-        "*"
-      ],
+      "query": [],
       "source": "LidarrClient"
     },
     {
@@ -1168,7 +1706,7 @@
       "method": "GET",
       "pattern": "api/v1/artist/lookup",
       "query": [
-        "*"
+        "term"
       ],
       "source": "LidarrClient"
     },
@@ -1177,7 +1715,10 @@
       "method": "GET",
       "pattern": "api/v1/blocklist",
       "query": [
-        "*"
+        "page",
+        "pageSize",
+        "sortDirection",
+        "sortKey"
       ],
       "source": "LidarrClient"
     },
@@ -1185,36 +1726,28 @@
       "kind": "lidarr",
       "method": "GET",
       "pattern": "api/v1/command",
-      "query": [
-        "*"
-      ],
+      "query": [],
       "source": "LidarrClient"
     },
     {
       "kind": "lidarr",
       "method": "GET",
       "pattern": "api/v1/command/:id",
-      "query": [
-        "*"
-      ],
+      "query": [],
       "source": "LidarrClient"
     },
     {
       "kind": "lidarr",
       "method": "GET",
       "pattern": "api/v1/config/mediamanagement",
-      "query": [
-        "*"
-      ],
+      "query": [],
       "source": "LidarrClient"
     },
     {
       "kind": "lidarr",
       "method": "GET",
       "pattern": "api/v1/downloadclient",
-      "query": [
-        "*"
-      ],
+      "query": [],
       "source": "LidarrClient"
     },
     {
@@ -1222,7 +1755,8 @@
       "method": "GET",
       "pattern": "api/v1/filesystem",
       "query": [
-        "*"
+        "includeFiles",
+        "path"
       ],
       "source": "LidarrClient"
     },
@@ -1230,9 +1764,7 @@
       "kind": "lidarr",
       "method": "GET",
       "pattern": "api/v1/health",
-      "query": [
-        "*"
-      ],
+      "query": [],
       "source": "LidarrClient"
     },
     {
@@ -1240,7 +1772,10 @@
       "method": "GET",
       "pattern": "api/v1/history",
       "query": [
-        "*"
+        "downloadId",
+        "eventType",
+        "page",
+        "pageSize"
       ],
       "source": "LidarrClient"
     },
@@ -1249,7 +1784,7 @@
       "method": "GET",
       "pattern": "api/v1/history/artist",
       "query": [
-        "*"
+        "artistId"
       ],
       "source": "LidarrClient"
     },
@@ -1258,7 +1793,7 @@
       "method": "GET",
       "pattern": "api/v1/history/since",
       "query": [
-        "*"
+        "date"
       ],
       "source": "LidarrClient"
     },
@@ -1266,36 +1801,28 @@
       "kind": "lidarr",
       "method": "GET",
       "pattern": "api/v1/metadataprofile",
-      "query": [
-        "*"
-      ],
+      "query": [],
       "source": "LidarrClient"
     },
     {
       "kind": "lidarr",
       "method": "GET",
       "pattern": "api/v1/metadataprofile/schema",
-      "query": [
-        "*"
-      ],
+      "query": [],
       "source": "LidarrClient"
     },
     {
       "kind": "lidarr",
       "method": "GET",
       "pattern": "api/v1/qualityprofile",
-      "query": [
-        "*"
-      ],
+      "query": [],
       "source": "LidarrClient"
     },
     {
       "kind": "lidarr",
       "method": "GET",
       "pattern": "api/v1/qualityprofile/schema",
-      "query": [
-        "*"
-      ],
+      "query": [],
       "source": "LidarrClient"
     },
     {
@@ -1303,7 +1830,9 @@
       "method": "GET",
       "pattern": "api/v1/queue/details",
       "query": [
-        "*"
+        "albumIds",
+        "includeAlbum",
+        "includeArtist"
       ],
       "source": "LidarrClient"
     },
@@ -1311,9 +1840,7 @@
       "kind": "lidarr",
       "method": "GET",
       "pattern": "api/v1/rootfolder",
-      "query": [
-        "*"
-      ],
+      "query": [],
       "source": "LidarrClient"
     },
     {
@@ -1321,7 +1848,7 @@
       "method": "GET",
       "pattern": "api/v1/search",
       "query": [
-        "*"
+        "term"
       ],
       "source": "LidarrClient"
     },
@@ -1329,27 +1856,21 @@
       "kind": "lidarr",
       "method": "GET",
       "pattern": "api/v1/system/plugins",
-      "query": [
-        "*"
-      ],
+      "query": [],
       "source": "LidarrClient"
     },
     {
       "kind": "lidarr",
       "method": "GET",
       "pattern": "api/v1/system/status",
-      "query": [
-        "*"
-      ],
+      "query": [],
       "source": "LidarrClient"
     },
     {
       "kind": "lidarr",
       "method": "GET",
       "pattern": "api/v1/tag",
-      "query": [
-        "*"
-      ],
+      "query": [],
       "source": "LidarrClient"
     },
     {
@@ -1357,7 +1878,8 @@
       "method": "GET",
       "pattern": "api/v1/track",
       "query": [
-        "*"
+        "albumId",
+        "artistId"
       ],
       "source": "LidarrClient"
     },
@@ -1366,7 +1888,8 @@
       "method": "GET",
       "pattern": "api/v1/trackfile",
       "query": [
-        "*"
+        "albumId",
+        "artistId"
       ],
       "source": "LidarrClient"
     },
@@ -1374,9 +1897,7 @@
       "kind": "lidarr",
       "method": "GET",
       "pattern": "api/v1/trackfile/:id",
-      "query": [
-        "*"
-      ],
+      "query": [],
       "source": "LidarrClient"
     },
     {
@@ -1388,7 +1909,8 @@
       "sample": "api/v1/tag",
       "body": {
         "label": "magpie"
-      }
+      },
+      "notRecorded": "the Lidarr gate's allow-list: the sample passes ForbiddenWrites.reason"
     },
     {
       "kind": "lidarr",
@@ -1402,7 +1924,8 @@
         "upgradeAllowed": false,
         "cutoff": 1,
         "items": []
-      }
+      },
+      "notRecorded": "the Lidarr gate's allow-list: the sample passes ForbiddenWrites.reason"
     },
     {
       "kind": "lidarr",
@@ -1416,7 +1939,8 @@
         "primaryAlbumTypes": [],
         "secondaryAlbumTypes": [],
         "releaseStatuses": []
-      }
+      },
+      "notRecorded": "the Lidarr gate's allow-list: the sample passes ForbiddenWrites.reason"
     },
     {
       "kind": "lidarr",
@@ -1436,7 +1960,8 @@
           "monitor": "none",
           "searchForMissingAlbums": false
         }
-      }
+      },
+      "notRecorded": "the Lidarr gate's allow-list: the sample passes ForbiddenWrites.reason"
     },
     {
       "kind": "lidarr",
@@ -1450,7 +1975,8 @@
         "albumIds": [
           1
         ]
-      }
+      },
+      "notRecorded": "the Lidarr gate's allow-list: the sample passes ForbiddenWrites.reason"
     },
     {
       "kind": "lidarr",
@@ -1462,7 +1988,8 @@
       "body": {
         "name": "ArtistSearch",
         "artistId": 1
-      }
+      },
+      "notRecorded": "the Lidarr gate's allow-list: the sample passes ForbiddenWrites.reason"
     },
     {
       "kind": "lidarr",
@@ -1474,7 +2001,8 @@
       "body": {
         "name": "RefreshArtist",
         "artistId": 1
-      }
+      },
+      "notRecorded": "the Lidarr gate's allow-list: the sample passes ForbiddenWrites.reason"
     },
     {
       "kind": "lidarr",
@@ -1485,7 +2013,8 @@
       "sample": "api/v1/command",
       "body": {
         "name": "MissingAlbumSearch"
-      }
+      },
+      "notRecorded": "the Lidarr gate's allow-list: the sample passes ForbiddenWrites.reason"
     },
     {
       "kind": "lidarr",
@@ -1499,7 +2028,8 @@
           1
         ],
         "monitorNewItems": "new"
-      }
+      },
+      "notRecorded": "the Lidarr gate's allow-list: the sample passes ForbiddenWrites.reason"
     },
     {
       "kind": "lidarr",
@@ -1513,7 +2043,8 @@
           1
         ],
         "monitored": false
-      }
+      },
+      "notRecorded": "the Lidarr gate's allow-list: the sample passes ForbiddenWrites.reason"
     },
     {
       "kind": "lidarr",
@@ -1524,7 +2055,9 @@
         "addImportListExclusion"
       ],
       "source": "LidarrWriteGate artist delete",
-      "sample": "api/v1/artist/1?deleteFiles=false&addImportListExclusion=false"
+      "sample": "api/v1/artist/1?deleteFiles=false&addImportListExclusion=false",
+      "body": null,
+      "notRecorded": "the Lidarr gate's allow-list: the sample passes ForbiddenWrites.reason"
     },
     {
       "kind": "lidarr",
@@ -1537,7 +2070,8 @@
         "trackFileIds": [
           1
         ]
-      }
+      },
+      "notRecorded": "the Lidarr gate's allow-list: the sample passes ForbiddenWrites.reason"
     },
     {
       "kind": "lidarr",
@@ -1550,7 +2084,8 @@
         "ids": [
           1
         ]
-      }
+      },
+      "notRecorded": "the Lidarr gate's allow-list: the sample passes ForbiddenWrites.reason"
     },
     {
       "kind": "lidarr",
@@ -1558,7 +2093,9 @@
       "pattern": "api/v1/trackfile/:id",
       "query": [],
       "source": "LidarrWriteGate trackfile delete",
-      "sample": "api/v1/trackfile/1"
+      "sample": "api/v1/trackfile/1",
+      "body": null,
+      "notRecorded": "the Lidarr gate's allow-list: the sample passes ForbiddenWrites.reason"
     },
     {
       "kind": "lidarr",
@@ -1570,21 +2107,25 @@
         "skipRedownload"
       ],
       "source": "LidarrWriteGate queue delete",
-      "sample": "api/v1/queue/1?removeFromClient=true&blocklist=true&skipRedownload=true"
+      "sample": "api/v1/queue/1?removeFromClient=true&blocklist=true&skipRedownload=true",
+      "body": null,
+      "notRecorded": "the Lidarr gate's allow-list: the sample passes ForbiddenWrites.reason"
     },
     {
       "kind": "slskd",
       "method": "GET",
       "pattern": "api/v0/transfers/downloads",
       "query": [],
-      "source": "SlskdRoute.downloads"
+      "source": "SlskdRoute.downloads",
+      "notRecorded": "SlskdRoute's own allow-list, checked case by case"
     },
     {
       "kind": "slskd",
       "method": "GET",
       "pattern": "api/v0/files/downloads/directories/:base64Folder",
       "query": [],
-      "source": "SlskdRoute.downloadsFolder"
+      "source": "SlskdRoute.downloadsFolder",
+      "notRecorded": "SlskdRoute's own allow-list, checked case by case"
     },
     {
       "kind": "slskd",
@@ -1593,35 +2134,44 @@
       "query": [
         "remove"
       ],
-      "source": "SlskdRoute.removeTransfer"
+      "source": "SlskdRoute.removeTransfer",
+      "body": null,
+      "notRecorded": "SlskdRoute's own allow-list, checked case by case"
     },
     {
       "kind": "slskd",
       "method": "DELETE",
       "pattern": "api/v0/files/downloads/files/:base64File",
       "query": [],
-      "source": "SlskdRoute.deleteFile"
+      "source": "SlskdRoute.deleteFile",
+      "body": null,
+      "notRecorded": "SlskdRoute's own allow-list, checked case by case"
     },
     {
       "kind": "slskd",
       "method": "DELETE",
       "pattern": "api/v0/files/downloads/directories/:base64Folder",
       "query": [],
-      "source": "SlskdRoute.deleteFolder"
+      "source": "SlskdRoute.deleteFolder",
+      "body": null,
+      "notRecorded": "SlskdRoute's own allow-list, checked case by case"
     },
     {
       "kind": "slskd",
       "method": "GET",
       "pattern": "api/v0/server",
       "query": [],
-      "source": "SlskdRoute.serverState"
+      "source": "SlskdRoute.serverState",
+      "notRecorded": "SlskdRoute's own allow-list, checked case by case"
     },
     {
       "kind": "slskd",
       "method": "PUT",
       "pattern": "api/v0/server",
       "query": [],
-      "source": "SlskdRoute.connect"
+      "source": "SlskdRoute.connect",
+      "body": null,
+      "notRecorded": "SlskdRoute's own allow-list, checked case by case"
     },
     {
       "kind": "ext/labs",
@@ -1674,13 +2224,13 @@
           {
             "listened_at": 1700000000,
             "track_metadata": {
-              "artist_name": "Artist One",
-              "track_name": "Song One",
               "additional_info": {
+                "media_player": "Magpie",
                 "submission_client": "Magpie",
-                "submission_client_version": "0.0.1",
-                "media_player": "Magpie"
-              }
+                "submission_client_version": "0.0.1"
+              },
+              "artist_name": "Artist One",
+              "track_name": "Song One"
             }
           }
         ]
@@ -1691,8 +2241,8 @@
       "method": "GET",
       "pattern": "ws/2/recording/:mbid",
       "query": [
-        "inc",
-        "fmt"
+        "fmt",
+        "inc"
       ],
       "source": "MusicBrainzClient.recording"
     },
@@ -1701,9 +2251,9 @@
       "method": "GET",
       "pattern": "ws/2/recording",
       "query": [
-        "query",
+        "fmt",
         "limit",
-        "fmt"
+        "query"
       ],
       "source": "MusicBrainzClient.searchRecordings"
     },
@@ -1712,15 +2262,15 @@
       "method": "GET",
       "pattern": "ws/2/release",
       "query": [
-        "recording",
-        "release-group",
         "artist",
-        "type",
-        "status",
+        "fmt",
         "inc",
         "limit",
         "offset",
-        "fmt"
+        "recording",
+        "release-group",
+        "status",
+        "type"
       ],
       "source": "MusicBrainzClient browse"
     },
@@ -1729,10 +2279,10 @@
       "method": "GET",
       "pattern": "api/get",
       "query": [
-        "track_name",
-        "artist_name",
         "album_name",
-        "duration"
+        "artist_name",
+        "duration",
+        "track_name"
       ],
       "source": "LrcLib.request"
     },
@@ -1741,7 +2291,8 @@
       "method": "GET",
       "pattern": ":base64urlOfHttpsURL",
       "query": [],
-      "source": "OutsideArt (I2, D-P22)"
+      "source": "OutsideArt (I2, D-P22)",
+      "notRecorded": "sent by OutsideArt in Magpie server mode (I2); not recorded here"
     }
   ]
 }

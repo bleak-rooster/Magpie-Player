@@ -40,9 +40,20 @@ import MagpieTestSupport
         // The URL is left alone (the server strips u, t, s on a bearer's request).
         #expect(got.url == sent.url)
         #expect(got.value(forHTTPHeaderField: "X-Magpie-Client") == nil)
+        // Fix round 1 (M1): a password, key or token in the query never reaches the server; `u`, `t`, `s` stay (the
+        // server strips them on a bearer's request, and they are the library-key token on a media read).
+        let keyed = Self.request("https://music.example/hub/navidrome/rest/getAlbum?id=1&u=jordan&t=abc&s=salt&p=pw&apiKey=k&JWT=j&Token=x&p")
+        _ = try await t.send(keyed)
+        let cleaned = try #require(inner.requests.last?.url)
+        let names = (URLComponents(url: cleaned, resolvingAgainstBaseURL: false)?.queryItems ?? []).map(\.name)
+        #expect(names == ["id", "u", "t", "s"])
+        #expect(cleaned.absoluteString == "https://music.example/hub/navidrome/rest/getAlbum?id=1&u=jordan&t=abc&s=salt")
+        _ = try await t.send(keyed, maxBytes: 1024)
+        #expect(inner.requests.last?.url == cleaned)
+        inner.stub(pathSuffix: "/hub/api/me", status: 200)
         // The hub's origin is scheme, host (any case) and port, default ports filled in.
         _ = try await t.send(Self.request("https://MUSIC.example:443/hub/api/me"))
-        #expect(inner.requests.count == 2)
+        #expect(inner.requests.count == 4)
         // The capped send is wrapped the same way.
         _ = try await t.send(Self.request("https://music.example/hub/navidrome/rest/getAlbum", headers: ["Cookie": "x"]), maxBytes: 1024)
         #expect(inner.requests.last?.value(forHTTPHeaderField: "Authorization") == "Bearer \(Self.token)")
@@ -124,6 +135,29 @@ import MagpieTestSupport
         }
         _ = try await t.send(Self.request("https://music.example/hub/lidarr/api/v1/system/status"))
         #expect(inner.requests.last?.value(forHTTPHeaderField: "X-Magpie-Client") == nil)
+    }
+
+    /// Fix round 1 (M2): a token not in Magpie's shape is never put in a header: the transport holds no credential and
+    /// refuses to send anything (it never falls back to sending directly) until a good one or none is set.
+    @Test func aBadTokenSendsNothing() async throws {
+        let inner = MockTransport()
+        for bad in ["", "Bearer x", "mgpd_short", "mgpd_" + String(repeating: "a", count: 42) + "\n", "mgpl_" + String(repeating: "a", count: 43)] {
+            let t = HubTransport(inner, credential: HubCredential(base: Self.hub, token: bad))
+            #expect(t.credential == nil)
+            await #expect(throws: HubError.signedOut) { _ = try await t.send(Self.request("https://music.example/hub/api/me")) }
+            await #expect(throws: HubError.signedOut) { _ = try await t.send(Self.request("https://api.listenbrainz.org/1/x"), maxBytes: 9) }
+            let later = HubTransport(inner)
+            later.setCredential(HubCredential(base: Self.hub, token: bad))
+            #expect(later.credential == nil)
+            await #expect(throws: HubError.signedOut) { _ = try await later.send(Self.request("https://nas.local/rest/ping")) }
+            later.setCredential(Self.credential)
+            #expect(later.credential == Self.credential)
+        }
+        #expect(inner.requests.isEmpty)
+        let cleared = HubTransport(inner, credential: HubCredential(base: Self.hub, token: "nope"))
+        cleared.setCredential(nil)
+        _ = try await cleared.send(Self.request("https://nas.local/rest/ping"))
+        #expect(inner.requests.count == 1)
     }
 
     @Test func credentialDescriptionHidesTheToken() {
