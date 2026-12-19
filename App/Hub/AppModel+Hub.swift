@@ -38,6 +38,9 @@ struct HubMode: Equatable, Sendable {
     var signedOutNotice = false
     /// When `me` was last asked (at most once a minute on coming to the front, plan item 4).
     @ObservationIgnored var lastMeAt: Date?
+    /// Round 43 S43 M1 (D685): one live `me` has answered in this run (a sign-in or move is one; a launch from the saved
+    /// copy is not). A carried Lidarr ledger writes only after it.
+    @ObservationIgnored var meConfirmed = false
     @ObservationIgnored var meRead: Task<Void, Never>?
     @ObservationIgnored var now: () -> Date = { Date() }
     /// A move's signed-in credential waiting for "Start fresh" or "Stay as I am" (memory only).
@@ -174,8 +177,15 @@ extension AppModel {
     }
 
     /// Runs through `connection`'s server from now on (its credential on every bound transport, the stores switched).
-    func activateHub(_ connection: HubConnection, me: HubMe) {
+    func activateHub(_ connection: HubConnection, me: HubMe, meIsLive: Bool = true) {
         guard let credential = connection.credential else { return }
+        // Round 43 S43 I1 (D682): plain http to a public address without the owner's yes (a reinstall kept the Keychain,
+        // not the consent): the item stays, no credential is set, nothing is sent; the sign-in form shows with the address filled in and asks its plain-http question before anything is sent.
+        guard !ServerAddress.isUnencryptedPublic(connection.base) || hubPasswordConsent.allows(connection.base) else {
+            hub.box.set(.signedOut)
+            return
+        }
+        hub.meConfirmed = meIsLive
         hub.box.set(.hub(HubBox.Active(base: connection.base, username: connection.username, credential: credential,
                                       me: me, carried: connection.carried)))
         hub.setCredential(HubCredential(base: connection.base, token: credential.deviceToken))
@@ -209,7 +219,7 @@ extension AppModel {
                 hub.signedOutNotice = connection.credential == nil
                 return
             }
-            activateHub(connection, me: saved.me(username: connection.username))
+            activateHub(connection, me: saved.me(username: connection.username), meIsLive: false)
         }
     }
 
@@ -249,6 +259,10 @@ extension AppModel {
         let me: HubMe
         do { me = try await client.me() } catch HubError.signedOut { return hubSignedOut() } catch { return }
         guard let still = hub.box.active, still.credential == active.credential else { return }
+        if !hub.meConfirmed {
+            hub.meConfirmed = true
+            if still.carried?.lidarr != nil { rebuildRunner() }   // the carried Lidarr may write from here (S43 M1)
+        }
         applyHubMe(me)
     }
 
@@ -309,6 +323,7 @@ extension AppModel {
         try? hub.store.save(kept)
         hub.connection = kept
         hub.setCredential(nil)
+        hub.meConfirmed = false
         hub.box.set(.signedOut)
         hub.meRead?.cancel()
         syncHubMode()

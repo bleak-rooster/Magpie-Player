@@ -62,15 +62,13 @@ enum HubMoveProof {
     /// A read's failure: the song isn't there (not the same), or the read didn't get an answer (couldn't check).
     enum ReadFailure: Error, Equatable { case missing, unanswered }
 
-    /// Every sample read fresh; all must match. With no sample, the library list must equal the saved one (the phone
-    /// keeps the libraries' ids, `musicFoldersKey`; both non-empty). With neither, nothing can be proven: not the same.
+    /// Every sample read fresh; all must match, and at least one song must be verified (S43 M3). With no sample nothing
+    /// can be proven: not the same. (`savedFolderIds` and `readFolders` are no longer proof, kept for the callers.)
     static func proveLibrary(samples: [Sample], read: @Sendable (String) async throws -> Song,
                              savedFolderIds: [Int]?, readFolders: @Sendable () async throws -> [MusicFolder]) async -> Outcome {
-        if samples.isEmpty {
-            guard let savedFolderIds, !savedFolderIds.isEmpty else { return .notTheSame }
-            guard let folders = try? await readFolders() else { return .couldntCheck }
-            return Set(folders.map(\.id)) == Set(savedFolderIds) ? .same : .notTheSame
-        }
+        // Round 43 S43 M3 (D686): the library list alone proves nothing (ids like 1 repeat on every server), so at least
+        // one song must be read back and match.
+        if samples.isEmpty { return .notTheSame }
         var unanswered = false
         for sample in samples {
             if Task.isCancelled { return .couldntCheck }
@@ -106,21 +104,22 @@ enum HubMoveProof {
 
     /// Every entry (at most 500) read fresh: its album exists with the recorded MusicBrainz id, its artist with the
     /// recorded artist MBID when one was kept, and an artist with found files still inside the recorded root. An empty
-    /// ledger needs the recorded Finds root among Lidarr's root folders. Anything else carries nothing.
+    /// ledger carries nothing (S43 I2). Anything else carries nothing.
     static func proveLidarr(entries: [LedgerEntry], findsRoot: String?, reads: LidarrReads) async -> Outcome {
         guard entries.count <= maxLedgerEntries else { return .notTheSame }
-        if entries.isEmpty {
-            guard let findsRoot, !findsRoot.isEmpty else { return .notTheSame }
-            guard let roots = try? await reads.rootFolders() else { return .couldntCheck }
-            return roots.contains { trimmed($0) == trimmed(findsRoot) } ? .same : .notTheSame
-        }
+        // Round 43 S43 I2 (D682): an empty ledger proves nothing (a root path like /music is on every Lidarr), so no
+        // ledger is carried; the scope is a fresh one and the old one stays untouched.
+        if entries.isEmpty { return .notTheSame }
         var artists: [Int: LidarrArtist] = [:]
         for entry in entries {
             if Task.isCancelled { return .couldntCheck }
             do {
+                // An entry needs at least one fresh read that verifies it: its album, or its artist's MBID.
+                guard entry.albumId != nil || entry.artistMbid != nil else { return .notTheSame }
                 if let albumId = entry.albumId {
                     let album = try await reads.album(albumId)
-                    guard album.id == albumId, album.foreignAlbumId == entry.rgMbid else { return .notTheSame }
+                    guard album.id == albumId, album.foreignAlbumId == entry.rgMbid,
+                          album.artistId == entry.lidarrArtistId else { return .notTheSame }
                 }
                 if entry.artistMbid != nil || !(entry.findFiles ?? []).isEmpty {
                     let artist: LidarrArtist

@@ -90,7 +90,7 @@ import Testing
         #expect(model.lidarrClient?.instanceScope != Self.directScope)
     }
 
-    @Test func emptyLedgerNeedsTheFindsRoot() async throws {
+    @Test func emptyLedgerCarriesNothingRootOrNot() async throws {
         for rootThere in [true, false] {
             let rig = HubRig()
             try await Self.seedLedger(rig, entries: false)
@@ -105,7 +105,7 @@ import Testing
                                                                     useFindsFolder: true, findsRoot: "/music/samples"))
             model.reloadFindsSetup()
             let result = await model.moveToHub(address: HubRig.hubBase, username: "jordan", password: StubHub.defaultPassword)
-            #expect(result == .moved(carriedLidarr: rootThere), "root there: \(rootThere)")
+            #expect(result == .moved(carriedLidarr: false), "root there: \(rootThere)")   // S43 I2 (D682): an empty ledger proves nothing
         }
     }
 

@@ -7,7 +7,7 @@ import MagpieCore
 /// service's yes never counts). In Magpie server mode every request goes to that one address, so this is the consent
 /// every client's check reads there (`plainHTTPConsent`, `aurralPasswordConsent`).
 extension AppModel {
-    static let hubPasswordConsentKey = "magpie.plainHTTPConsent.hubPassword"
+    nonisolated static let hubPasswordConsentKey = "magpie.plainHTTPConsent.hubPassword"
 
     var hubPasswordConsent: PlainHTTPConsent { PlainHTTPConsent(defaults: appDefaults, key: Self.hubPasswordConsentKey) }
 

@@ -437,7 +437,7 @@ final class AppModel {
         // Round 43 I2 (D659, D660): a saved Magpie server switches the stores before anything below reads them.
         let hubStore = hubStore ?? Self.defaultHubStore()
         let hubBox = HubBox()
-        let hubSaved = Self.primeHub(hubBox, from: hubStore)
+        let hubSaved = Self.primeHub(hubBox, from: hubStore, defaults: defaults)
         let store: any SessionStoring = HubSwitchedSessionStore(direct: store, box: hubBox)
         let lidarrStore: any LidarrConnectionStoring = HubSwitchedLidarrStore(direct: lidarrStore, box: hubBox)
         let tokenStore: any ListenBrainzTokenStoring = HubSwitchedTokenStore(direct: tokenStore, box: hubBox)
@@ -929,9 +929,13 @@ final class AppModel {
 
     /// Round 43 I2 (D659): the saved item read before the stores are (so a Magpie server's connections, never the direct
     /// ones behind them, are what `init` reads).
-    nonisolated static func primeHub(_ box: HubBox, from store: any HubConnectionStoring) -> HubConnection? {
+    /// Round 43 S43 I1 (D682): plain http to a public address without the owner's yes sets no credential (the item stays).
+    nonisolated static func primeHub(_ box: HubBox, from store: any HubConnectionStoring, defaults: UserDefaults) -> HubConnection? {
         guard case .connection(let connection) = store.load() else { return nil }
-        if let credential = connection.credential, let saved = connection.me {
+        if connection.credential != nil,
+           !PlainHTTPConsent(defaults: defaults, key: hubPasswordConsentKey).allows(connection.base) {
+            box.set(.signedOut)
+        } else if let credential = connection.credential, let saved = connection.me {
             box.set(.hub(HubBox.Active(base: connection.base, username: connection.username, credential: credential,
                                        me: saved.me(username: connection.username), carried: connection.carried)))
         } else {
@@ -1477,6 +1481,7 @@ final class AppModel {
     var lidarrClient: LidarrClient? {
         guard !lidarrStepsAside else { return nil }   // Round 29 E4 (D391): in Aurral only nothing is sent to Lidarr
         guard let lidarr, plainHTTPConsent.allows(lidarr.base) else { return nil }
+        if hubCarriedLidarrScope != nil, !hub.meConfirmed { return nil }   // S43 M1 (D685): no write on a saved `me`
         return LidarrClient(base: lidarr.base, apiKey: lidarr.apiKey, transport: transport,
                             instanceScope: hubCarriedLidarrScope)   // Round 43 I2 (D692): the carried ledger, while proven
     }

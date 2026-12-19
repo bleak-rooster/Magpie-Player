@@ -116,8 +116,13 @@ final class HubRig {
     func signedInDirectly() async throws -> AppModel {
         let model = makeModel()
         try await model.signIn(urls: [Self.libraryBase], username: "jordan", password: "pw-not-real")
+        // S43 M3 (D684): a move needs one song to prove the library, so the phone knows one (a download of s1).
+        if seedsProofSong { try await HubMoveTests.download(model) }
         return model
     }
+
+    /// Off in the tests that pin "no song to prove with".
+    var seedsProofSong = true
 
     /// Polls until `condition` holds (no sleeps; at most `seconds`).
     func until(_ seconds: Double = 5, _ condition: () async -> Bool) async -> Bool {

@@ -127,7 +127,12 @@ extension AppModel {
             await signOutDevice(pending.address, pending.signIn.credential)
             return
         }
-        await stashScrobblesForModeSwitch()
+        // Round 43 S43 M2 (D687): plays that could not be set aside are never sent to the other library: no switch.
+        guard await stashScrobblesForModeSwitch() else {
+            hub.store.clear()   // the item just written goes again: the device stays signed in directly
+            await signOutDevice(pending.address, pending.signIn.credential)
+            return
+        }
         hubMoveNotes = HubMoveNotes()
         switchToHub(connection, me: pending.signIn.me)
         await restoreStashedScrobbles()   // plays set aside the last time this device ran through this library
@@ -316,21 +321,24 @@ extension AppModel {
 
     /// Before a switch that changes the library account ("Start fresh", and back from it): the queue's plays go aside
     /// under the account's scope, and the queue is emptied, so the other library is never sent them.
-    func stashScrobblesForModeSwitch() async {
-        guard let scope = navidromeScope else { return }
+    /// False: the plays could not be set aside (S43 M2), and nothing was cleared.
+    @discardableResult
+    func stashScrobblesForModeSwitch() async -> Bool {
+        guard let scope = navidromeScope else { return true }
         let queue = scrobbles.queue
         let items = await queue.pending(.navidrome) + queue.pending(.listenBrainz)
-        guard !items.isEmpty else { return forgetScrobbleQueueAccount() }   // nothing to set aside, nothing to clear
-        guard let data = try? JSONEncoder().encode(items) else { return }
+        guard !items.isEmpty else { forgetScrobbleQueueAccount(); return true }   // nothing to set aside, nothing to clear
+        guard let data = try? JSONEncoder().encode(items) else { return false }
         let url = Self.stashedScrobblesURL(in: dataDirectory, scope: scope)
         do {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         } catch {
-            return   // not set aside: the queue stays as it is and today's rule (a new account clears it) applies
+            return false   // not set aside: the queue stays as it is, and the caller does not switch
         }
         await queue.clear()
         forgetScrobbleQueueAccount()
+        return true
     }
 
     /// Back on the direct account: its set-aside plays join the queue again (once), then go as usual.
@@ -339,8 +347,11 @@ extension AppModel {
         let url = Self.stashedScrobblesURL(in: dataDirectory, scope: scope)
         guard let data = try? Data(contentsOf: url), data.count <= 4 * 1024 * 1024,
               let items = try? JSONDecoder().decode([QueuedScrobble].self, from: data) else { return }
+        // S43 M2: queue first (the queue dedupes by id), then the stash goes: a crash between keeps the plays.
+        let queue = scrobbles.queue
+        let have = Set((await queue.pending(.navidrome) + queue.pending(.listenBrainz)).map(\.id))
+        for item in items.prefix(5_000) where !have.contains(item.id) { await queue.enqueue(item) }
         try? FileManager.default.removeItem(at: url)
-        for item in items.prefix(5_000) { await scrobbles.queue.enqueue(item) }
         drainScrobblesSoon()
     }
 }
