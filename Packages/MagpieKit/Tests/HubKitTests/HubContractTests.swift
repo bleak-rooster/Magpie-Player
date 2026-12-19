@@ -59,7 +59,7 @@ import Testing
         #expect(me.service(.aurral) == HubService(state: .needsSignIn, instance: "41aa07c3d9e2b816"))
         #expect(me.service(.audiomuse) == HubService(state: .notSetUp))
         #expect(me.service(.lidarr) == HubService(state: .ready, instance: "c07e2b9a51d4f368"))
-        #expect(me.service(.slskd) == HubService(state: .notPermitted))
+        #expect(me.service(.slskd) == HubService(state: .notPermitted, instance: "5b8e0d2f6a9c1374"))
         #expect(me.service(.listenbrainz) == HubService(state: .ready, username: "jordan"))
         #expect(me.device == HubDevice(id: "d_0f3a9c1e7b2d4a60", name: "iPhone", kind: .iphone))
     }
