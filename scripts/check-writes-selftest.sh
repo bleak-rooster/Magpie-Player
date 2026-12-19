@@ -336,7 +336,7 @@ lrclib_weakened=(
   's#"Magpie/\\(version)"#"Magpie/\\(version) (jordan)"#'
   's#(data, response) = try await transport.send(request, maxBytes: Self.maxResponseBytes)#(data, response) = try await transport.send(request)#'
   's#(data, response) = try await transport.send(request, maxBytes: Self.maxResponseBytes)#&; _ = try await transport.send(request, maxBytes: 1)#'
-  's#url.scheme == "https", url.host() == getURL.host(), url.path == getURL.path#true#'
+  's#url.host() == getURL.host(), url.port == getURL.port, url.path == getURL.path#true#'   # I1 made the route a base's (scheme, host, port, path)
   # L fix round 1 (LM1): the security review's spellings 1-5 and 7, and an unmeasured JSON parse (LH1).
   's#        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")#&\n        request.setValue ("dev-1", forHTTPHeaderField: "X-Device")#'
   's#        request.httpShouldHandleCookies = false#&\n        request.httpShouldHandleCookies = true#'
