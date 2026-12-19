@@ -76,8 +76,30 @@ public struct SuggestionSets: Sendable, Equatable {
         if !sets.isEmpty { shown = (shown + 1) % sets.count }
     }
 
+    /// Round 43 (owner, 2026-12-18: "when a song is added from the suggested at the bottom of a playlist, it should be
+    /// removed from there and be replaced by another suggestion that isn't in that playlist"; D695): every song `playlist`
+    /// holds now, by its id or by its name (another copy), leaves the reserve and every set, not only the one shown, and
+    /// what takes a place is never one it holds (the reserve is cleared of them first). The sets were made against the
+    /// playlist as it was then; an add from here or elsewhere, or another copy, makes that stale. Returns the ids taken out.
+    @discardableResult
+    public mutating func leaveOut(_ playlist: [SimilarSong]) -> [String] {
+        let held = TakenSongs(playlist, barred: [])
+        var gone = reserve.filter(held.holds).map(\.id)
+        reserve.removeAll(where: held.holds)
+        for song in sets.joined() where held.holds(song) {
+            gone.append(song.id)
+            takeOut(song.id)
+        }
+        return gone
+    }
+
     /// Takes `id` out (added to the playlist, or not in the library after all): the next unused song takes its place in
     /// its set, and no other set changes. A set left empty goes.
+    ///
+    /// Round 43 (controller ruling on the owner's "replaced by another suggestion", 2026-12-18; D695, superseding D602's
+    /// "no reserve left: the set is shorter"): with no reserve left, a place in the shown set is filled by the last song of
+    /// the last set that isn't shown, and back through the earlier ones when that one is empty (a set left empty by
+    /// lending goes). Only when no other set has a song is the shown set shorter. A set not shown is never lent to.
     public mutating func takeOut(_ id: String) {
         reserve.removeAll { $0.id == id }
         guard let at = sets.firstIndex(where: { $0.contains { $0.id == id } }),
@@ -90,10 +112,18 @@ public struct SuggestionSets: Sendable, Equatable {
         }
         if let next = fits ?? reserve.indices.first {
             sets[at].insert(reserve.remove(at: next), at: place)
+        } else if at == shown, let lender = sets.indices.reversed().first(where: { $0 != at && !sets[$0].isEmpty }) {
+            sets[at].insert(sets[lender].removeLast(), at: place)
+            if sets[lender].isEmpty { removeSet(lender) }
         } else if sets[at].isEmpty {
-            sets.remove(at: at)
-            if at < shown { shown -= 1 }
-            if shown >= sets.count { shown = 0 }
+            removeSet(at)
         }
+    }
+
+    /// A set left empty goes; the shown one stays shown.
+    private mutating func removeSet(_ at: Int) {
+        sets.remove(at: at)
+        if at < shown { shown -= 1 }
+        if shown >= sets.count { shown = 0 }
     }
 }
