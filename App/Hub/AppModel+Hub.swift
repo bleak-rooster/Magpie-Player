@@ -149,7 +149,7 @@ extension AppModel {
         // The main transport: bound to no server yet (first run), or to none at all (a move starts in direct mode).
         let client = HubClient(base: address, transport: transport)
         do {
-            _ = try await client.info()
+            // I1 fix round 1: `signIn` proves the address itself (info first, read again at each sign-in), so no extra read.
             return try await client.signIn(username: username.trimmingCharacters(in: .whitespacesAndNewlines),
                                            password: password, deviceName: hubDeviceName, deviceKind: hubDeviceKind)
         } catch HubError.transport(let failure) {
