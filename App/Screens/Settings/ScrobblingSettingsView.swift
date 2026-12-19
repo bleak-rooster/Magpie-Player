@@ -23,7 +23,11 @@ struct ScrobblingSettingsView: View {
 
     var body: some View {
         Form {
-            listenBrainzToken   // round 13 item 14: the ListenBrainz page leads with its account (the token)
+            if model.hubMode != nil {   // Round 43 I3 (D670): the token is kept on the Magpie server
+                HubServiceStatusRow(kind: .listenbrainz)
+            } else {
+                listenBrainzToken   // round 13 item 14: the ListenBrainz page leads with its account (the token)
+            }
             Section {
                 Toggle("Count plays", isOn: Binding(get: { model.countPlays }, set: { model.setCountPlays($0) }))
                     .accessibilityIdentifier("settings-count-plays")

@@ -73,6 +73,9 @@ struct AudioMuseSettingsView: View {
     var body: some View {
         Form {
             Section { Text(AudioMuseCopy.intro).font(.footnote) }
+            if model.hubMode != nil {   // Round 43 I3 (D670): the sign-in is on the Magpie server
+                HubServiceStatusRow(kind: .audiomuse)
+            } else {
             switch page {
             case .aurralOnly:
                 Section {
@@ -86,6 +89,7 @@ struct AudioMuseSettingsView: View {
             case .connected:
                 connectedSection
                 disconnectSection
+            }
             }
             // A3 and A4 fill these (smart playlist length; keep playing). Nothing shows for a feature that isn't there.
             SettingsSlots.audioMuseFirst

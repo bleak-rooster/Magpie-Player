@@ -20,6 +20,9 @@ enum SettingsPage: Hashable {
     /// Round 13 (Z3): Settings âº CarPlay, the third tab and the car's Home. A top-level row since Z1's Accounts &
     /// Servers rework made room (it first opened from Home & Library).
     case carPlay
+    /// Round 43 I3 (D668): Accounts & Servers › Magpie server, the first row in Magpie server mode (never in the
+    /// direct list, `accountsAndServers`).
+    case magpieServer
 
     /// Round 13 item 14: the Accounts & Servers section, near the top, in this order. Round 24 (D216): slskd fifth.
     static let accountsAndServers: [SettingsPage] = [.account, .lidarr, .aurral, .listenBrainz, .slskd, .audioMuse]
@@ -51,6 +54,8 @@ struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var path: [SettingsPage]
+    /// Round 43 I3 (§4.9): the Move sheet hangs here, not on its row (the row goes once moved).
+    @State private var showsMove = false
 
     /// `opening`: pages to show on top of the list, for entry points about one of them.
     init(opening pages: [SettingsPage] = []) {
@@ -62,10 +67,14 @@ struct SettingsView: View {
             List {
                 OfflineModeSection()   // Round 28 O1 (D323): first, above Accounts & Servers
                 Section {
-                    ForEach(SettingsPage.accountsAndServers, id: \.self, content: link)
+                    // Round 43 I3 (D668): Magpie server first, then the services it has set up (seven rows at most).
+                    ForEach(HubSettings.rows(hub: model.hubMode), id: \.self, content: link)
                 } header: {
                     Text(SettingsCopy.accountsAndServers)
                         .accessibilityIdentifier("settings-accounts-header")
+                }
+                if HubSettings.offersMove(hub: model.hubMode, signedInDirectly: model.session != nil) {   // §4.9
+                    Section { HubMoveRow { showsMove = true } }
                 }
                 Section {
                     ForEach(SettingsPage.preferences, id: \.self, content: link)
@@ -82,6 +91,14 @@ struct SettingsView: View {
                 }
             }
             .navigationDestination(for: SettingsPage.self) { destination($0) }
+            // Round 43 I3: back in direct mode (Sign in directly instead), the Magpie server page has nothing to show.
+            .onChange(of: model.hubMode == nil) { _, direct in if direct { path.removeAll { $0 == .magpieServer } } }
+            .sheet(isPresented: $showsMove) {
+                HubMoveSheet {
+                    showsMove = false
+                    if model.hubPendingMove != nil { Task { await model.stayAsIAm() } }   // "Stay as I am" by closing
+                }
+            }
             .task(id: model.lidarr) { if model.lidarr != nil, !model.isOffline { _ = await model.lidarrAudit() } }
             .task(id: model.slskd) { await model.refreshSlskdState() }   // R24 (D216): the row says whether slskd answers
         }
@@ -106,7 +123,32 @@ struct SettingsView: View {
     }
 
     @ViewBuilder private func row(_ page: SettingsPage) -> some View {
+        if let hub = model.hubMode, let kind = HubSettings.kind(of: page) {
+            // Round 43 I3 (D669): in Magpie server mode a service's row says its state, not a sign-in.
+            SettingsServiceRow(title: HubSettings.name(kind), symbol: Self.symbol(page),
+                               summary: HubSettings.summary(HubSettings.state(kind, hub)))
+        } else {
+            directRow(page)
+        }
+    }
+
+    private static func symbol(_ page: SettingsPage) -> String {
         switch page {
+        case .account: "server.rack"
+        case .lidarr: "tray.and.arrow.down"
+        case .aurral: "sparkles"
+        case .listenBrainz: "chart.bar"
+        case .slskd: "point.3.connected.trianglepath.dotted"
+        case .audioMuse: AudioMuseCopy.symbol
+        default: "circle"
+        }
+    }
+
+    @ViewBuilder private func directRow(_ page: SettingsPage) -> some View {
+        switch page {
+        case .magpieServer:   // Round 43 I3 (D668): "Signed in as jordan"
+            SettingsServiceRow(title: HubCopy.rowTitle, symbol: HubCopy.symbol,
+                               summary: SettingsSummary(model.hubMode.map { HubCopy.signedInAs($0.username) } ?? ""))
         case .account:
             // Round 29 E1 (D378): in Aurral only, Navidrome isn't the library: "Not in use" or "Not connected".
             SettingsServiceRow(title: SettingsCopy.navidrome, symbol: "server.rack",
@@ -161,6 +203,7 @@ struct SettingsView: View {
         case .setUpChecklist: FinishSettingUpView(dismissSettings: { dismiss() })   // Round 36 F1 (D560)
         case .slskd: SlskdSettingsView()
         case .audioMuse: AudioMuseSettingsView()
+        case .magpieServer: MagpieServerSettingsView(dismissSettings: { dismiss() })   // Round 43 I3
         }
     }
 
@@ -182,6 +225,7 @@ struct SettingsView: View {
         case .setUpChecklist: "settings-finish-setting-up"
         case .slskd: "settings-slskd"
         case .audioMuse: "settings-audiomuse"
+        case .magpieServer: "settings-magpie-server"
         }
     }
 }

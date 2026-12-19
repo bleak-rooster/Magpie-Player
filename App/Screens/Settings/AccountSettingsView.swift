@@ -18,11 +18,29 @@ struct AccountSettingsView: View {
 
     var body: some View {
         // Round 29 E1 (D378): in Aurral only this page is the Navidrome kept beside it (or Connect Navidrome).
-        if model.isAurralOnly {
+        if model.hubMode != nil {
+            hubPage   // Round 43 I3 (D670)
+        } else if model.isAurralOnly {
             NavidromeBesideAurralOnly()
         } else {
             navidromePage
         }
+    }
+
+    /// Round 43 I3 (D670): through a Magpie server this page is its state and the libraries; the address, who, Local
+    /// Network and Sign out belong to the server (Settings › Magpie server).
+    private var hubPage: some View {
+        Form {
+            HubServiceStatusRow(kind: .navidrome)
+            if let libraries, libraries.count > 1 {
+                librariesSection(libraries)
+                if model.findsSetup?.library != nil { MainLibrarySection(libraries: libraries) }
+            }
+            SignInSharingSection()   // replaced by its one line
+        }
+        .navigationTitle(SettingsCopy.navidrome)
+        .navigationBarTitleDisplayMode(.inline)
+        .task { if !model.isOffline, libraries == nil { libraries = try? await model.navidromeLibraries() } }
     }
 
     private var navidromePage: some View {

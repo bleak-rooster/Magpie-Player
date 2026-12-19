@@ -25,10 +25,15 @@ struct FinishSettingUpView: View {
                 checklist(list)
             } else {
                 // Disconnected meanwhile, or Aurral only: nothing here to do (Home's card opens Connect, or is gone).
-                Section {
-                    Label(FinishSettingUpCopy.noLidarr, systemImage: "tray.and.arrow.down")
-                    NavigationLink(value: SettingsPage.lidarr) { Text(FinishSettingUpCopy.goToLidarr) }
-                        .accessibilityIdentifier("setup-go-lidarr")
+                if HubSettings.finishSettingUpAsksForSignIn(hub: model.hubMode) {
+                    Section {
+                        Label(FinishSettingUpCopy.noLidarr, systemImage: "tray.and.arrow.down")
+                        NavigationLink(value: SettingsPage.lidarr) { Text(FinishSettingUpCopy.goToLidarr) }
+                            .accessibilityIdentifier("setup-go-lidarr")
+                    }
+                } else {
+                    // Round 43 I3 (D671): through a Magpie server the sign-in is the server's: say its state, ask for nothing.
+                    HubServiceStatusRow(kind: .lidarr)
                 }
             }
         }

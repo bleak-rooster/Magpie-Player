@@ -20,6 +20,9 @@ struct SlskdSettingsView: View {
             }
             if model.slskdStepsAside {   // Round 29 E4 (D391): Soulseek's page steps aside in Aurral only
                 StepsAsideNotice(service: .slskd)
+            } else if model.hubMode != nil {   // Round 43 I3 (D670): the sign-in is on the Magpie server
+                HubServiceStatusRow(kind: .slskd)
+                if let connection = model.slskd { hubConnected(connection) }
             } else if let connection = model.slskd {
                 connected(connection)
             } else {
@@ -126,6 +129,23 @@ struct SlskdSettingsView: View {
             unencrypted = url
         } catch {
             self.error = SlskdCopy.message(for: error, url: url)
+        }
+    }
+
+    // MARK: - Round 43 I3: connected through a Magpie server
+
+    /// Its state, and the per-device switch; no address, no key, no Disconnect (the server holds them).
+    @ViewBuilder private func hubConnected(_ connection: SlskdConnection) -> some View {
+        Section {
+            if let check = model.slskdKeep.lastCheck {
+                let state = SlskdKeepCopy.state(check)
+                Label(state.text, systemImage: state.symbol).accessibilityIdentifier("slskd-soulseek-state")
+            }
+            Toggle(SlskdCopy.allowChanges, isOn: Binding(get: { model.slskdChangesAllowed },
+                                                       set: { model.setSlskdChangesAllowed($0) }))
+                .accessibilityIdentifier("slskd-allow-changes")
+        } footer: {
+            Text(SlskdCopy.allowFooter)
         }
     }
 

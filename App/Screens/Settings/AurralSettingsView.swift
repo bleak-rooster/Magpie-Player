@@ -22,6 +22,39 @@ struct AurralSettingsView: View {
     @State private var switchDialogs = LibrarySwitchDialogs()   // Round 29 E1 fix round 1 (design H5)
 
     var body: some View {
+        if model.hubMode != nil { hubBody } else { directBody }
+    }
+
+    /// Round 43 I3 (D670): through a Magpie server the sign-in is edited there; what stays is per device (the playlists
+    /// choice, getting new music, flows).
+    private var hubBody: some View {
+        Form {
+            HubServiceStatusRow(kind: .aurral)
+            if model.discover.connection != nil {
+                Section {
+                    Toggle(AurralAutoDownloadCopy.autoDownload, isOn: Binding(get: { model.autoDownloadNewFlows },
+                                                                              set: { model.autoDownloadNewFlows = $0 }))
+                        .accessibilityIdentifier("aurral-auto-download")
+                } footer: {
+                    Text(AurralAutoDownloadCopy.autoDownloadFooter)
+                }
+                placementSection
+                AurralGettingSection()
+                Section {
+                    Toggle(EveryonesFlowsCopy.toggle, isOn: Binding(get: { model.showEveryonesFlows },
+                                                                    set: { model.showEveryonesFlows = $0 }))
+                        .accessibilityIdentifier("aurral-show-everyones-flows")
+                } footer: {
+                    Text(EveryonesFlowsCopy.footer)
+                }
+                SongsStillComingLink()
+            }
+        }
+        .navigationTitle("Aurral")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var directBody: some View {
         Form {
             if model.isOffline {
                 Section { OfflineNotice() }

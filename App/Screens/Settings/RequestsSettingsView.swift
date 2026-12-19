@@ -31,6 +31,7 @@ struct RequestsSettingsView: View {
             if let left = model.setUpChecklist?.left, !left.isEmpty, !model.isOffline {   // Round 36 F1 (D560)
                 Section { FinishSettingUpLink(left: left.count) }
             }
+            HubServiceStatusRow(kind: .lidarr)   // Round 43 I3 (D670): in Magpie server mode, the state line
             if model.lidarrStepsAside {   // Round 29 E4 (D391): Lidarr's page steps aside in Aurral only
                 StepsAsideNotice(service: .lidarr)
             } else {
@@ -84,26 +85,30 @@ struct RequestsSettingsView: View {
 
     @ViewBuilder private var lidarrSections: some View {
         if model.lidarr == nil {
-            Section {
+            if HubSettings.showsSignInForm(hub: model.hubMode) { Section {
                 Button("Connect Lidarr") { showsConnect = true }
                     .accessibilityIdentifier("settings-connect-lidarr")
             } header: {
                 Text("Lidarr")
             } footer: {
                 Text("Lidarr finds music you don't have yet.")
-            }
+            } }
         } else {
             Section {
-                Button {
-                    showsConnect = true
-                } label: {
-                    LabeledContent("Lidarr") {
-                        AddressValue(value: summary, base: model.lidarr?.base)
+                if HubSettings.showsSignInForm(hub: model.hubMode) {   // Round 43 I3: the address and key are edited on the server
+                    Button {
+                        showsConnect = true
+                    } label: {
+                        LabeledContent("Lidarr") {
+                            AddressValue(value: summary, base: model.lidarr?.base)
+                        }
+                        .accessibilityElement(children: .combine)
                     }
-                    .accessibilityElement(children: .combine)
+                    .foregroundStyle(.primary)
+                    .accessibilityIdentifier("settings-lidarr")
+                } else {
+                    LabeledContent("Lidarr", value: summary).accessibilityIdentifier("settings-lidarr")
                 }
-                .foregroundStyle(.primary)
-                .accessibilityIdentifier("settings-lidarr")
                 // Round 34 L1 (D540): Lidarr not read here: why, and the fix (the address has its own section below;
                 // offline has its notice above; still reading is said by the rows themselves, fix round 1 M4).
                 if let reach = model.lidarrReach, ![.read, .needsAllow, .offline, .reading].contains(reach) {

@@ -148,8 +148,9 @@ import UIKit
         // Round 28 O1 (D323): Offline mode first, in a section of its own; then the six accounts and servers (R41: AudioMuse-AI).
         // Round 32 I2 (D452): six pages on an iPhone (CarPlay among them), five on an iPad.
         // Round 32 C1 (D432, D433): then Your settings, here its switch and the "nothing from other devices yet" line.
-        #expect(rows == (DeviceCopy.current == .pad ? 12 : 13) + 2,
-                "Offline mode, six accounts and servers, the pages, then Your settings")
+        // Round 43 I3 (§4.9): signed in directly, the "Move to a Magpie server" row follows, in a section of its own.
+        #expect(rows == (DeviceCopy.current == .pad ? 12 : 13) + 3,
+                "Offline mode, six accounts and servers, Move to a Magpie server, the pages, then Your settings")
         #expect(list.numberOfItems(inSection: 0) == 1, "Offline mode, alone at the top")
         let visible = list.bounds.height - list.adjustedContentInset.top - list.adjustedContentInset.bottom
         print("T21b settings: content \(list.contentSize.height) pt in \(visible) pt visible (sheet \(sheet.view.frame))")

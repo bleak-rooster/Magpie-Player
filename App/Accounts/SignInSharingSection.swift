@@ -8,6 +8,16 @@ struct SignInSharingSection: View {
     @State private var sharingError: String?
 
     var body: some View {
+        if model.hubMode != nil {   // Round 43 I3 (D671): each device signs in to the Magpie server itself
+            Section {
+                Text(HubCopy.sharingLine).accessibilityIdentifier("settings-share-sign-ins-hub")
+            }
+        } else {
+            switchSection
+        }
+    }
+
+    private var switchSection: some View {
         Section {
             Toggle(SignInSharingCopy.toggle, isOn: Binding(
                 get: { model.sharesSignIns },
