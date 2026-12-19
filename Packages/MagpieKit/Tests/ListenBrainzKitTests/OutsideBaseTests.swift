@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-import MagpieCore
+@testable import MagpieCore
 import MagpieTestSupport
 @testable import ListenBrainzKit
 

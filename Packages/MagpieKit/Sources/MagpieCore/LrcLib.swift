@@ -37,9 +37,16 @@ public actor LrcLib {
     public static func userAgent(version: String) -> String { "Magpie/\(version)" }
 
     /// The one request LRCLIB is ever sent; nil without a title or an artist. `duration` goes in whole seconds, only
-    /// when 1–3600; the album only when it has words. `getURL`: LRCLIB's own, or the Magpie server's route to it (D656).
+    /// when 1–3600; the album only when it has words.
     public static func request(title: String, artist: String, album: String?, duration: TimeInterval?,
-                               userAgent: String, getURL: URL = LrcLib.getURL) -> URLRequest? {
+                               userAgent: String) -> URLRequest? {
+        request(title: title, artist: artist, album: album, duration: duration, userAgent: userAgent, getURL: Self.getURL)
+    }
+
+    /// The same, on `getURL`: LRCLIB's own, or the Magpie server's route to it (D656). Fix round 1 (M6): internal, so
+    /// no caller outside the module can aim the request anywhere else; the client passes its own `routeURL`.
+    static func request(title: String, artist: String, album: String?, duration: TimeInterval?,
+                        userAgent: String, getURL: URL) -> URLRequest? {
         func field(_ s: String?) -> String? {
             guard let s = s?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty else { return nil }
             return String(s.prefix(maxFieldLength))

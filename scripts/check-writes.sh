@@ -1481,7 +1481,8 @@ PINS
   # `GET /api/get` URL); that file names no other URL, sends only through the one capped send, sets only the plain
   # User-Agent, turns cookies off, refuses a built URL that isn't that scheme, host and path, and keeps the 512 KB cap.
   # Round 43 I1 (D656): or the Magpie server's one route to it, `<hub>/hub/ext/lrclib/api/get` (http or https, the
-  # hub's own scheme, host and port), built only by `getURL(hubBase:)`; today's route is the default.
+  # hub's own scheme, host and port), built only by `getURL(hubBase:)`; today's route is the default. Fix round 1 (M6):
+  # the builder that takes a route is internal; the public one is today's route only.
   # Known limit (L fix round 1, LM1 #6): a host spelled in pieces ("lrc" + "lib.net") in another file isn't caught by
   # a grep; review catches that (D312).
   lrclib_src="Packages/MagpieKit/Sources/MagpieCore/LrcLib.swift"
@@ -1516,7 +1517,8 @@ PINS
                 '        guard let scheme = hubBase.scheme?.lowercased(), scheme == "https" || scheme == "http" else { return nil }' \
                 '        return ServerEndpoint(bases: [hubBase]).url(hubBase, path: "hub/ext/lrclib/api/get")' \
                 '        self.routeURL = hubBase.map { Self.getURL(hubBase: $0) } ?? Self.getURL' \
-                '                               userAgent: String, getURL: URL = LrcLib.getURL) -> URLRequest? {'; do
+                '                        userAgent: String, getURL: URL) -> URLRequest? {' \
+                '        request(title: title, artist: artist, album: album, duration: duration, userAgent: userAgent, getURL: Self.getURL)'; do
       grep -qxF -- "$want" "$lrclib_src" || { echo "G1: $lrclib_src: LRCLIB's request rules changed (missing: $want)" >&2; bad=1; }
     done
     [ "$(lcount '(setValue|addValue|allHTTPHeaderFields|httpAdditionalHeaders|httpMethod)([^A-Za-z0-9_]|$)')" = 3 ] ||

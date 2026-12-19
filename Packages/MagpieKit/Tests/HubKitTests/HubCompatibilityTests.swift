@@ -202,6 +202,39 @@ import MagpieTestSupport
         }
     }
 
+    /// Fix round 1 (M5): the stub's own answers have exactly the fixtures' keys, at every level (`me` and the sign-in),
+    /// set up as the fixtures are. One known difference: the stub names slskd's instance when it isn't permitted, as
+    /// §4.3 says ("instance: present whenever the admin has set the service"), where `me.json` has none.
+    @Test func stubHubAnswersCarryTheFixturesKeys() async throws {
+        let stub = StubHub()
+        stub.setUpstream(.navidrome, base: URL(string: "http://nas.local:4533")!, transport: MockTransport(),
+                         signIn: .password(username: "jordan", password: "x"))
+        stub.setUpstream(.aurral, base: URL(string: "http://nas.local:3001")!, transport: MockTransport(), signIn: nil)
+        stub.setUpstream(.lidarr, base: URL(string: "http://nas.local:8686")!, transport: MockTransport(), signIn: .apiKey("test-key"))
+        stub.setUpstream(.slskd, base: URL(string: "http://nas.local:5030")!, transport: MockTransport(), signIn: .apiKey("test-key"))
+        stub.setPermissions(lidarr: true, slskd: false)
+        stub.setListenBrainz(token: "lb-token")
+        // The raw answers, as the client got them.
+        let seen = Captured(stub)
+        let client = HubClient(base: Self.hub, transport: seen)
+        let answer = try await client.signIn(username: "jordan", password: StubHub.defaultPassword, deviceName: "iPhone", deviceKind: .iphone)
+        _ = try await HubClient(base: Self.hub, transport: seen, deviceToken: answer.credential.deviceToken).me()
+        let meData = try #require(seen.answer(for: "/hub/api/me"))
+        let signInData = try #require(seen.answer(for: "/hub/api/devices"))
+        let infoData = try #require(seen.answer(for: "/hub/api/info"))
+        func shape(_ value: Any, at path: String = "") -> [String] {
+            guard let o = value as? [String: Any] else { return [path] }
+            return o.keys.sorted().flatMap { key -> [String] in
+                path.hasSuffix(".services.slskd") && key == "instance" ? [] : shape(o[key] ?? NSNull(), at: path + "." + key)
+            }
+        }
+        for (data, fixture) in [(meData, "me.json"), (signInData, "devices-sign-in.json"), (infoData, "info.json")] {
+            let got = shape(try JSONSerialization.jsonObject(with: data))
+            let want = shape(try JSONSerialization.jsonObject(with: HubFixtures.data(fixture)))
+            #expect(got == want, "\(fixture): \(Set(got).symmetricDifference(want).sorted())")
+        }
+    }
+
     /// Lidarr and slskd only with the admin's permission, with the admin's key, never the placeholder.
     @Test func lidarrAndSlskdThroughStubHub() async throws {
         let lidarr = MockTransport()
@@ -223,5 +256,22 @@ import MagpieTestSupport
         #expect(refused.statusCode == 403 && refused.value(forHTTPHeaderField: "X-Magpie-Hub-Error") == "not_permitted")
         #expect(try await transport.send(downloads).1.statusCode == 403)
         #expect(lidarr.requests.count == 1 && slskd.requests.count == 1)
+    }
+}
+
+/// Keeps the last answer body per path (the stub's raw JSON).
+final class Captured: HTTPTransport, @unchecked Sendable {
+    private let inner: HTTPTransport
+    private let lock = NSLock()
+    private var answers: [String: Data] = [:]
+
+    init(_ inner: HTTPTransport) { self.inner = inner }
+
+    func answer(for path: String) -> Data? { lock.withLock { answers[path] } }
+
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let (data, response) = try await inner.send(request)
+        lock.withLock { answers[request.url?.path ?? ""] = data }
+        return (data, response)
     }
 }

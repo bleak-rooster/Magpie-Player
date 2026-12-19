@@ -22,12 +22,18 @@ public struct HubCredential: Equatable, Sendable, CustomStringConvertible, Custo
 ///   a user or password) loses the clients' own credentials (`Authorization`, `Cookie`, `X-Api-Key` in any case,
 ///   `X-ND-Authorization`, `X-Magpie-AM-Session`) and gains `Authorization: Bearer <device token>`, and on anything but
 ///   a GET `X-Magpie-Client: 1`. A request to any other origin throws `HubError.offHub` and nothing is sent.
+///   Fix round 1 (M1): it also loses the query items `p`, `apiKey`, `jwt` and `token` (any case); `u`, `t`, `s` stay
+///   (the server strips them on a bearer's request; alone they are a media read's library-key token).
+/// - Fix round 1 (M2): a credential whose token isn't `mgpd_` + 43 base64url characters is never used: the transport
+///   holds none and refuses every request (`signedOut`), never falling back to sending directly.
 /// - An answer saying `X-Magpie-Hub-Error: signed_out` calls `onSignedOut` once per credential.
 ///
 /// The credential is set at run time (`AppModel.transport` is fixed at init), under a lock.
 public final class HubTransport: HTTPTransport {
     private struct State {
         var credential: HubCredential?
+        /// Fix round 1 (M2): a credential was set whose token isn't Magpie's: nothing is sent until another is set.
+        var refusing = false
         var onSignedOut: (@Sendable (HubCredential) -> Void)?
         /// The tokens whose end has been told.
         var told: Set<String> = []
@@ -43,13 +49,19 @@ public final class HubTransport: HTTPTransport {
     public init(_ inner: HTTPTransport, credential: HubCredential? = nil,
                 onSignedOut: (@Sendable (HubCredential) -> Void)? = nil) {
         self.inner = inner
-        self.state = OSAllocatedUnfairLock(initialState: State(credential: credential, onSignedOut: onSignedOut))
+        let usable = credential.flatMap { HubTokens.isDeviceToken($0.token) ? $0 : nil }
+        self.state = OSAllocatedUnfairLock(initialState: State(credential: usable, refusing: credential != nil && usable == nil,
+                                                               onSignedOut: onSignedOut))
     }
 
     public var credential: HubCredential? { state.withLock { $0.credential } }
 
     /// Signing in sets it; signing out (or being signed out) clears it.
-    public func setCredential(_ credential: HubCredential?) { state.withLock { $0.credential = credential } }
+    /// Fix round 1 (M2): a token not in Magpie's shape sets none, and the transport then refuses to send.
+    public func setCredential(_ credential: HubCredential?) {
+        let usable = credential.flatMap { HubTokens.isDeviceToken($0.token) ? $0 : nil }
+        state.withLock { $0.credential = usable; $0.refusing = credential != nil && usable == nil }
+    }
 
     public func setOnSignedOut(_ handler: (@Sendable (HubCredential) -> Void)?) { state.withLock { $0.onSignedOut = handler } }
 
@@ -69,9 +81,12 @@ public final class HubTransport: HTTPTransport {
 
     /// Nil while inactive (send it as it is); the request as the server is sent it; `offHub` for anywhere else.
     private func prepare(_ request: URLRequest) throws -> (URLRequest, HubCredential)? {
-        guard let credential = self.credential else { return nil }
+        let (held, refusing) = state.withLock { ($0.credential, $0.refusing) }
+        if refusing { throw HubError.signedOut }
+        guard let credential = held else { return nil }
         guard let url = request.url, Self.isSameOrigin(url, credential.base) else { throw HubError.offHub }
         var prepared = request
+        prepared.url = Self.withoutQueryCredentials(url)
         for name in (request.allHTTPHeaderFields ?? [:]).keys where Self.clientCredentialHeaders.contains(name.lowercased()) {
             prepared.setValue(nil, forHTTPHeaderField: name)
         }
@@ -79,6 +94,20 @@ public final class HubTransport: HTTPTransport {
         prepared.setValue("Bearer \(credential.token)", forHTTPHeaderField: "Authorization")
         if (request.httpMethod ?? "GET").uppercased() != "GET" { prepared.setValue("1", forHTTPHeaderField: "X-Magpie-Client") }
         return (prepared, credential)
+    }
+
+    /// Fix round 1 (M1): the query names dropped on the way to the server (compared case-insensitively).
+    static let clientCredentialQuery: Set<String> = ["p", "apikey", "jwt", "token"]
+
+    /// `url` without a password, key or token in its query (the rest of it as it was, encoding included).
+    static func withoutQueryCredentials(_ url: URL) -> URL {
+        guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false), let items = parts.percentEncodedQueryItems else {
+            return url
+        }
+        let kept = items.filter { !clientCredentialQuery.contains(($0.name.removingPercentEncoding ?? $0.name).lowercased()) }
+        guard kept.count != items.count else { return url }
+        parts.percentEncodedQueryItems = kept.isEmpty ? nil : kept
+        return parts.url ?? url
     }
 
     private func noticeSignedOut(_ response: HTTPURLResponse, _ credential: HubCredential) {
