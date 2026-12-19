@@ -1,6 +1,7 @@
 {
   "hosts": [
     "assets.fanart.tv",
+    "images.lidarr.audio",
     "lastfm.freetls.fastly.net",
     "r2.theaudiodb.com",
     "www.theaudiodb.com"
