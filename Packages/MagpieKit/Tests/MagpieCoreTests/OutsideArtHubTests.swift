@@ -128,7 +128,7 @@ import Testing
     /// The list the phone reads is the web's `outsideArtHosts.json` (H3's source; the controller diffs the two files
     /// before each merge). With `MAGPIE_WEB_REPO` set, the files are compared byte for byte here too.
     @Test func hostTableMatchesTheWebCopy() throws {
-        #expect(OutsideArtHub.listedHosts == ["assets.fanart.tv", "lastfm.freetls.fastly.net", "r2.theaudiodb.com",
+        #expect(OutsideArtHub.listedHosts == ["assets.fanart.tv", "images.lidarr.audio", "lastfm.freetls.fastly.net", "r2.theaudiodb.com",
                                               "www.theaudiodb.com"])
         #expect(OutsideArtHub.listedHosts.allSatisfy { !RefusedMediaHosts.refuses(host: $0) })
         if let repo = ProcessInfo.processInfo.environment["MAGPIE_WEB_REPO"] {

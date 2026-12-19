@@ -9,7 +9,8 @@ import Testing
         let url = try #require(Bundle.module.url(forResource: "outsideArtHosts", withExtension: "json"))
         let object = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: [String]])
         let hosts = try #require(object["hosts"])
-        #expect(hosts == ["assets.fanart.tv", "lastfm.freetls.fastly.net", "r2.theaudiodb.com", "www.theaudiodb.com"])
+        #expect(hosts == ["assets.fanart.tv", "images.lidarr.audio", "lastfm.freetls.fastly.net", "r2.theaudiodb.com",
+                         "www.theaudiodb.com"])
         #expect(hosts.allSatisfy { !RefusedMediaHosts.refuses(host: $0) })
     }
 }
