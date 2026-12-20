@@ -974,8 +974,8 @@ pd10_inplace=(
   "Packages/MagpieKit/Package.swift|sed|s/\.target(name: \"Playback\", dependencies: \[\"MagpieCore\"\]/.target(name: \"Playback\", dependencies: [\"MagpieCore\", \"LidarrKit\"]/"
   "Packages/MagpieKit/Sources/Playback/Player.swift|append|import LidarrKit"
   "App/ServerAddress.swift|append|import SlskdKit"   # Round 33 A1 (D519): was AurralKit, now allowed read only
-  "Packages/MagpieKit/Package.swift|sed|s/\.target(name: \"TVCore\", dependencies: \[\"MagpieCore\", \"NavidromeKit\", \"Browse\", \"AurralKit\"\]/.target(name: \"TVCore\", dependencies: [.product(name: \"X\", package: \"y\"), \"LidarrKit\"]/"
-  "Packages/MagpieKit/Package.swift|sed|s/\.target(name: \"TVCore\", dependencies: \[\"MagpieCore\", \"NavidromeKit\", \"Browse\", \"AurralKit\"\]/.target(name: \"TVCore\", dependencies: [.product(name: \"MagpieCore\", package: \"MagpieKit\"), \"LidarrKit\"]/"
+  "Packages/MagpieKit/Package.swift|sed|s/\.target(name: \"TVCore\", dependencies: \[\"MagpieCore\", \"NavidromeKit\", \"Browse\", \"AurralKit\", \"HubKit\"\]/.target(name: \"TVCore\", dependencies: [.product(name: \"X\", package: \"y\"), \"LidarrKit\"]/"
+  "Packages/MagpieKit/Package.swift|sed|s/\.target(name: \"TVCore\", dependencies: \[\"MagpieCore\", \"NavidromeKit\", \"Browse\", \"AurralKit\", \"HubKit\"\]/.target(name: \"TVCore\", dependencies: [.product(name: \"MagpieCore\", package: \"MagpieKit\"), \"LidarrKit\"]/"
   # Round 33 A1 (D519): AurralKit is on the TV's list now, so its own dependencies are held to the list too.
   "Packages/MagpieKit/Package.swift|sed|s/\.target(name: \"AurralKit\", dependencies: \[\"MagpieCore\"\]/.target(name: \"AurralKit\", dependencies: [\"MagpieCore\", \"LidarrKit\"]/"
   "Packages/MagpieKit/Sources/AurralKit/AurralJSON.swift|append|import Requests"
