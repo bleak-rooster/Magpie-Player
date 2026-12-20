@@ -56,6 +56,15 @@ What the TV build carries (`scripts/check-release.sh` archives it unsigned and c
 
 Not certain: whether Xcode's automatic signing needs a registered Apple TV for the archive-time profile (it does for the phone's CarPlay build); `--sign-at-export` is the way round it. The TV app has no privacy manifest of its own yet (the phone's is `App/PrivacyInfo.xcprivacy`); if App Store Connect emails about required-reason APIs after the upload, it is that.
 
+## Build 42, and Apple TV build 8: what to try
+
+Round 43 (owner, 2026-12-18): the Magpie server.
+- **Sign in with a Magpie server** (first run, or Settings › Accounts & Servers › Move to a Magpie server): type its address, your Magpie username and password. Everything then goes through Magpie: no other server needs to be reachable from the phone.
+- **Moving keeps everything**: downloads, Home, played lately, Finds and the plays waiting for ListenBrainz stay. Lidarr's records come only when Magpie proves it is the same Lidarr; otherwise Lidarr starts clean with changes off.
+- **Sign in directly instead** (Settings › Magpie server) goes back to your earlier sign-ins without typing, keeping everything. "Forget earlier sign-ins" asks first.
+- **Apple TV**: the same Magpie server sign-in, the move and the way back.
+- **Suggestions under a playlist**: a song you add leaves them and is replaced by one the playlist doesn't hold.
+
 ## Build 41, and Apple TV build 7: what to try
 
 Rounds 40 to 42.
