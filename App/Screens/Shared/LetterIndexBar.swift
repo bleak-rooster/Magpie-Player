@@ -88,7 +88,8 @@ struct LetterIndexBar: View {
         // D424: the location is in this frame (padding included), the one `letter(atBarY:)` maps.
         .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .local)
             .onChanged { touch(atBarY: $0.location.y) }
-            .onEnded { _ in lift() })
+            // Round 44 L1 (D696): the letter under the finger where it lifts is the one the list settles on.
+            .onEnded { touch(atBarY: $0.location.y); lift() })
         // A tick per letter, not when the finger lifts (`current` back to nil).
         .sensoryFeedback(.selection, trigger: current) { _, new in new != nil }
         .accessibilityElement()
@@ -176,6 +177,12 @@ struct LetterIndexBar: View {
     fileprivate func detach() {
         touch = nil
         lift = nil
+    }
+
+    /// Round 44 L1 (D696): a finger dragged through `ys` in the bar's frame, then lifted: each letter replaces the last.
+    func drag(atBarYs ys: [CGFloat]) {
+        for y in ys { touch?(y) }
+        lift?()
     }
 
     /// A tap at `y` in the bar's frame: down, then up.

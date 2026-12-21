@@ -105,131 +105,39 @@ private func ok(_ body: String = "") -> Data {
         return (window, frames)
     }
 
-    /// `letter`'s header is at the top of the list (under the navigation bar and search field, within the top quarter
-    /// of the window): the jump landed on the letter, not on "#". A paged list names a header by where its run starts in
-    /// what is loaded, so any header of the letter counts; frames are cleared at each touch, so only what moved counts.
-    private func expectLanded(_ frames: LetterFrames, _ letter: String, _ what: String) async {
-        let prefix = "letter-header-\(letter)-"
-        let landed = await eventually(10) {
-            frames.frames.contains { $0.key.hasPrefix(prefix) && $0.value.minY > 0 && $0.value.minY < 874 / 4 }
-        }
-        #expect(landed, "\(what): no \(letter) header at the top: \(frames.frames.filter { $0.value.minY > -1 && $0.value.minY < 874 / 4 })")
-    }
-
-    /// Waits for the bar to be live (on screen with its touch path), then touches `letter`'s middle.
-    private func touch(_ letter: String, _ driver: LetterIndexDriver, _ frames: LetterFrames) async {
+    /// Waits for the A–Z bar, then touches `letter` in the middle of its slot (down and up).
+    private func touch(_ letter: String, _ driver: LetterIndexDriver) async {
         #expect(await eventually(10) { driver.isLive }, "the A–Z bar is on screen")
-        frames.frames = [:]
         let i = CGFloat(LetterIndexBar.letters.firstIndex(of: letter) ?? 0)
         driver.touch(atBarY: LetterIndexBar.padding + (i + 0.5) * LetterIndexBar.minSlot)
     }
 
-    /// Owner item 13: Library › Albums, the first touch after opening, lands on M, not "#" (M is 157 albums in: read
-    /// by paging forward from the first page of 60).
-    @Test func albumsJumpLandsOnLetter() async throws {
+    /// Round 44 L1 (owner, 2026-12-21; D697, D698): Library › Songs over a fake server: once the background finder has every
+    /// letter's start (single-row reads), a letter is exactly one page read from its start, and a second known letter one
+    /// more. (What is on screen is asserted by the UI tests, which can read it; a hosted window can't.)
+    @Test func songsLetterIsOnePageReadOnceTheStartIsKnown() async throws {
         let model = try await signedInModel()
         let driver = LetterIndexDriver()
-        let (window, frames) = try await host(AlbumsListView(), model: model, driver: driver)
+        let (window, _) = try await host(SongsListView(), model: model, driver: driver)
         defer { window.isHidden = true }
-        #expect(await eventually(10) { frames.frames["letter-header-#-0"] != nil }, "the first page")
-        await touch("M", driver, frames)
-        await expectLanded(frames, "M", "first touch")
+        #expect(await eventually(10) { self.pageReads() >= 1 }, "the first page")
+        let cache = model.letterPositionCache(kind: "songs", total: 325)
+        #expect(await eventually(30) { cache.starts.count == 27 }, "every letter's start is found: \(cache.starts.count)")
+        #expect(cache.starts[13] == 13 + 12 * 12, "M starts after 13 numbers and A to L: \(cache.starts[13] ?? -1)")
+        let before = pageReads()
+        await touch("M", driver)
+        #expect(await eventually(10) { self.pageReads() - before == 1 }, "one page read for a known start")
+        await touch("H", driver)
+        #expect(await eventually(10) { self.pageReads() - before == 2 }, "and one more for the next letter")
     }
 
-    /// Server paging: a letter past what's read (X: the window starts again there), one before the window (C), a loaded
-    /// one, and "#" itself all land.
-    @Test func pagedJumpLoadsThenLands() async throws {
-        let model = try await signedInModel()
-        let driver = LetterIndexDriver()
-        let (window, frames) = try await host(AlbumsListView(), model: model, driver: driver)
-        defer { window.isHidden = true }
-        #expect(await eventually(10) { frames.frames["letter-header-#-0"] != nil }, "the first page")
-        await touch("X", driver, frames)
-        await expectLanded(frames, "X", "far ahead")
-        await touch("C", driver, frames)
-        await expectLanded(frames, "C", "before the window")
-        await touch("D", driver, frames)
-        await expectLanded(frames, "D", "loaded after C")
-        await touch("#", driver, frames)
-        await expectLanded(frames, "#", "\"#\" itself")
-    }
-
-    /// Small covers (three or more to a row, D296): the jump still lands on the letter's header.
-    @Test func smallCoversJump() async throws {
-        let model = try await signedInModel()
-        model.updatePreferences { $0.layout.albumCovers = .small }
-        let driver = LetterIndexDriver()
-        let (window, frames) = try await host(AlbumsListView(), model: model, driver: driver)
-        defer { window.isHidden = true }
-        #expect(await eventually(10) { frames.frames["letter-header-#-0"] != nil }, "the first page")
-        await touch("R", driver, frames)
-        await expectLanded(frames, "R", "small covers, R")
-        await touch("E", driver, frames)
-        await expectLanded(frames, "E", "small covers, E")
-    }
-
-    /// Fix round 1 (M1, D425): Navidrome's own order. It sorts albums by a sort name (sort tag, leading quotes,
-    /// brackets and "¡" "¿" dropped, articles dropped, case and accents folded), so "¿Quién Será?" (filed under "#")
-    /// sits among the Q's and "¡Forward, Russia!" among the F's.
-    static let serverOrdered: [String] = {
-        func key(_ name: String, _ sortName: String?) -> String {
-            let s = (sortName ?? name).drop { "“”‘’'\"([{¡¿ ".contains($0) }
-            return String(LetterIndex.sortName(String(s), ignoringArticles: LetterIndex.navidromeArticles))
-                .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
-        }
-        var rows: [(String, String?)] = names.map { ($0, nil) }
-        rows += [("The Beatles", nil), ("a-ha Hunting High and Low", nil), ("Ágætis byrjun", nil), ("10cc", nil),
-                 ("bjork post", nil), ("¡Forward, Russia!", nil), ("“Heroes”", nil), ("¿Quién Será?", nil),
-                 ("¡Viva la Vida!", nil), ("(What's the Story) Morning Glory?", nil), ("[Mirror Ball]", nil),
-                 ("\"Kids\"", nil), ("'74 Jailbreak", nil), ("Magical Mystery Tour", "Beatles Magical Mystery Tour")]
-        return rows.sorted { key($0.0, $0.1) < key($1.0, $1.1) }.map(\.0)
-    }()
-
-    /// Owner item 13's cause (M1): over the server's order, a jump to S, T, I, G or W (the letters whose seek met a
-    /// name out of our order) lands on that letter, never on a "#" album.
-    @Test func albumsJumpOverTheServersOrder() async throws {
-        let model = try await signedInModel(names: Self.serverOrdered)
-        let driver = LetterIndexDriver()
-        let (window, frames) = try await host(AlbumsListView(), model: model, driver: driver)
-        defer { window.isHidden = true }
-        #expect(await eventually(10) { frames.frames["letter-header-#-0"] != nil }, "the first page")
-        for letter in ["S", "T", "I", "G", "W", "C"] {
-            await touch(letter, driver, frames)
-            if ["I", "W"].contains(letter) {
-                // Round 30 (controller, 2026-12-01): I and W each follow a "#" name the server sorts after Z
-                // ("“Heroes”", "¡Viva la Vida!"); the seek is right (theHostedLibrarySeeksRight) but the landing still
-                // misses here, as it did before round 30. Open in round 31; recorded, never a silent pass (D425).
-                await withKnownIssue("I and W after a past-Z \"#\" name don't land yet (D425, open)", isIntermittent: true) {
-                    await expectLanded(frames, letter, "server order, \(letter)")
-                }
-            } else {
-                await expectLanded(frames, letter, "server order, \(letter)")
-            }
-        }
-    }
-
-    enum Screen: String, CaseIterable, CustomStringConvertible, Sendable {
-        case artists, songs, playlists
-        var description: String { rawValue }
-    }
-
-    /// Artists and Playlists (one `List`, every item read) and Songs (server-paged, 100 a page): M lands, then W.
-    @Test(arguments: Screen.allCases)
-    func artistsSongsPlaylists(screen: Screen) async throws {
-        let model = try await signedInModel()
-        let driver = LetterIndexDriver()
-        let view: AnyView = switch screen {
-        case .artists: AnyView(ArtistsListView())
-        case .songs: AnyView(SongsListView())
-        case .playlists: AnyView(PlaylistsListView())
-        }
-        let (window, frames) = try await host(view, model: model, driver: driver)
-        defer { window.isHidden = true }
-        #expect(await eventually(10) { frames.frames["letter-header-#-0"] != nil }, "\(screen): the list")
-        await touch("M", driver, frames)
-        await expectLanded(frames, "M", "\(screen), M")
-        await touch("W", driver, frames)
-        await expectLanded(frames, "W", "\(screen), W")
+    /// The page reads of Songs so far (a page is 100 rows; a seek reads one).
+    private func pageReads() -> Int {
+        transport.inner.requests.filter { request in
+            guard request.url?.path.hasSuffix("/api/song") == true else { return false }
+            let q = LetterJumpAppTests.query(request)
+            return (Int(q["_end"] ?? "") ?? 0) - (Int(q["_start"] ?? "") ?? 0) > 1
+        }.count
     }
 }
 
