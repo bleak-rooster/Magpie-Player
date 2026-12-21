@@ -1,0 +1,305 @@
+import Foundation
+import Observation
+
+/// Round 44 L1 (owner, 2026-12-21; D696–D705): choosing a letter on the A–Z bar shows only the items filed under that
+/// letter, with exactly the filing rule the letter headers and seek already use (`LetterIndex`); it is a filter, not a
+/// scroll. The pure rules, shared by the phone and the TV (Browse is all the TV may link, D455):
+/// - an in-memory list's items of a letter (`items`), both "#" runs included (D225);
+/// - a server-paged list's offsets of a letter (`ranges`): from the letter's first offset to the next letter's, the last
+///   letter's to the start of what sorts after Z, and "#" the run before A and the run after Z;
+/// - where the letters start (`LetterPositionCache`, found in the background) and the paged read of one letter
+///   (`PagedLetterFilter`, the latest letter wins).
+public enum LetterFilter {
+    /// The items filed under `letter` in `sections` (the list's own runs), in list order. Synchronous and linear.
+    public static func items<Item>(_ items: [Item], letter: String, sections: [LetterIndex.Section]) -> [Item] {
+        sections.filter { $0.key == letter }.flatMap { run in items[run.range.clamped(to: items.indices)] }
+    }
+
+    /// The same without runs: one fold per item.
+    public static func items<Item>(_ items: [Item], letter: String, ignoringArticles articles: [String] = [],
+                                   name: (Item) -> String) -> [Item] {
+        items.filter { LetterIndex.key(name($0), ignoringArticles: articles) == letter }
+    }
+
+    /// The seek rank of `letter` ("A" is 1 … "Z" is 26; "#" is 0) and the rank of what sorts after Z.
+    public static let pastZ = 27
+
+    /// The seek ranks whose first offsets `ranges(for:)` needs: the letter's and the next one's (past Z after "Z"); for
+    /// "#" the first letter's and what sorts after Z.
+    public static func seekRanks(for letter: String) -> [Int] {
+        guard let rank = LetterIndex.letters.firstIndex(of: letter) else { return [] }
+        return rank == 0 ? [1, pastZ] : [rank, rank + 1]
+    }
+
+    /// A run of the server's offsets: `start` up to (not including) `end`; nil: to the end of the list.
+    public struct OffsetRange: Sendable, Equatable {
+        public var start: Int
+        public var end: Int?
+        public init(start: Int, end: Int?) { self.start = start; self.end = end }
+        public var isEmpty: Bool { end.map { $0 <= start } ?? false }
+    }
+
+    /// The offsets of `letter` in a list the server sorts, given the first offsets (`starts`, by seek rank) that
+    /// `seekRanks(for:)` names; nil while one of them isn't known. Empty ranges are dropped (a letter with nothing),
+    /// and one at or past `total` too. "#" is two runs: digits and symbols before A, other scripts after Z (D225).
+    public static func ranges(for letter: String, starts: [Int: Int], total: Int?) -> [OffsetRange]? {
+        let ranks = seekRanks(for: letter)
+        guard ranks.count == 2, let first = starts[ranks[0]], let next = starts[ranks[1]] else { return nil }
+        let raw: [OffsetRange] = letter == "#"
+            ? [OffsetRange(start: 0, end: first), OffsetRange(start: next, end: nil)]
+            : [OffsetRange(start: first, end: next)]
+        return raw.filter { range in !range.isEmpty && total.map { range.start < $0 } ?? true }
+    }
+}
+
+/// One page of a paged list read for a letter: the items from an offset, where the next read starts, and whether that
+/// was the end of the list.
+public struct LetterPage<Item: Sendable>: Sendable {
+    public var items: [Item]
+    public var next: Int
+    public var end: Bool
+    public init(items: [Item], next: Int, end: Bool) { self.items = items; self.next = next; self.end = end }
+}
+
+/// The words around a letter filter (D696): "Showing B" and "Show all", the empty and loading lines, and what
+/// VoiceOver says when a letter settles.
+public enum LetterFilterCopy {
+    public static let showAll = "Show all"
+
+    private static func words(_ letter: String) -> String { letter == "#" ? "numbers and symbols" : letter }
+    private static func startingWith(_ letter: String) -> String { letter == "#" ? "a number or symbol" : letter }
+
+    public static func showing(_ letter: String) -> String { "Showing \(words(letter))" }
+    public static func loading(_ letter: String) -> String { "Loading \(words(letter))…" }
+    public static func empty(noun: String, letter: String) -> String { "No \(noun) starting with \(startingWith(letter))" }
+
+    /// "Showing artists starting with B, 42" (the count when it is known).
+    public static func announcement(noun: String, letter: String, count: Int?) -> String {
+        let base = "Showing \(noun) starting with \(startingWith(letter))"
+        return count.map { "\(base), \($0)" } ?? base
+    }
+}
+
+/// Where each letter starts in a server-paged list's order (round 44, D697): found in the background after the first
+/// page shows, at most `maxConcurrent` seeks at once, the pressed letter first. Kept for the session by `LetterPositionStore`.
+/// A seek answers the first offset filed at or after a rank (`LetterFilter.seekRanks`); a failed one is simply not kept,
+/// so the next press asks again.
+@MainActor public final class LetterPositionCache {
+    /// What the positions are valid for: the list, the account, the library scope and how long the list is.
+    public struct Key: Hashable, Sendable {
+        public var kind: String
+        public var account: String
+        public var scope: String
+        public var total: Int?
+        public init(kind: String, account: String, scope: String, total: Int?) {
+            self.kind = kind; self.account = account; self.scope = scope; self.total = total
+        }
+    }
+
+    public let key: Key
+    public let maxConcurrent: Int
+    public private(set) var starts: [Int: Int] = [:]
+    private let seek: @Sendable (Int) async throws -> Int
+    private var pending: [Int] = []
+    private var inFlight: Set<Int> = []
+    private var tasks: [Int: Task<Void, Never>] = [:]
+    private var waiters: [Int: [CheckedContinuation<Int?, Never>]] = [:]
+
+    public init(key: Key, maxConcurrent: Int = 4, seek: @escaping @Sendable (Int) async throws -> Int) {
+        self.key = key; self.maxConcurrent = max(1, maxConcurrent); self.seek = seek
+    }
+
+    /// Looks for every letter's start, A first, in the background.
+    public func scanAll() {
+        for rank in 1...LetterFilter.pastZ where starts[rank] == nil && !inFlight.contains(rank) && !pending.contains(rank) {
+            pending.append(rank)
+        }
+        pump()
+    }
+
+    /// Puts `ranks` at the front of the queue (the pressed letter's), without waiting.
+    public func prioritise(_ ranks: [Int]) {
+        let wanted = ranks.filter { starts[$0] == nil && !inFlight.contains($0) }
+        pending.removeAll { wanted.contains($0) }
+        pending.insert(contentsOf: wanted, at: 0)
+        pump()
+    }
+
+    /// The first offset of `rank`: at once when known, else when its seek ends (nil when it failed or was cancelled).
+    public func start(of rank: Int) async -> Int? {
+        if let known = starts[rank] { return known }
+        prioritise([rank])
+        if let known = starts[rank] { return known }
+        return await withCheckedContinuation { continuation in
+            waiters[rank, default: []].append(continuation)
+            pump()
+        }
+    }
+
+    /// Stops looking (the screen went away); answers anyone waiting with nil.
+    public func cancel() {
+        pending = []
+        for task in tasks.values { task.cancel() }
+        for (_, list) in waiters { for c in list { c.resume(returning: nil) } }
+        waiters = [:]
+    }
+
+    private func pump() {
+        while inFlight.count < maxConcurrent, !pending.isEmpty {
+            let rank = pending.removeFirst()
+            guard starts[rank] == nil, !inFlight.contains(rank) else { continue }
+            inFlight.insert(rank)
+            tasks[rank] = Task { [seek] in
+                let found = try? await seek(rank)
+                self.finish(rank, found)
+            }
+        }
+    }
+
+    private func finish(_ rank: Int, _ found: Int?) {
+        inFlight.remove(rank)
+        tasks[rank] = nil
+        if let found { starts[rank] = found }
+        for c in waiters.removeValue(forKey: rank) ?? [] { c.resume(returning: found) }
+        pump()
+    }
+}
+
+/// The session's position caches, one per `LetterPositionCache.Key` (round 44, D697): a list of another account, scope
+/// or length never reads another's positions. Bounded, so a long session never grows it.
+@MainActor public final class LetterPositionStore {
+    private var caches: [LetterPositionCache.Key: LetterPositionCache] = [:]
+    private var order: [LetterPositionCache.Key] = []
+    private let limit: Int
+
+    public init(limit: Int = 8) { self.limit = max(1, limit) }
+
+    public func cache(for key: LetterPositionCache.Key, make: () -> LetterPositionCache) -> LetterPositionCache {
+        if let existing = caches[key] { return existing }
+        let made = make()
+        caches[key] = made
+        order.append(key)
+        while order.count > limit { caches.removeValue(forKey: order.removeFirst())?.cancel() }
+        return made
+    }
+
+    /// Sign-out or an account switch: nothing found is kept.
+    public func removeAll() {
+        for cache in caches.values { cache.cancel() }
+        caches = [:]; order = []
+    }
+}
+
+/// One letter of a server-paged list, read within its offsets and nothing else (round 44, D698): the pressed letter's
+/// start (and the next letter's) from the cache, then one page read from there, then more on demand, stopping at the
+/// letter's end. Rows not filed under the letter (the server's own sort names put "¡Forward" among the F's, D425) are
+/// left out. The latest letter wins: choosing another cancels the read and drops a late answer.
+@MainActor @Observable public final class PagedLetterFilter<Item: Sendable> {
+    public enum Phase: Equatable, Sendable { case idle, loading, ready, failed }
+
+    public private(set) var letter: String?
+    public private(set) var items: [Item] = []
+    public private(set) var phase: Phase = .idle
+    public private(set) var failure: (any Error)?
+    public private(set) var loadingMore = false
+    /// More of this letter can be read.
+    public private(set) var canLoadMore = false
+
+    @ObservationIgnored private let cache: LetterPositionCache
+    @ObservationIgnored private let articles: [String]
+    @ObservationIgnored private let name: (Item) -> String
+    @ObservationIgnored private let id: (Item) -> String
+    @ObservationIgnored private let read: @Sendable (Int) async throws -> LetterPage<Item>
+    @ObservationIgnored private var token = 0
+    @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var ranges: [LetterFilter.OffsetRange] = []
+    @ObservationIgnored private var rangeIndex = 0
+    @ObservationIgnored private var cursor = 0
+
+    public init(cache: LetterPositionCache, articles: [String], name: @escaping (Item) -> String,
+                id: @escaping (Item) -> String, read: @escaping @Sendable (Int) async throws -> LetterPage<Item>) {
+        self.cache = cache; self.articles = articles; self.name = name; self.id = id; self.read = read
+    }
+
+    /// Shows only `letter`: at once empty and loading, then its first page. The latest choice wins.
+    @discardableResult
+    public func choose(_ letter: String) -> Task<Void, Never> {
+        token += 1
+        let mine = token
+        task?.cancel()
+        self.letter = letter
+        items = []; phase = .loading; failure = nil; canLoadMore = false; loadingMore = false
+        ranges = []; rangeIndex = 0
+        let work = Task { await self.run(letter, mine) }
+        task = work
+        return work
+    }
+
+    /// Back to everything.
+    public func clear() {
+        token += 1
+        task?.cancel(); task = nil
+        letter = nil; items = []; phase = .idle; failure = nil; canLoadMore = false; loadingMore = false
+        ranges = []
+    }
+
+    /// The next page of the letter, when the last row appears. Stops at the letter's end.
+    public func loadMore() async {
+        guard canLoadMore, !loadingMore, phase == .ready else { return }
+        let mine = token
+        loadingMore = true
+        defer { if mine == token { loadingMore = false } }
+        await fill(mine, minimum: 1)
+    }
+
+    private func run(_ letter: String, _ mine: Int) async {
+        let wanted = LetterFilter.seekRanks(for: letter)
+        cache.prioritise(wanted)
+        var starts: [Int: Int] = [:]
+        for rank in wanted {
+            guard let value = await cache.start(of: rank) else {
+                guard mine == token else { return }
+                failure = URLError(.cannotFindHost); phase = .failed
+                return
+            }
+            starts[rank] = value
+        }
+        guard mine == token, let found = LetterFilter.ranges(for: letter, starts: starts, total: cache.key.total) else { return }
+        ranges = found; rangeIndex = 0; cursor = found.first?.start ?? 0
+        guard !found.isEmpty else { phase = .ready; return }
+        canLoadMore = true
+        await fill(mine, minimum: 1)
+        if mine == token, phase == .loading { phase = .ready }
+    }
+
+    /// Reads pages until `minimum` rows of the letter have been added or its offsets are used up.
+    private func fill(_ mine: Int, minimum: Int) async {
+        var added = 0
+        while added < minimum, rangeIndex < ranges.count {
+            let range = ranges[rangeIndex]
+            do {
+                let page = try await read(cursor)
+                guard mine == token, !Task.isCancelled else { return }
+                let room = range.end.map { max(0, $0 - cursor) } ?? page.items.count
+                let kept = page.items.prefix(room).filter { LetterIndex.key(name($0), ignoringArticles: articles) == letter }
+                let known = Set(items.map(id))
+                let fresh = kept.filter { !known.contains(id($0)) }
+                items += fresh
+                added += fresh.count
+                cursor = page.next
+                let ended = page.end || (range.end.map { cursor >= $0 } ?? false) || page.items.isEmpty
+                if ended {
+                    rangeIndex += 1
+                    if rangeIndex < ranges.count { cursor = ranges[rangeIndex].start }
+                }
+                phase = .ready
+            } catch {
+                guard mine == token, !Task.isCancelled else { return }
+                if items.isEmpty { failure = error; phase = .failed } else { failure = error }
+                canLoadMore = true
+                return
+            }
+        }
+        if mine == token { canLoadMore = rangeIndex < ranges.count }
+    }
+}
