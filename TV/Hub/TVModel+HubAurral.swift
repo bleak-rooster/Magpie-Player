@@ -15,18 +15,34 @@ enum TVDiscoverHubState: Equatable {
 }
 
 extension TVModel {
-    /// Discover's state through a Magpie server when Aurral can't be read through it; nil signed in directly, with an
-    /// Aurral library, or while Aurral is read through the server.
+    /// Discover's state through a Magpie server when Aurral can't be read through it (D707); nil signed in directly,
+    /// with an Aurral library, or while Aurral is read through the server (Discover then reads as ever). Aurral is set
+    /// up only from the account answer (`useAccount`), so before that answer Discover waits, an answer that couldn't
+    /// be read is "isn't answering", and one without Aurral ready says to set it up there (D680), never "Connect
+    /// Aurral in Settings › Aurral": Settings has no Aurral form in this mode.
     var discoverHubState: TVDiscoverHubState? {
-        nil
+        guard hubMode != nil, session?.source == .navidrome, !aurral.isThroughHub else { return nil }
+        if hubState.services.isEmpty { return hubState.accountUnread ? .unreachable : .waiting }
+        return .setUpThere
     }
 
-    /// Discover's line when Aurral asks to sign in again.
-    var discoverSignInAgainLine: String { TVDiscoverCopy.signInAgain }
+    /// Discover's line when Aurral asks to sign in again: through the server, its Aurral sign-in is the server's to
+    /// fix (D707); directly, Settings › Aurral's.
+    var discoverSignInAgainLine: String { aurral.isThroughHub ? TVHubCopy.setUpThere : TVDiscoverCopy.signInAgain }
 
     /// Discover's heading when Aurral asks to sign in again before anything was read.
-    var discoverSignInAgainTitle: String { TVDiscoverCopy.signInAgainTitle }
+    var discoverSignInAgainTitle: String {
+        aurral.isThroughHub ? TVDiscoverCopy.notConnectedTitle : TVDiscoverCopy.signInAgainTitle
+    }
 
-    /// Whose playlists are Yours (Playlists' All / Yours).
-    var playlistOwnerName: String { session?.credentials.username ?? "" }
+    /// Settings' Aurral row through the server: the account answer's state, unless the server's Aurral sign-in was
+    /// refused since (then not ready: "Set this up on your Magpie server.", as Discover says, D707).
+    var hubAurralRowState: HubServiceState? {
+        aurral.isThroughHub && aurral.state == .needsSignIn ? .signInRefused : hubState.services[.aurral]
+    }
+
+    /// Whose playlists are Yours (Playlists' All / Yours, D708): the music library's own user. Through a Magpie server
+    /// that is the account answer's upstream name, as Discover's owner already is (`discover.navidromeUsername`), not
+    /// the Magpie username the library session signs in with.
+    var playlistOwnerName: String { hubState.saved?.library?.username ?? session?.credentials.username ?? "" }
 }

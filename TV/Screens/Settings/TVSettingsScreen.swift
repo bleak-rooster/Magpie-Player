@@ -39,7 +39,7 @@ struct TVSettingsScreen: View {
                     // Round 33 A1 (owner, 2026-12-08, R4; D514): Aurral beside Navidrome (an Aurral library isn't on
                     // the TV this round: no row there, so nothing is dead).
                     if model.hubMode != nil, model.session?.source == .navidrome {   // Round 43 I4 (D680)
-                        TVHubServiceRow(title: TVDiscoverCopy.settingsTitle, state: model.hubState.services[.aurral])
+                        TVHubServiceRow(title: TVDiscoverCopy.settingsTitle, state: model.hubAurralRowState)   // Round 44 T1
                             .accessibilityIdentifier("tv-settings-aurral-hub")
                     } else if model.session?.source == .navidrome {
                         NavigationLink { TVAurralScreen() } label: {

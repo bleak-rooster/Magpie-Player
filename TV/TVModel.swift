@@ -68,7 +68,9 @@ final class TVModel {
         self.defaults = defaults
         consent = PlainHTTPConsent(defaults: defaults)
         // Round 33 A1 (D514): the TV's own Keychain (beside the music server's sign-in) and the TV's own transport.
-        aurral = TVAurral(store: aurralStore ?? (store as? TVAurralStoring) ?? TVMemoryAurralStore(), transport: transport,
+        // Round 44 T1 (owner, 2026-12-21; D706): `hub`, the TV's one transport (D521), never the bare `transport` this
+        // init was handed: through a Magpie server, Aurral's requests must carry the device's bearer like the library's.
+        aurral = TVAurral(store: aurralStore ?? (store as? TVAurralStoring) ?? TVMemoryAurralStore(), transport: hub,
                           consent: consent, defaults: defaults)
         discover = TVDiscoverModel(aurral: aurral, defaults: defaults)
         // Round 33 A1 end

@@ -36,6 +36,32 @@ import TVCore
         #expect(fake.hubCalls.contains("POST /hub/aurral/api/auth/login"))
         #expect(fake.hubCalls.contains("GET /hub/aurral/api/playlists/status"))
         #expect(aurralCallsCarryTheBearer(fake))
+        #expect(model.hubAurralRowState == .ready)
+    }
+
+    /// The phone as the oracle (D706): its Aurral through the server is `AurralConnection(base: <hub>/hub/aurral,
+    /// username: the Magpie username, password: HubPlaceholders.aurralPassword, login: nil)` on its `HubTransport`
+    /// (`App/Hub/AppModel+HubServices.swift`, pinned by `HubModeWiringTests.aurralLibraryWhenNoNavidrome`). The TV's
+    /// requests have the same shape: the same URLs under `/hub/aurral`, the placeholder login in the body, the device's
+    /// bearer in place of Aurral's own token, `X-Magpie-Client` on the POST, and nothing off the read-only allow-list.
+    @Test func theTVsRequestsAreThePhonesShape() async throws {
+        let fake = TVFakeHub(direct: .init(songs: TVFakeHub.songs), hub: .init(songs: TVFakeHub.songs))
+        fake.setAurral(state: "ready")
+        let model = TVModel(store: tvHubStore(), transport: fake, defaults: tvHubDefaults())
+        _ = try await model.connectHub(tvHubForm)
+        await model.discover.refresh(force: true)
+        let calls = fake.requests.filter { $0.url?.path.hasPrefix("/hub/aurral/") == true }
+        let login = try #require(calls.first { $0.url?.path == "/hub/aurral/api/auth/login" })
+        #expect(login.url?.absoluteString == "https://music.example/hub/aurral/api/auth/login")
+        #expect(login.httpMethod == "POST" && login.value(forHTTPHeaderField: "X-Magpie-Client") == "1")
+        let body = try #require(login.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: String] })
+        #expect(body == ["username": "jordan", "password": HubPlaceholders.aurralPassword])
+        let status = try #require(calls.first { $0.url?.path == "/hub/aurral/api/playlists/status" })
+        #expect(status.url?.absoluteString == "https://music.example/hub/aurral/api/playlists/status")
+        #expect(status.value(forHTTPHeaderField: "Authorization") == "Bearer \(TVFakeHub.deviceToken)")
+        #expect(!calls.contains { ($0.allHTTPHeaderFields ?? [:]).values.contains { $0.contains(HubPlaceholders.session) } })
+        let allowed = Set(TVAurralReadOnlyTransport.allowed.map { "\($0.method) /hub/aurral/\($0.path)" })
+        #expect(calls.allSatisfy { allowed.contains("\($0.httpMethod ?? "GET") \($0.url?.path ?? "")") })
     }
 
     /// The owner's case: signed in directly, then moved to the server. Discover reads Aurral through it at once, and
@@ -68,6 +94,7 @@ import TVCore
         #expect(try await model.connectHub(tvHubForm) == .signedIn)
         #expect(!model.aurral.isThroughHub && !model.discover.isActive)
         #expect(model.discoverHubState == .setUpThere)
+        #expect(model.hubAurralRowState == .notSetUp)
         #expect(!fake.hubCalls.contains { $0.hasPrefix("GET /hub/aurral") || $0.hasPrefix("POST /hub/aurral") })
     }
 
@@ -83,6 +110,7 @@ import TVCore
         #expect(model.discover.needsSignInOnly)
         #expect(model.discoverSignInAgainLine == TVHubCopy.setUpThere)
         #expect(model.discoverSignInAgainTitle == TVDiscoverCopy.notConnectedTitle)
+        #expect(model.hubAurralRowState == .signInRefused)   // Settings' row: "Set this up on your Magpie server."
     }
 
     /// A relaunch before the account answer is in: Discover waits; an answer that can't be read says Discover isn't
