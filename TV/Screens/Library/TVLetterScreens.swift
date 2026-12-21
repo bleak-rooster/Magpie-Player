@@ -13,12 +13,14 @@ struct TVLetterRail: View {
     var selected: String?
     var clear: (() -> Void)?
     let pick: (String) -> Void
+    @FocusState private var focused: String?
 
     var body: some View {
         ScrollView {
             VStack(spacing: 2) {
                 if selected != nil, let clear {
-                    Button { clear() } label: {
+                    // Round 44 L1 fix round 1 (M4): after Show all, focus is on the rail's first letter, not lost.
+                    Button { clear(); focused = "#" } label: {
                         Text(TVLetterRule.showAll).font(.caption.weight(.semibold)).frame(width: 80, height: 36)
                     }
                     .buttonStyle(.borderless)
@@ -35,6 +37,7 @@ struct TVLetterRail: View {
                     .buttonStyle(.borderless)
                     .accessibilityLabel(TVLetterRule.label(letter))
                     .accessibilityAddTraits(letter == selected ? .isSelected : [])
+                    .focused($focused, equals: letter)
                     .accessibilityIdentifier("tv-rail-\(letter)")
                 }
             }

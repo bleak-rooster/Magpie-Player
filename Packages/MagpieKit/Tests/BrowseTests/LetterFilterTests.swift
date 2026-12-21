@@ -172,6 +172,68 @@ import Browse
         #expect(filter.letter == "Q" && filter.items.isEmpty && filter.phase == .ready)
     }
 
+    // MARK: - Fix round 1
+
+    @MainActor @Test func positionStore_dropsACacheOlderThanFiveMinutes() {
+        let clock = Clock()
+        let store = LetterPositionStore(lifetime: 300, now: { clock.now })
+        let key = LetterPositionCache.Key(kind: "albums", account: "a", scope: "", total: nil)
+        let seek: @Sendable (Int) async throws -> Int = { $0 }
+        let first = store.cache(for: key) { LetterPositionCache(key: key, seek: seek) }
+        clock.now += 299
+        #expect(store.cache(for: key) { LetterPositionCache(key: key, seek: seek) } === first, "still fresh at 299 s")
+        clock.now += 2
+        let second = store.cache(for: key) { LetterPositionCache(key: key, seek: seek) }
+        #expect(second !== first, "301 s old: found again")
+        clock.now += 100
+        #expect(store.cache(for: key) { LetterPositionCache(key: key, seek: seek) } === second, "age counts from when it was made")
+    }
+
+    @MainActor @Test func pagedFilter_droppedRowsForgetThePositions() async {
+        let clock = Clock()
+        let store = LetterPositionStore(now: { clock.now })
+        let key = LetterPositionCache.Key(kind: "t", account: "a", scope: "", total: 40)
+        // Starts say B is 0..<20 but the page holds a C among them: the positions are stale.
+        let seek: @Sendable (Int) async throws -> Int = { $0 == 1 ? 100 : ($0 == 2 ? 0 : ($0 == 3 ? 20 : 40)) }
+        let cache = store.cache(for: key) { LetterPositionCache(key: key, seek: seek) }
+        let filter = PagedLetterFilter<String>(cache: cache, articles: [], name: { $0 }, id: { $0 }) { offset in
+            LetterPage(items: (0..<20).map { $0 == 5 ? "Cat" : "B \($0)" }, next: 20, end: false)
+        }
+        await filter.choose("B").value
+        #expect(filter.items.count == 19)
+        #expect(cache.starts.isEmpty, "the positions were forgotten")
+        let fresh = store.cache(for: key) { LetterPositionCache(key: key, seek: seek) }
+        #expect(fresh !== cache, "and the store makes a new cache")
+    }
+
+    @MainActor @Test func pagedFilter_unknownLetterFailsNeverLoadsForever() async {
+        let cache = LetterPositionCache(key: .init(kind: "t", account: "a", scope: "", total: 1)) { _ in 0 }
+        let filter = PagedLetterFilter<String>(cache: cache, articles: [], name: { $0 }, id: { $0 }) { _ in
+            LetterPage(items: [], next: 0, end: true)
+        }
+        await filter.choose("?").value
+        #expect(filter.phase == .failed)
+    }
+
+    @MainActor @Test func pagedFilter_leavingCancelsAndComingBackResumes() async {
+        let gate = PageGate()
+        let names = (0..<60).map { "A \($0)" }
+        let cache = LetterPositionCache(key: .init(kind: "t", account: "a", scope: "", total: 60)) { $0 == 1 ? 0 : 60 }
+        let filter = PagedLetterFilter<String>(cache: cache, articles: [], name: { $0 }, id: { $0 }) { offset in
+            await gate.read(offset, names: names)
+        }
+        let work = filter.choose("A")
+        #expect(await eventually { await gate.waiting == 1 })
+        filter.suspend()
+        await gate.releaseAll()   // the held read answers late; its page is dropped
+        await work.value
+        #expect(filter.letter == "A" && filter.phase != .ready && filter.items.isEmpty, "kept the letter, stopped the work")
+        filter.resume()
+        #expect(await eventually { await gate.waiting == 1 }, "reads again")
+        await gate.releaseAll()
+        #expect(await eventually { filter.phase == .ready && filter.items.count == 60 })
+    }
+
     // MARK: - Copy
 
     @Test func letterFilterCopy_isPlain() {
@@ -214,6 +276,8 @@ private actor PageGate {
     func releaseLast() { held.popLast()?.resume() }
     func releaseAll() { let all = held; held = []; for c in all { c.resume() } }
 }
+
+private final class Clock: @unchecked Sendable { var now = Date(timeIntervalSince1970: 1_000_000) }
 
 private actor Counter { var n = 0; func bump() { n += 1 } }
 

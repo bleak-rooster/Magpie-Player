@@ -136,6 +136,17 @@ public enum LetterFilterCopy {
         }
     }
 
+    /// Round 44 L1 fix round 1 (I2; D697): set by the store, so a cache found wrong is also forgotten there.
+    var onStale: (() -> Void)?
+
+    /// The positions turned out wrong (a page held rows of another letter): forget them and the store's copy, so the
+    /// next press finds them again.
+    public func invalidate() {
+        starts = [:]
+        cancel()
+        onStale?()
+    }
+
     /// Stops looking (the screen went away); answers anyone waiting with nil.
     public func cancel() {
         pending = []
@@ -168,24 +179,42 @@ public enum LetterFilterCopy {
 /// The session's position caches, one per `LetterPositionCache.Key` (round 44, D697): a list of another account, scope
 /// or length never reads another's positions. Bounded, so a long session never grows it.
 @MainActor public final class LetterPositionStore {
-    private var caches: [LetterPositionCache.Key: LetterPositionCache] = [:]
+    private var caches: [LetterPositionCache.Key: (cache: LetterPositionCache, made: Date)] = [:]
     private var order: [LetterPositionCache.Key] = []
     private let limit: Int
+    private let lifetime: TimeInterval
+    private let now: () -> Date
 
-    public init(limit: Int = 8) { self.limit = max(1, limit) }
+    /// Round 44 L1 fix round 1 (I2; D697): a cache older than `lifetime` (5 minutes, as the web's W654) is found again,
+    /// so a rescan on the server never leaves positions stale for a whole session. `now` is injectable for tests.
+    public init(limit: Int = 8, lifetime: TimeInterval = 300, now: @escaping () -> Date = { Date() }) {
+        self.limit = max(1, limit); self.lifetime = lifetime; self.now = now
+    }
 
     public func cache(for key: LetterPositionCache.Key, make: () -> LetterPositionCache) -> LetterPositionCache {
-        if let existing = caches[key] { return existing }
+        if let existing = caches[key] {
+            if now().timeIntervalSince(existing.made) <= lifetime { return existing.cache }
+            forget(key)
+        }
         let made = make()
-        caches[key] = made
+        made.onStale = { [weak self, weak made] in
+            guard let self, let made, self.caches[key]?.cache === made else { return }
+            self.forget(key)
+        }
+        caches[key] = (made, now())
         order.append(key)
-        while order.count > limit { caches.removeValue(forKey: order.removeFirst())?.cancel() }
+        while order.count > limit { forget(order[0]) }
         return made
+    }
+
+    private func forget(_ key: LetterPositionCache.Key) {
+        caches.removeValue(forKey: key)?.cache.cancel()
+        order.removeAll { $0 == key }
     }
 
     /// Sign-out or an account switch: nothing found is kept.
     public func removeAll() {
-        for cache in caches.values { cache.cancel() }
+        for entry in caches.values { entry.cache.cancel() }
         caches = [:]; order = []
     }
 }
@@ -238,6 +267,22 @@ public enum LetterFilterCopy {
     /// Looks for every letter's start in the background (the first page is showing).
     public func startScanning() { cache.scanAll() }
 
+    /// The screen went away (an item opened, another tab): stop reading and seeking, keep the letter.
+    public func suspend() {
+        guard letter != nil else { return }
+        token += 1
+        task?.cancel(); task = nil
+        cache.cancel()
+        loadingMore = false
+        if phase != .ready { phase = .idle }
+    }
+
+    /// The screen is back: a letter still waiting for its first page reads it again.
+    public func resume() {
+        guard let letter, phase != .ready else { return }
+        choose(letter)
+    }
+
     /// Back to everything.
     public func clear() {
         token += 1
@@ -267,7 +312,12 @@ public enum LetterFilterCopy {
             }
             starts[rank] = value
         }
-        guard mine == token, let found = LetterFilter.ranges(for: letter, starts: starts, total: cache.key.total) else { return }
+        guard mine == token else { return }
+        guard let found = LetterFilter.ranges(for: letter, starts: starts, total: cache.key.total) else {
+            phase = .failed   // never loading for ever (a letter with no seek ranks)
+            failure = URLError(.badURL)
+            return
+        }
         ranges = found; rangeIndex = 0; cursor = found.first?.start ?? 0
         guard !found.isEmpty else { phase = .ready; return }
         canLoadMore = true
@@ -284,7 +334,10 @@ public enum LetterFilterCopy {
                 let page = try await read(cursor)
                 guard mine == token, !Task.isCancelled else { return }
                 let room = range.end.map { max(0, $0 - cursor) } ?? page.items.count
-                let kept = page.items.prefix(room).filter { LetterIndex.key(name($0), ignoringArticles: articles) == letter }
+                let inRange = page.items.prefix(room)
+                let kept = inRange.filter { LetterIndex.key(name($0), ignoringArticles: articles) == letter }
+                // Round 44 L1 fix round 1 (I2): rows of another letter inside the range: the positions are stale.
+                let stale = kept.count < inRange.count
                 let known = Set(items.map(id))
                 let fresh = kept.filter { !known.contains(id($0)) }
                 items += fresh
@@ -296,6 +349,7 @@ public enum LetterFilterCopy {
                     if rangeIndex < ranges.count { cursor = ranges[rangeIndex].start }
                 }
                 phase = .ready
+                if stale { cache.invalidate() }
             } catch {
                 guard mine == token, !Task.isCancelled else { return }
                 if items.isEmpty { failure = error; phase = .failed } else { failure = error }

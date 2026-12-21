@@ -3,6 +3,7 @@ import MagpieCore
 import MagpieTestSupport
 import NavidromeKit
 import Playback
+import Search
 import Testing
 @testable import Magpie
 
@@ -75,6 +76,26 @@ private let loginJSON = Data(#"""
         // A record's count (a page read online) wins over the count saved with the songs.
         try await record(model, "al-whole", count: 5, songs: whole)
         #expect(await shown(model, completeOnly: true) == ["al-part"], "the album has grown on the server: 2 of 5")
+    }
+
+    /// Round 44 L1 fix round 1 (M5; D696): a letter over Downloads › Albums filters the list the switch shows, with the
+    /// runs of that same list: with "Only complete albums" on, "A" keeps only the complete albums and "B" has none.
+    @Test func letterFilterFollowsTheCompleteOnlySwitch() async throws {
+        let model = try await signedIn()
+        let whole = (1...2).map { Self.song("w\($0)", album: "al-whole", track: $0) }
+        model.download(whole, reason: .album("al-whole"))
+        model.download([Self.song("o1", album: "al-one", track: 1)], reason: .song)
+        await model.downloads!.settled()
+        let catalog = await model.offlineCatalog
+        for completeOnly in [false, true] {
+            let albums = model.downloadedAlbums(in: catalog, completeOnly: completeOnly)
+            let sections = LetterIndex.sections(albums) { $0.name }
+            let a = LetterFilteredList.shown(albums, letter: "A", sections: sections).map(\.id)
+            #expect(a.sorted() == albums.map(\.id).sorted(), "every name starts with A")
+            #expect(a.count == (completeOnly ? 1 : 2))
+            #expect(LetterFilteredList.shown(albums, letter: "B", sections: sections).isEmpty)
+            #expect(LetterFilteredList.shown(albums, letter: nil, sections: sections).count == albums.count)
+        }
     }
 
     /// Count unknown (downloads from builds 8–9): complete while downloaded as an album and no song of it only cached.

@@ -228,6 +228,9 @@ struct LetterIndexOverlay: ViewModifier {
     let onSelect: (String) -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.letterIndexCovered) private var covered
+    /// Round 44 L1 fix round 1 (I1; D696): every tab's stack stays alive, so leaving for another tab ends the filter here.
+    /// Optional: a screen hosted without the tabs (tests) has none.
+    @Environment(TabNavigator.self) private var navigator: TabNavigator?
     @State private var size = CGSize(width: 0, height: CGFloat.infinity)
     @State private var bubble = LetterBubbleState()
 
@@ -266,6 +269,7 @@ struct LetterIndexOverlay: ViewModifier {
                 }
             }
             .overlay { LetterBubble(state: bubble) }
+            .onChange(of: navigator?.tab) { if selected != nil { filter?.clear() } }
             .onChange(of: covered) { _, nowCovered in if nowCovered, selected != nil { filter?.clear() } }
     }
 }

@@ -151,6 +151,19 @@ final class LetterIndexUITests: XCTestCase {
         expectShowing("Q", in: app)
     }
 
+    /// Round 44 L1 fix round 1 (I1; D696): leaving for another tab ends the filter (every tab's stack stays alive).
+    @MainActor func testLeavingForAnotherTabEndsTheFilter() throws {
+        let app = try openAlbums()
+        tap("M", in: app)
+        expectOnly("M", in: app, "M")
+        let home = app.tabBars.buttons["Home"].exists ? app.tabBars.buttons["Home"] : app.buttons.matching(identifier: "Home").firstMatch
+        let library = app.tabBars.buttons["Library"].exists ? app.tabBars.buttons["Library"] : app.buttons.matching(identifier: "Library").firstMatch
+        home.tap()
+        library.tap()
+        XCTAssertTrue(app.buttons["album-0"].waitForExistence(timeout: 10), "the whole list after another tab")
+        XCTAssertFalse(app.buttons["letter-filter-show-all"].exists, "no filter bar")
+    }
+
     /// The finger dragged along the bar changes the letter live: the list is the last letter's when it lifts.
     @MainActor func testDragAlongTheBarFiltersLive() throws {
         let app = try openAlbums()

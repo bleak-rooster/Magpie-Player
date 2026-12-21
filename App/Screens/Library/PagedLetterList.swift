@@ -13,6 +13,9 @@ struct PagedRead<Item> {
 
 extension PagedRead: Sendable where Item: Sendable {}
 
+/// Round 44 L1 fix round 1 (M7): the Library screens no longer jump with this (a letter filters, `PagedLetterFilter`, D696–D698);
+/// the car's paged lists and their tests still do, so it stays.
+///
 /// A server-paged A–Z list (Library › Songs and Albums) as a window of server offsets, so the letter index (P2) can
 /// jump anywhere without reading everything before it:
 /// - a letter already loaded scrolls there;

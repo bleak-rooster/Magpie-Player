@@ -214,6 +214,9 @@ struct AlbumsListView: View {
             }
         }
         .magpieScreen()
+        // Round 44 L1 fix round 1 (M1): leaving stops the letter's read and the seeks; coming back picks them up again.
+        .onDisappear { letterFilter?.suspend() }
+        .onAppear { letterFilter?.resume() }
         .task {
             if search == nil { search = model.kindSearchModel(.albums) }
             if list == nil {
