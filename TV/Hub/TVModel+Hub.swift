@@ -38,6 +38,8 @@ final class TVHubState {
     fileprivate(set) var pending: TVHubSignedIn?
     /// The server's account answer offers no library for this user any more: Settings says to set it up there.
     fileprivate(set) var libraryMissing = false
+    /// Round 44 T1 (D707): the last account answer couldn't be read (a launch offline, or the server busy).
+    fileprivate(set) var accountUnread = false
 
     init() {}
 }
@@ -207,6 +209,7 @@ extension TVModel {
             hubSignedOut()
         } catch {
             // Unreachable or busy: the library opened from the kept item; reads say so on their own screens.
+            if hubState.saved?.deviceToken == saved.deviceToken { hubState.accountUnread = true }   // Round 44 T1 (D707)
         }
     }
 
@@ -221,6 +224,7 @@ extension TVModel {
         hubState.saved = nil
         hubState.services = [:]
         hubState.libraryMissing = false
+        hubState.accountUnread = false   // Round 44 T1
         hubState.prefill = TVHubPrefill(address: saved.base.absoluteString, username: saved.username)
         hubState.notice = TVHubCopy.signedOut
         aurral.suspend()
@@ -287,6 +291,7 @@ extension TVModel {
     private func useAccount(_ account: HubMe) {
         guard var saved = hubState.saved else { return }
         hubState.services = account.services.mapValues(\.state)
+        hubState.accountUnread = false   // Round 44 T1 (D707)
         if let library = TVHubLibrary.choose(account) {
             hubState.libraryMissing = false
             if library != saved.library {
@@ -322,6 +327,7 @@ extension TVModel {
         hubState.saved = nil
         hubState.services = [:]
         hubState.libraryMissing = false
+        hubState.accountUnread = false   // Round 44 T1
         aurral.suspend()
     }
 

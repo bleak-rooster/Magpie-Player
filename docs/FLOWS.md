@@ -821,10 +821,17 @@ account it tells Aurral's Navidrome playlists apart by the phone's rules (`TVDis
   again: what was read stays. An Aurral library on the TV: Discover isn't available. Aurral 2.13: no step 0, the name
   rules only; another user's "<owner> - <name>" copy is claimed by its prefix, and a bare name you share with them is
   your tile (above).
+- **Through a Magpie server** (round 44, D706–D708). Aurral is read at `<hub>/hub/aurral` with the placeholder login,
+  set up from the server's account answer, exactly as the phone's (`AurralConnection(base: <hub>/hub/aurral, password:
+  "magpie-hub", login: nil)`), on the TV's one transport, so every request carries the device's bearer. Before the
+  account answer Discover waits; an answer that couldn't be read says Discover isn't answering (Try Again reads it
+  again); Aurral not ready for this user there, or its sign-in refused there, says "Set this up on your Magpie server."
+  on Discover and on Settings' Aurral row (Settings has no Aurral form in this mode). Yours on Playlists is the music
+  library's own user from the account answer, not the Magpie username.
 
 Code: `TVCore/Discover/TVDiscoverSplit.swift`, `TVDiscoverOneVersion.swift`, `TVDiscoverEvidence.swift`,
 `TV/Aurral/TVDiscoverModel.swift`, `TV/Aurral/TVAurral.swift`, `TV/Screens/Discover/TVDiscoverScreen.swift`,
-`AurralKit/DiscoverRules+OneVersion.swift`
+`AurralKit/DiscoverRules+OneVersion.swift`, `TV/Hub/TVModel+HubAurral.swift`
 
 ### o. Shuffle and Repeat are remembered (round 42, D630–D638)
 

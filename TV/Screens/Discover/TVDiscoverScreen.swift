@@ -27,18 +27,20 @@ struct TVDiscoverScreen: View {
                         TVEmptyView(title: TVDiscoverCopy.aurralLibraryTitle, line: TVDiscoverCopy.aurralLibraryLine,
                                     symbol: "sparkles")
                             .accessibilityIdentifier("tv-discover-aurral-library")
+                    } else if let hub = model.discoverHubState {   // Round 44 T1 (D707): through a Magpie server
+                        hubContent(hub)
                     } else if !discover.isActive {
                         TVEmptyView(title: TVDiscoverCopy.notConnectedTitle, line: TVDiscoverCopy.notConnectedLine,
                                     symbol: "sparkles")
                             .accessibilityIdentifier("tv-discover-not-connected")
                     } else if discover.needsSignInOnly {
-                        TVEmptyView(title: TVDiscoverCopy.signInAgainTitle, line: TVDiscoverCopy.signInAgain,
+                        TVEmptyView(title: model.discoverSignInAgainTitle, line: model.discoverSignInAgainLine,   // Round 44 T1
                                     symbol: "person.crop.circle.badge.exclamationmark")
                             .accessibilityIdentifier("tv-discover-sign-in-again")
                     } else {
                         if discover.phase == .loaded { showPicker }   // Round 34 D1; fix round 1 (F8): only with a list
                         if model.aurral.state == .needsSignIn {
-                            Label(TVDiscoverCopy.signInAgain, systemImage: "person.crop.circle.badge.exclamationmark")
+                            Label(model.discoverSignInAgainLine, systemImage: "person.crop.circle.badge.exclamationmark")
                                 .foregroundStyle(.secondary)
                                 .accessibilityIdentifier("tv-discover-sign-in-again")
                         }
@@ -52,6 +54,25 @@ struct TVDiscoverScreen: View {
         }
         .accessibilityIdentifier("tv-discover")
         .task(id: model.aurral.generation) { await discover.refresh() }
+    }
+
+    /// Round 44 T1 (D707): Aurral through a Magpie server that can't be read: waiting for the account answer, the
+    /// answer unread (Try Again reads it again), or not ready there ("Set this up on your Magpie server.", D680).
+    @ViewBuilder
+    private func hubContent(_ state: TVDiscoverHubState) -> some View {
+        switch state {
+        case .waiting:
+            TVLoadingView()
+        case .unreachable:
+            TVEmptyView(title: TVBrowseCopy.unreachableTitle, line: TVDiscoverCopy.unreachableLine, symbol: "wifi.exclamationmark")
+            Button(TVBrowseCopy.tryAgain) { Task { await model.refreshHub() } }
+                .frame(maxWidth: .infinity)
+                .accessibilityIdentifier("tv-try-again")
+        case .setUpThere:
+            TVEmptyView(title: TVDiscoverCopy.notConnectedTitle, line: TVHubCopy.setUpThere,
+                        symbol: "person.crop.circle.badge.exclamationmark")
+                .accessibilityIdentifier("tv-discover-set-up-there")
+        }
     }
 
     /// Round 34 D1: Playlists' own picker, on the same stored choice.
