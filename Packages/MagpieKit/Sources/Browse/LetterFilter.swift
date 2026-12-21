@@ -136,15 +136,18 @@ public enum LetterFilterCopy {
         }
     }
 
-    /// Round 44 L1 fix round 1 (I2; D697): set by the store, so a cache found wrong is also forgotten there.
-    var onStale: (() -> Void)?
+    /// Letters whose starts were already found again this cache's life (fix round 2, R1).
+    private var refound: Set<String> = []
 
-    /// The positions turned out wrong (a page held rows of another letter): forget them and the store's copy, so the
-    /// next press finds them again.
-    public func invalidate() {
-        starts = [:]
-        cancel()
-        onStale?()
+    /// Round 44 L1 fix round 2 (R1; D697): rows of another letter inside `letter`'s range may mean its positions are
+    /// wrong (the server's order moved), so forget that letter's two starts and the next press finds them again: at most
+    /// once per letter per cache, since an ordinary straggler ("¡Forward, Russia!" among the F's, D425) would otherwise
+    /// cost a re-find on every view. Other letters' starts, the scan and the store's copy stay.
+    @discardableResult
+    func forgetStarts(for letter: String) -> Bool {
+        guard refound.insert(letter).inserted else { return false }
+        for rank in LetterFilter.seekRanks(for: letter) { starts[rank] = nil }
+        return true
     }
 
     /// Stops looking (the screen went away); answers anyone waiting with nil.
@@ -197,10 +200,6 @@ public enum LetterFilterCopy {
             forget(key)
         }
         let made = make()
-        made.onStale = { [weak self, weak made] in
-            guard let self, let made, self.caches[key]?.cache === made else { return }
-            self.forget(key)
-        }
         caches[key] = (made, now())
         order.append(key)
         while order.count > limit { forget(order[0]) }
@@ -240,6 +239,7 @@ public enum LetterFilterCopy {
     @ObservationIgnored private let id: (Item) -> String
     @ObservationIgnored private let read: @Sendable (Int) async throws -> LetterPage<Item>
     @ObservationIgnored private var token = 0
+    @ObservationIgnored private var suspended = false
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var ranges: [LetterFilter.OffsetRange] = []
     @ObservationIgnored private var rangeIndex = 0
@@ -269,16 +269,19 @@ public enum LetterFilterCopy {
 
     /// The screen went away (an item opened, another tab): stop reading and seeking, keep the letter.
     public func suspend() {
+        suspended = true
+        cache.cancel()
         guard letter != nil else { return }
         token += 1
         task?.cancel(); task = nil
-        cache.cancel()
         loadingMore = false
         if phase != .ready { phase = .idle }
     }
 
-    /// The screen is back: a letter still waiting for its first page reads it again.
+    /// The screen is back: the scan for letters' starts runs again (it was cut off), and a letter still waiting for its
+    /// first page reads it again.
     public func resume() {
+        if suspended { suspended = false; cache.scanAll() }
         guard let letter, phase != .ready else { return }
         choose(letter)
     }
@@ -349,7 +352,7 @@ public enum LetterFilterCopy {
                     if rangeIndex < ranges.count { cursor = ranges[rangeIndex].start }
                 }
                 phase = .ready
-                if stale { cache.invalidate() }
+                if stale, let letter { cache.forgetStarts(for: letter) }
             } catch {
                 guard mine == token, !Task.isCancelled else { return }
                 if items.isEmpty { failure = error; phase = .failed } else { failure = error }

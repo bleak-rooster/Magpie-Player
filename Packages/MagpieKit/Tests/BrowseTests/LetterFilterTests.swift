@@ -189,21 +189,63 @@ import Browse
         #expect(store.cache(for: key) { LetterPositionCache(key: key, seek: seek) } === second, "age counts from when it was made")
     }
 
-    @MainActor @Test func pagedFilter_droppedRowsForgetThePositions() async {
-        let clock = Clock()
-        let store = LetterPositionStore(now: { clock.now })
-        let key = LetterPositionCache.Key(kind: "t", account: "a", scope: "", total: 40)
-        // Starts say B is 0..<20 but the page holds a C among them: the positions are stale.
-        let seek: @Sendable (Int) async throws -> Int = { $0 == 1 ? 100 : ($0 == 2 ? 0 : ($0 == 3 ? 20 : 40)) }
-        let cache = store.cache(for: key) { LetterPositionCache(key: key, seek: seek) }
+    /// Round 44 L1 fix round 2 (R1): an ordinary D425 straggler ("¡Forward, Russia!", ours "#", among the F's) sits inside
+    /// a correct range: viewing F again and again re-finds F's two starts at most once, and no other letter's start goes.
+    @MainActor @Test func pagedFilter_aHashStragglerInTheFRangeIsAtMostOneRefind() async {
+        let seeks = SeekLog()
+        let names = (0..<260).map { i -> String in
+            i == 3 ? "¡Forward, Russia!" : "\(String(UnicodeScalar(UInt8(ascii: "A") + UInt8(i / 10)))) row \(i)"
+        }
+        let cache = LetterPositionCache(key: .init(kind: "t", account: "a", scope: "", total: 260)) { rank in
+            seeks.note(rank)
+            return rank > 26 ? 260 : (rank - 1) * 10
+        }
+        cache.scanAll()
+        #expect(await eventually { cache.starts.count == 27 })
         let filter = PagedLetterFilter<String>(cache: cache, articles: [], name: { $0 }, id: { $0 }) { offset in
+            let end = min(260, offset + 20)
+            return LetterPage(items: Array(names[offset..<end]), next: end, end: end >= 260)
+        }
+        await filter.choose("A").value                         // the straggler is in A's range (offsets 0..<10)
+        let before = seeks.count
+        for _ in 0..<4 {
+            filter.clear()
+            await filter.choose("A").value
+        }
+        #expect(filter.items.count == 9, "the straggler is left out: \(filter.items.count)")
+        #expect(seeks.count - before <= 2, "at most one re-find of A's two starts, saw \(seeks.count - before)")
+        #expect(cache.starts[10] != nil && cache.starts[20] != nil && cache.starts[26] != nil, "other letters' starts survive")
+    }
+
+    /// A row that truly moved (the positions are wrong) still makes the next pick find them again.
+    @MainActor @Test func pagedFilter_droppedRowsForgetThatLettersPositions() async {
+        let store = LetterPositionStore()
+        let key = LetterPositionCache.Key(kind: "t", account: "a", scope: "", total: 40)
+        let seeks = SeekLog()
+        let seek: @Sendable (Int) async throws -> Int = { rank in seeks.note(rank); return rank == 2 ? 0 : (rank == 3 ? 20 : 40) }
+        let cache = store.cache(for: key) { LetterPositionCache(key: key, seek: seek) }
+        let filter = PagedLetterFilter<String>(cache: cache, articles: [], name: { $0 }, id: { $0 }) { _ in
             LetterPage(items: (0..<20).map { $0 == 5 ? "Cat" : "B \($0)" }, next: 20, end: false)
         }
         await filter.choose("B").value
         #expect(filter.items.count == 19)
-        #expect(cache.starts.isEmpty, "the positions were forgotten")
-        let fresh = store.cache(for: key) { LetterPositionCache(key: key, seek: seek) }
-        #expect(fresh !== cache, "and the store makes a new cache")
+        #expect(cache.starts[2] == nil && cache.starts[3] == nil, "B's two starts were forgotten")
+        #expect(store.cache(for: key) { LetterPositionCache(key: key, seek: seek) } === cache, "the store keeps the cache")
+        let before = seeks.count
+        await filter.choose("B").value
+        #expect(seeks.count - before == 2, "the next pick finds them again")
+    }
+
+    /// m1: after leaving and coming back, the background scan runs again.
+    @MainActor @Test func pagedFilter_resumeRestartsTheScan() async {
+        let cache = LetterPositionCache(key: .init(kind: "t", account: "a", scope: "", total: 60)) { $0 * 2 }
+        let filter = PagedLetterFilter<String>(cache: cache, articles: [], name: { $0 }, id: { $0 }) { _ in
+            LetterPage(items: [], next: 0, end: true)
+        }
+        filter.startScanning()
+        filter.suspend()                                         // before any letter: the scan stops
+        filter.resume()
+        #expect(await eventually { cache.starts.count == 27 }, "the scan finished after resume: \(cache.starts.count)")
     }
 
     @MainActor @Test func pagedFilter_unknownLetterFailsNeverLoadsForever() async {
@@ -278,6 +320,12 @@ private actor PageGate {
 }
 
 private final class Clock: @unchecked Sendable { var now = Date(timeIntervalSince1970: 1_000_000) }
+
+private final class SeekLog: @unchecked Sendable {
+    private let lock = NSLock(); private var n = 0
+    func note(_ rank: Int) { lock.withLock { n += 1 } }
+    var count: Int { lock.withLock { n } }
+}
 
 private actor Counter { var n = 0; func bump() { n += 1 } }
 
