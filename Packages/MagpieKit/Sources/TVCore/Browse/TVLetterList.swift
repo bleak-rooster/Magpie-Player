@@ -20,12 +20,21 @@ public struct TVLetterList<Item: Sendable>: Sendable {
     public var hasRail = true
     let read: @Sendable (_ start: Int, _ size: Int) async throws -> Page
     let seek: @Sendable (_ letter: String) async throws -> Int
+    /// Round 44 L1 (D699): the first offset sorting after Z (other scripts, emoji), for "#"'s second run; nil where the
+    /// list has none to find (then "#" is only the run before A).
+    var seekPastZ: (@Sendable () async throws -> Int)?
 
     /// The page from `start`.
     public func page(_ start: Int) async throws -> Page { try await read(max(0, start), pageSize) }
 
     /// The first offset filed at or after `letter` in the server's order.
     public func offset(for letter: String) async throws -> Int { try await seek(letter) }
+
+    /// Round 44 L1 (D699): the first offset of a seek rank (`LetterFilter.seekRanks`): a letter's, or after Z's.
+    public func offset(forRank rank: Int) async throws -> Int {
+        if rank >= LetterFilter.pastZ { return try await seekPastZ?() ?? Int.max / 4 }
+        return try await seek(LetterIndex.letters[min(max(rank, 0), 26)])
+    }
 
     /// Round 32 TV security fix round (M1; D454): the offset after a page from `start`; nil when it would pass
     /// `Int.max` (a hostile total or offset), which the readers treat as the list's end.
@@ -56,6 +65,9 @@ extension TVLetterList where Item == Song {
         }, seek: { letter in
             let total = try await client.songTitle(at: 0).total
             return try await LetterIndex.seek(letter, total: total) { try await client.songTitle(at: $0).title }
+        }, seekPastZ: {
+            let total = try await client.songTitle(at: 0).total
+            return try await LetterIndex.seekPastZ(total: total) { try await client.songTitle(at: $0).title }
         })
     }
 }
@@ -69,6 +81,10 @@ extension TVLetterList where Item == Album {
             return Page(items: albums, next: next, end: albums.count < size)
         }, seek: { letter in
             try await LetterIndex.seek(letter, total: nil, ignoringArticles: LetterIndex.navidromeArticles) {
+                try await client.albumList(.alphabeticalByName, size: 1, offset: $0).first?.name
+            }
+        }, seekPastZ: {
+            try await LetterIndex.seekPastZ(total: nil, ignoringArticles: LetterIndex.navidromeArticles) {
                 try await client.albumList(.alphabeticalByName, size: 1, offset: $0).first?.name
             }
         })

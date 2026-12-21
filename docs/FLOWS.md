@@ -259,7 +259,20 @@ Round 24: a recent search's whole row is the button, and the Recent list refresh
 (D226). Library › Artists, Albums and Songs each have their own search field that searches only that kind with
 `search3` (no new route; offline, the offline catalogue's filter); while it holds a query the A–Z bar goes, and
 clearing returns to the same place (D224). Long A–Z lists (over 25, bar shown) have a header per letter run, and a
-letter jump lands on its header (D225). A letter jump follows the server's own A–Z order, so albums it files out of ours (a leading "¡" or bracket, a sort tag) never send the jump to "#" or an earlier letter (D425; one case after a past-Z "#" name is open). The bar maps a touch from its fixed slots (D424). The list's scroll indicator runs just left of the bar and can be held and dragged to scroll fast (D427). Playlists › All shows who made someone else's playlist (D223).
+letter jump lands on its header (D225). **Round 44 (D696–D701): a letter on the A–Z bar no longer scrolls; it filters.** Library ›
+Artists, Albums (both cover sizes), Songs, Playlists and Genres › All genres, Downloads › Albums, Artists, Playlists and
+Songs (also offline), and the Apple TV rail show only the items filed under the chosen letter ("#": numbers and symbols,
+both runs), with the filing rule the headers already use; the bar marks the letter (bold, a capsule, selected for
+VoiceOver) and a bar above the list reads "Showing B" with **Show all**. Show all, or tapping the chosen letter again,
+brings back the whole list at its top; opening an item and coming Back keeps the letter, a fresh visit starts whole, and a
+search typed in the list's field ends it. Dragging along the bar changes the letter live (the latest wins); VoiceOver
+hears "Showing artists starting with B, 42" once, where the finger settles. Artists, Playlists, Genres and every Downloads
+list filter in the same frame with no request. Songs and Albums read only the letter's range of the server's order: the
+letters' starts are found in the background after the first page (at most four seeks at once, the pressed letter first,
+kept for the session per list, account, library scope and length), so a known letter is one page read, then more as you
+scroll, stopping at the letter's end, with "Loading B…" meanwhile, never the previous letter's rows. A letter with nothing
+says "No artists starting with Q" with Show all. Letter headers are not drawn inside a filtered list. Grouped genres, the
+car (letter groups, D64) and Songs in Aurral only (no bar) are unchanged. Before round 44 a letter jump follows the server's own A–Z order, so albums it files out of ours (a leading "¡" or bracket, a sort tag) never send the jump to "#" or an earlier letter (D425; one case after a past-Z "#" name is open); the filter keeps that order for a letter's range. The bar maps a touch from its fixed slots (D424). The list's scroll indicator runs just left of the bar and can be held and dragged to scroll fast (D427). Playlists › All shows who made someone else's playlist (D223).
 Round 26 (D256–D269): Settings' **In your library only, for artists in Lidarr** is gone (round 25 reverted). For an
 artist Lidarr has (monitored or not, or a find you kept; not a find still on trial), both artist pages show **Top
 songs**: up to five songs you already have, picked from Aurral's list, then ListenBrainz's, then the library's

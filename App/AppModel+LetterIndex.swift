@@ -21,7 +21,7 @@ extension AppModel {
         if isAurralOnly { return try await aurralOnlySongsWindow(from: start) }   // Round 29 E2 (D386)
         let end = start + Self.songsPageSize
         let page = try await request { try await $0.songsPage(start: start, end: end, sort: "title") }
-        return PagedRead(items: page.songs, next: end, end: end >= page.total)
+        return PagedRead(items: page.songs, next: end, end: end >= page.total, total: page.total)
     }
 
     /// Albums A–Z from offset `start`. A short page is the end.

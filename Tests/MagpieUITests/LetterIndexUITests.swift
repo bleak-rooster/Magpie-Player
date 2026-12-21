@@ -19,6 +19,11 @@ final class LetterIndexUITests: XCTestCase {
 
     /// Launches signed out and signs in to the fake library, then opens Library › Albums.
     @MainActor private func openAlbums(_ arguments: [String] = []) throws -> XCUIApplication {
+        try openList("library-albums", firstItem: "album-0", arguments)
+    }
+
+    /// Round 44 L1: Library › `row` (the button's identifier), once `firstItem` is on screen.
+    @MainActor private func openList(_ row: String, firstItem: String, _ arguments: [String] = []) throws -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-MagpieResetState", "YES", "-MagpieUITesting", "YES", "-MagpieResetLayouts", "YES",
                                "-MagpieNetwork", "wifi"] + arguments
@@ -43,13 +48,13 @@ final class LetterIndexUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [expectation(for: reached, evaluatedWith: nil)], timeout: 20), .completed,
                        "did not reach the tabs")
         let tab = barTab.exists ? barTab : topTab
-        let albums = app.buttons["library-albums"]
+        let albums = app.buttons[row]
         for _ in 0..<3 where !albums.exists {
             tab.tap()
             _ = albums.waitForExistence(timeout: 5)
         }
         albums.tap()
-        XCTAssertTrue(app.buttons["album-0"].waitForExistence(timeout: 15), "the first page of albums")
+        XCTAssertTrue(app.descendants(matching: .any)[firstItem].waitForExistence(timeout: 15), "the first page of \(row)")
         return app
     }
 
@@ -67,90 +72,161 @@ final class LetterIndexUITests: XCTestCase {
             .tap()
     }
 
-    /// `album`'s tile is on screen in the top half of the window (the letter's first row, under its header), and the
-    /// list's first album isn't.
-    @MainActor private func expectLanded(on album: String, in app: XCUIApplication, _ what: String,
-                                         file: StaticString = #filePath, line: UInt = #line) {
-        let tile = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", album + ",")).firstMatch
-        let window = app.windows.firstMatch.frame
-        let landed = NSPredicate { _, _ in
-            tile.exists && tile.isHittable && tile.frame.minY < window.midY
+    /// Round 44 L1 (owner, 2026-12-21; D696): `letter`'s rows (named "<L>ane NN", or "NN Days" for "#") are on screen and no
+    /// other letter's is anywhere (a lazy list builds only what is near, so a row of another letter existing at all
+    /// means it was in the list).
+    @MainActor private func expectOnly(_ letter: String, in app: XCUIApplication, _ what: String,
+                                       file: StaticString = #filePath, line: UInt = #line) {
+        let own: (String) -> Bool = { letter == "#" ? $0.contains(" Days") : $0.hasPrefix("\(letter)ane ") }
+        let mine = NSPredicate { _, _ in
+            let rows = Self.rowNames(in: app)
+            return rows.count >= 3 && rows.allSatisfy(own)
         }
-        let result = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: landed, object: nil)], timeout: 15)
-        XCTAssertEqual(result, .completed, "\(what): \(album) is not near the top (\(tile.exists ? "\(tile.frame)" : "not loaded"))",
-                       file: file, line: line)
-        if album != "01 Days" {   // "album-N" counts from the loaded window's start, so the "#" album by name
-            let first = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '01 Days,'")).firstMatch
-            XCTAssertFalse(Self.onScreen(first, in: app),
-                           "\(what): the list went back to its first album (\"#\")", file: file, line: line)
+        let result = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: mine, object: nil)], timeout: 20)
+        XCTAssertEqual(result, .completed, "\(what): only \(letter) rows, saw \(Self.rowNames(in: app))", file: file, line: line)
+    }
+
+    /// The names of the rows or tiles on screen (their label up to the first comma).
+    @MainActor private static func rowNames(in app: XCUIApplication) -> [String] {
+        let pattern = NSPredicate(format: "label MATCHES %@", #"^([A-Z]ane \d\d|\d\d Days)\b.*"#)
+        return app.descendants(matching: .any).matching(pattern).allElementsBoundByIndex.compactMap { element in
+            guard element.exists, element.elementType == .button || element.elementType == .cell else { return nil }
+            return element.label.components(separatedBy: ",").first
         }
     }
 
-    /// Owner item 13: the first touch after opening, a letter far past the first page (M: offset 157, read by paging
-    /// forward), a letter further still (X: the window starts again there), one before the window (C) and "#" itself.
-    @MainActor func testTapMLandsOnM() throws {
+    @MainActor private func expectShowing(_ letter: String, in app: XCUIApplication, file: StaticString = #filePath,
+                                          line: UInt = #line) {
+        let text = letter == "#" ? "starting with a number or symbol" : "starting with \(letter)"
+        let bar = app.descendants(matching: .any).matching(identifier: "letter-filter-showing").firstMatch
+        XCTAssertTrue(bar.waitForExistence(timeout: 10), "the \"Showing \(letter)\" bar", file: file, line: line)
+        XCTAssertTrue(bar.label.contains("Showing") && bar.label.contains(text), "its words: \(bar.label)", file: file, line: line)
+        XCTAssertTrue(app.buttons["letter-filter-show-all"].exists, "Show all", file: file, line: line)
+    }
+
+    /// Owner (2026-12-21): a letter shows only that letter, over a library far bigger than a page (letters far ahead, before
+    /// the window, "#"), with the "Showing" bar; Show all and the same letter again bring everything back at the top.
+    @MainActor func testTapShowsOnlyThatLetter() throws {
         let app = try openAlbums()
-        tap("S", in: app)   // fix round 1 (M1): its seek used to meet "¿Quién Será?" (filed "#", sorted among the Q's)
-        expectLanded(on: "Sane 01", in: app, "first touch, S, over the server's order")
-        tap("G", in: app)   // and "¡Forward, Russia!" among the F's
-        expectLanded(on: "Gane 01", in: app, "G, over the server's order")
         tap("M", in: app)
-        expectLanded(on: "Mane 01", in: app, "M")
-        attachShot(app, "albums-M")
+        expectOnly("M", in: app, "M, far past the first page")
+        expectShowing("M", in: app)
+        attachShot(app, "albums-M-only")
         tap("X", in: app)
-        expectLanded(on: "Xane 01", in: app, "X, far ahead")
+        expectOnly("X", in: app, "X, far ahead")
         tap("C", in: app)
-        expectLanded(on: "Cane 01", in: app, "C, before the window")
+        expectOnly("C", in: app, "C, before X")
         tap("#", in: app)
-        expectLanded(on: "01 Days", in: app, "# itself")
+        expectOnly("#", in: app, "# itself")
+        expectShowing("#", in: app)
+        // Show all: the whole list, at its top.
+        app.buttons["letter-filter-show-all"].tap()
+        XCTAssertTrue(app.buttons["album-0"].waitForExistence(timeout: 10), "the whole list again, at its top")
+        XCTAssertFalse(app.buttons["letter-filter-show-all"].exists, "the bar is gone")
+        // The same letter again.
         tap("B", in: app)
-        expectLanded(on: "Bane 01", in: app, "B, loaded")
-        // A search typed and cleared: the bar comes back and its first touch lands.
+        expectOnly("B", in: app, "B")
+        tap("B", in: app)
+        XCTAssertTrue(app.buttons["album-0"].waitForExistence(timeout: 10), "the same letter again shows all")
+        // A letter with nothing: none in this library start with a digit-free "Q"? (Q has 12.) Use a search typed and cleared.
         let field = app.textFields["kind-search-albums"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
+        tap("D", in: app)
+        expectOnly("D", in: app, "D before a search")
         field.tap()
         field.typeText("lane")
+        XCTAssertFalse(app.buttons["letter-filter-show-all"].waitForExistence(timeout: 3), "a search ends the letter filter")
         let clear = app.buttons["kind-search-clear"]
         XCTAssertTrue(clear.waitForExistence(timeout: 5))
         clear.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["letter-index"].waitForExistence(timeout: 5), "the bar is back")
+        XCTAssertTrue(app.buttons["album-0"].waitForExistence(timeout: 10), "the whole list after the search")
+        // Into an album and back: the filter is kept.
         tap("Q", in: app)
-        expectLanded(on: "Qane 01", in: app, "Q, after a search was cleared")
-        // Into an album and back: the bar's next touch lands.
+        expectOnly("Q", in: app, "Q")
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Qane 02,'")).firstMatch.tap()
         let back = app.navigationBars.buttons.firstMatch
         XCTAssertTrue(back.waitForExistence(timeout: 5))
         back.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["letter-index"].waitForExistence(timeout: 5), "back on the list")
-        tap("G", in: app)
-        expectLanded(on: "Gane 01", in: app, "G, after opening an album and coming back")
+        expectOnly("Q", in: app, "Q kept after opening an album and coming back")
+        expectShowing("Q", in: app)
     }
 
-    /// The same over a slow library (each answer 150 ms late, as a server across the internet): the first touch's seek
-    /// takes a while, and a second letter picked meanwhile wins (I2).
-    @MainActor func testSlowLibraryTapLandsOnLetter() async throws {
+    /// Round 44 L1 fix round 1 (I1; D696): leaving for another tab ends the filter (every tab's stack stays alive).
+    @MainActor func testLeavingForAnotherTabEndsTheFilter() throws {
+        let app = try openAlbums()
+        tap("M", in: app)
+        expectOnly("M", in: app, "M")
+        let home = app.tabBars.buttons["Home"].exists ? app.tabBars.buttons["Home"] : app.buttons.matching(identifier: "Home").firstMatch
+        let library = app.tabBars.buttons["Library"].exists ? app.tabBars.buttons["Library"] : app.buttons.matching(identifier: "Library").firstMatch
+        home.tap()
+        library.tap()
+        XCTAssertTrue(app.buttons["album-0"].waitForExistence(timeout: 10), "the whole list after another tab")
+        XCTAssertFalse(app.buttons["letter-filter-show-all"].exists, "no filter bar")
+    }
+
+    /// The finger dragged along the bar changes the letter live: the list is the last letter's when it lifts.
+    @MainActor func testDragAlongTheBarFiltersLive() throws {
+        let app = try openAlbums()
+        let index = app.descendants(matching: .any)["letter-index"]
+        XCTAssertTrue(index.waitForExistence(timeout: 5))
+        func at(_ letter: String) -> XCUICoordinate {
+            let letters = ["#"] + (UInt8(ascii: "A")...UInt8(ascii: "Z")).map { String(UnicodeScalar($0)) }
+            let slot = CGFloat(letters.firstIndex(of: letter) ?? 0)
+            let height = (index.frame.height - 16) / CGFloat(letters.count)
+            return index.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: 8 + (slot + 0.5) * height))
+        }
+        at("E").press(forDuration: 0.1, thenDragTo: at("H"))
+        expectOnly("H", in: app, "the drag ended on H")
+    }
+
+    /// The same over a slow library (each answer 150 ms late, as a server across the internet): a second letter chosen
+    /// while the first still loads wins, and nothing of the first ever shows.
+    @MainActor func testSlowLibraryLatestLetterWins() async throws {
         library.stop()
         library = try await FakeLibrary.start(delay: .milliseconds(150))
         let app = try openAlbums()
-        tap("T", in: app)   // 241 albums in: past the first page and three more, so the window starts again at T
-        expectLanded(on: "Tane 01", in: app, "slow library, first touch T")
-        tap("B", in: app)   // before the window: it starts again at B
-        expectLanded(on: "Bane 01", in: app, "slow library, B before the window")
+        tap("T", in: app)
+        tap("B", in: app)
         tap("F", in: app)
         tap("N", in: app)
-        expectLanded(on: "Nane 01", in: app, "slow library, N picked while F was sought")
+        expectOnly("N", in: app, "slow library, N chosen last")
+        expectShowing("N", in: app)
     }
 
-    /// The same with small covers (three or more a row: the jump's row length follows the grid, D296).
-    @MainActor func testSmallCoversTapLandsOnLetter() throws {
+    /// The same with small covers (three or more a row).
+    @MainActor func testSmallCoversShowOnlyThatLetter() throws {
         let app = try openAlbums()
         let toggle = app.buttons["albums-cover-size"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         toggle.tap()   // Large → Small
         tap("R", in: app)
-        expectLanded(on: "Rane 01", in: app, "small covers, R")
+        expectOnly("R", in: app, "small covers, R")
         tap("E", in: app)
-        expectLanded(on: "Eane 01", in: app, "small covers, E")
+        expectOnly("E", in: app, "small covers, E")
+    }
+
+    /// Artists (every one in memory): a letter shows only that letter at once, with Show all.
+    @MainActor func testArtistsShowOnlyThatLetter() throws {
+        let app = try openList("library-artists", firstItem: "letter-index")
+        tap("M", in: app)
+        expectOnly("M", in: app, "Artists, M")
+        expectShowing("M", in: app)
+        tap("M", in: app)
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH '01 Days'")).firstMatch.waitForExistence(timeout: 10),
+                      "the same letter again shows every artist")
+    }
+
+    /// Songs (server-paged): a letter shows only that letter; once the letters' starts are found a letter is one page read.
+    @MainActor func testSongsShowOnlyThatLetterInOnePageRead() throws {
+        let app = try openList("library-songs", firstItem: "song-0")
+        // Wait for the background finder to have looked for every letter (27 seeks of single-row reads, then quiet).
+        let quiet = NSPredicate { [library] _, _ in library!.songSeekReads > 100 && library!.secondsSinceSongRead > 1.5 }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: quiet, object: nil)], timeout: 60), .completed,
+                       "the letters' starts are found")
+        let before = library.songPageReads
+        tap("M", in: app)
+        expectOnly("M", in: app, "Songs, M")
+        XCTAssertEqual(library.songPageReads - before, 1, "one page read for a known start")
     }
 
     /// D427: the list's own scroll indicator (iOS's: press and hold its knob and it thickens, then drag it to scroll
@@ -227,6 +303,14 @@ final class FakeLibrary: @unchecked Sendable {
                  ("'74 Jailbreak", nil), ("Magical Mystery Tour", "Beatles Magical Mystery Tour")]
         return rows.sorted { key($0.0, $0.1) < key($1.0, $1.1) }.map(\.0)
     }()
+
+    /// Round 44 L1: Songs' reads, counted (a page is many rows; a letter seek reads one) and when the last one came.
+    private let counts = NSLock()
+    private var seekReads = 0, pageReads = 0
+    private var lastSongRead = Date()
+    var songSeekReads: Int { counts.withLock { seekReads } }
+    var songPageReads: Int { counts.withLock { pageReads } }
+    var secondsSinceSongRead: TimeInterval { counts.withLock { Date().timeIntervalSince(lastSongRead) } }
 
     private let listener: NWListener
     private let queue = DispatchQueue(label: "fake-library")
@@ -314,7 +398,25 @@ final class FakeLibrary: @unchecked Sendable {
         if method == "POST", path.hasSuffix("/auth/login") {
             return (200, [], Data(#"{"id":"u1","isAdmin":true,"name":"Jordan","subsonicSalt":"salt","subsonicToken":"tok","token":"jwt","username":"jordan"}"#.utf8))
         }
+        // Round 44 L1: Songs in title order (the same names, `_start`/`_end`, with the total), and Artists.
+        if path.hasSuffix("/api/song") {
+            let names = Self.albums
+            let start = min(max(Int(query["_start"] ?? "") ?? 0, 0), names.count)
+            let end = min(max(Int(query["_end"] ?? "") ?? 0, start), names.count)
+            counts.withLock {
+                if end - start > 1 { pageReads += 1 } else { seekReads += 1 }
+                lastSongRead = Date()
+            }
+            let rows = (start..<end).map { i in
+                #"{"id":"s\#(i)","title":"\#(names[i])","artist":"Corin Hale","album":"Saltwater Hymns","duration":200}"#
+            }
+            return (200, [("X-Total-Count", "\(names.count)")], Data("[\(rows.joined(separator: ","))]".utf8))
+        }
         if path.hasPrefix("/api/") { return (200, [("X-Total-Count", "0")], Data("[]".utf8)) }
+        if path.hasSuffix("/getArtists") || path.hasSuffix("/getArtists.view") {
+            let rows = Self.albums.enumerated().map { #"{"id":"ar\#($0.offset)","name":"\#($0.element)","albumCount":1}"# }
+            return (200, [], Self.ok(#""artists":{"index":[{"name":"all","artist":[\#(rows.joined(separator: ","))]}]}"#))
+        }
         if path.hasSuffix("/getCoverArt") || path.hasSuffix("/getCoverArt.view") { return (404, [], Data()) }
         if path.hasSuffix("/getAlbumList2") || path.hasSuffix("/getAlbumList2.view") {
             guard query["type"] == "alphabeticalByName" else { return (200, [], Self.ok(#""albumList2":{"album":[]}"#)) }

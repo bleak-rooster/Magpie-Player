@@ -85,9 +85,10 @@ public enum LetterIndex {
 
     /// Round 13: the first offset whose name sorts after "z" (other scripts, emoji; `rank` 27), as `seek` finds a
     /// letter's: the car's "#" songs that come last in the server's order.
-    public static func seekPastZ(total: Int?, maxProbes: Int = 64,
+    /// Round 44 L1 (D697): `articles` for lists whose sort drops them (albums), as `seek` takes them.
+    public static func seekPastZ(total: Int?, ignoringArticles articles: [String] = [], maxProbes: Int = 64,
                                  nameAt: @Sendable (Int) async throws -> String?) async throws -> Int {
-        try await seek(rank: 27, total: total, ignoringArticles: [], maxProbes: maxProbes, nameAt: nameAt)
+        try await seek(rank: 27, total: total, ignoringArticles: articles, maxProbes: maxProbes, nameAt: nameAt)
     }
 
     private static func seek(rank wanted: Int, total: Int?, ignoringArticles articles: [String],
