@@ -19,6 +19,8 @@ final class TVFakeHub: HTTPTransport, @unchecked Sendable {
         var songs: [(id: String, title: String, seconds: Int)]
         var folders = [(1, "Music"), (2, "Finds")]
         var failSongs = false
+        /// Round 44 T1: the library's playlists (id, name, owner).
+        var playlists: [(id: String, name: String, owner: String)] = []
     }
 
     static let base = URL(string: "https://music.example")!
@@ -32,6 +34,12 @@ final class TVFakeHub: HTTPTransport, @unchecked Sendable {
     private var revoked = false
     private var navidromeState = "ready"
     private var navidromeUser = "jordan"
+    // Round 44 T1 (D706): Aurral through the server, emulated as the server does (§4.5): its own sign-in answered with
+    // the placeholder for the Magpie password, then Aurral's reads; "refused" answers the login as a refused sign-in.
+    private var aurralState = "not_set_up"
+    private var aurralRefuses = false
+    private var accountFails = false
+    static let aurralInstance = "4be7c0a9d2f6e135"
     var directLibrary: Library
     var hubLibrary: Library
 
@@ -42,6 +50,9 @@ final class TVFakeHub: HTTPTransport, @unchecked Sendable {
     var requests: [URLRequest] { lock.withLock { seen } }
     func revoke() { lock.withLock { revoked = true } }
     func setNavidrome(state: String, username: String = "jordan") { lock.withLock { navidromeState = state; navidromeUser = username } }
+    func setAurral(state: String, refuses: Bool = false) { lock.withLock { aurralState = state; aurralRefuses = refuses } }
+    /// Round 44 T1: the account answer can't be read (the server busy or unreachable).
+    func setAccountFails(_ fails: Bool) { lock.withLock { accountFails = fails } }
 
     /// "METHOD /path" of each request to the Magpie server.
     var hubCalls: [String] {
@@ -68,12 +79,13 @@ final class TVFakeHub: HTTPTransport, @unchecked Sendable {
         guard request.value(forHTTPHeaderField: "Authorization") == "Bearer \(Self.deviceToken)", !gone else {
             return (401, #"{"magpieHubError":"signed_out"}"#, ["X-Magpie-Hub-Error": "signed_out", "X-Magpie-Refusal": "1"])
         }
-        if path == "/hub/api/me" { return (200, account, [:]) }
+        if path == "/hub/api/me" { return lock.withLock { accountFails } ? (503, "", [:]) : (200, account, [:]) }
         if method == "DELETE", path == "/hub/api/devices/current" { return (204, "", [:]) }
         if method == "POST", path == "/hub/navidrome/auth/login" {
             return (200, #"{"id":"nd-7","isAdmin":false,"name":"Jordan","username":"jordan","token":"magpie.hub.session","subsonicToken":"0123456789abcdef0123456789abcdef","subsonicSalt":"abcdefghijkl"}"#, [:])
         }
         if path.hasPrefix("/hub/navidrome/") { return library(hubLibrary, path: path, url: url) }
+        if path.hasPrefix("/hub/aurral/") { return aurral(request, path: String(path.dropFirst("/hub/aurral".count))) }
         return (404, "", [:])
     }
 
@@ -81,7 +93,37 @@ final class TVFakeHub: HTTPTransport, @unchecked Sendable {
         let (state, user) = lock.withLock { (navidromeState, navidromeUser) }
         let navidrome = state == "ready" ? #"{"state":"ready","instance":"\#(Self.instance)","username":"\#(user)"}"#
             : #"{"state":"\#(state)","instance":"\#(Self.instance)"}"#
-        return #"{"user":{"id":"u_5d1c0e9a2b7f4c38","username":"jordan","isAdmin":false,"mustChangePassword":false},"services":{"navidrome":\#(navidrome),"aurral":{"state":"not_set_up"},"audiomuse":{"state":"not_set_up"},"lidarr":{"state":"not_set_up"},"slskd":{"state":"not_set_up"},"listenbrainz":{"state":"not_set_up"}},"device":{"id":"d_0f3a9c1e7b2d4a60","name":"Apple TV","kind":"tv"}}"#
+        let aurralState = lock.withLock { self.aurralState }
+        let aurralAnswer = aurralState == "ready"
+            ? #"{"state":"ready","instance":"\#(Self.aurralInstance)","username":"jordan"}"#
+            : #"{"state":"\#(aurralState)"}"#
+        return #"{"user":{"id":"u_5d1c0e9a2b7f4c38","username":"jordan","isAdmin":false,"mustChangePassword":false},"services":{"navidrome":\#(navidrome),"aurral":\#(aurralAnswer),"audiomuse":{"state":"not_set_up"},"lidarr":{"state":"not_set_up"},"slskd":{"state":"not_set_up"},"listenbrainz":{"state":"not_set_up"}},"device":{"id":"d_0f3a9c1e7b2d4a60","name":"Apple TV","kind":"tv"}}"#
+    }
+
+    /// Round 44 T1: Aurral at `/hub/aurral` (bearer already checked): not ready for this user is the server's
+    /// `not_set_up`; ready, the emulated sign-in takes only the placeholder password.
+    private func aurral(_ request: URLRequest, path: String) -> (Int, String, [String: String]) {
+        let (state, refuses) = lock.withLock { (aurralState, aurralRefuses) }
+        guard state == "ready" else {
+            return (404, #"{"magpieHubError":"not_set_up"}"#, ["X-Magpie-Hub-Error": "not_set_up", "X-Magpie-Refusal": "1"])
+        }
+        switch (request.httpMethod ?? "GET", path) {
+        case ("GET", "/api/health"):
+            return (200, #"{"status":"ok","appVersion":"3.0.1"}"#, [:])
+        case ("POST", "/api/auth/login"):
+            let body = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: String] } ?? [:]
+            guard !refuses, body["password"] == HubPlaceholders.aurralPassword else {
+                return (401, #"{"magpieHubError":"service_sign_in_refused"}"#,
+                        ["X-Magpie-Hub-Error": "service_sign_in_refused", "X-Magpie-Refusal": "1"])
+            }
+            return (200, #"{"token":"\#(HubPlaceholders.session)","expiresAt":4102444800000,"user":{"id":1,"username":"jordan","role":"user","permissions":{"accessFlow":true}}}"#, [:])
+        case ("POST", "/api/auth/logout"):
+            return (200, "{}", [:])
+        case ("GET", "/api/playlists/status"):
+            return (200, #"{"flows":[{"id":"f1","name":"Weekly Flow","ownerUserId":1,"ownerUsername":"jordan"}],"sharedPlaylists":[{"id":"s1","name":"Chill Mix","ownerUserId":1,"ownerUsername":"jordan"}],"flowStats":{}}"#, [:])
+        default:
+            return (404, "{}", [:])
+        }
     }
 
     private func library(_ library: Library, path: String, url: URL) -> (Int, String, [String: String]) {
@@ -106,6 +148,10 @@ final class TVFakeHub: HTTPTransport, @unchecked Sendable {
                 return (200, #"{"subsonic-response":{"status":"failed","version":"1.16.1","error":{"code":70,"message":"Song not found"}}}"#, [:])
             }
             return (200, #"{"subsonic-response":{\#(ok),"song":\#(song(found))}}"#, [:])
+        }
+        if path.hasSuffix("/getPlaylists") {
+            let lists = library.playlists.map { #"{"id":"\#($0.id)","name":"\#($0.name)","songCount":2,"duration":400,"owner":"\#($0.owner)"}"# }
+            return (200, #"{"subsonic-response":{\#(ok),"playlists":{"playlist":[\#(lists.joined(separator: ","))]}}}"#, [:])
         }
         if path.hasSuffix("/getMusicFolders") {
             let folders = library.folders.map { #"{"id":\#($0.0),"name":"\#($0.1)"}"# }.joined(separator: ",")

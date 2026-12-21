@@ -32,13 +32,13 @@ struct TVDiscoverScreen: View {
                                     symbol: "sparkles")
                             .accessibilityIdentifier("tv-discover-not-connected")
                     } else if discover.needsSignInOnly {
-                        TVEmptyView(title: TVDiscoverCopy.signInAgainTitle, line: TVDiscoverCopy.signInAgain,
+                        TVEmptyView(title: model.discoverSignInAgainTitle, line: model.discoverSignInAgainLine,   // Round 44 T1
                                     symbol: "person.crop.circle.badge.exclamationmark")
                             .accessibilityIdentifier("tv-discover-sign-in-again")
                     } else {
                         if discover.phase == .loaded { showPicker }   // Round 34 D1; fix round 1 (F8): only with a list
                         if model.aurral.state == .needsSignIn {
-                            Label(TVDiscoverCopy.signInAgain, systemImage: "person.crop.circle.badge.exclamationmark")
+                            Label(model.discoverSignInAgainLine, systemImage: "person.crop.circle.badge.exclamationmark")
                                 .foregroundStyle(.secondary)
                                 .accessibilityIdentifier("tv-discover-sign-in-again")
                         }

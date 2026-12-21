@@ -29,7 +29,7 @@ struct TVPlaylistsScreen: View {
                     case .failed: TVUnreachableView { await library.loadPlaylists() }
                     case .loaded(let all):
                         let lists = show.filter(model.discover.playlistsShown(all),   // Round 33 A1 (D516)
-                                                username: model.session?.credentials.username ?? "")
+                                                username: model.playlistOwnerName)   // Round 44 T1 (D708)
                         if lists.isEmpty {
                             TVEmptyView(title: show == .all ? TVBrowseCopy.noPlaylistsTitle : TVBrowseCopy.noYourPlaylistsTitle,
                                         line: TVBrowseCopy.noPlaylistsLine, symbol: "music.note.list")
