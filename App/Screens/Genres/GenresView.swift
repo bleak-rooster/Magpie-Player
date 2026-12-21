@@ -20,11 +20,16 @@ struct GenresView: View {
     @State private var creatingGroup = false
     /// Round 30 D fix round 1 (I1): the made group Edit's Delete asks about.
     @State private var deleting: GenreGroup?
+    /// Round 44 L1 (owner, 2026-12-21; D696): All genres shows one letter alone; nil is every genre.
+    @State private var letter: String?
     @Environment(\.dynamicTypeSize) private var typeSize
     private let themed = Themed()
 
     var body: some View {
         let indexSections = indexSections, indexIds = indexIds   // once per update
+        let filtering = model.preferences.genres.mode == .all && !editing
+        let activeLetter = filtering ? letter : nil
+        let shownGenres = (genres.value ?? []).isEmpty ? [] : LetterFilteredList.shown(genres.value ?? [], letter: activeLetter, sections: indexSections)
         ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: Tokens.Spacing.l) {
@@ -46,14 +51,23 @@ struct GenresView: View {
                     }
                 } else {
                     LoadableView(state: genres, retry: load) { genres in
-                        if genres.isEmpty { empty } else { allList(genres, sections: indexSections) }
+                        if genres.isEmpty { empty } else {
+                            if let activeLetter, shownGenres.isEmpty {
+                                LetterFilterPlaceholder(kind: .empty, letter: activeLetter, noun: "genres") { letter = nil }
+                            }
+                            allList(shownGenres, sections: activeLetter == nil ? indexSections : [])
+                        }
                     }
                 }
             }
             .padding(.vertical, Tokens.Spacing.l)
         }
         // P2: over All genres, or the groups list; not while editing.
-        .letterIndex(available: Set(indexSections.map(\.key)), hidden: editing || indexSections.isEmpty) { letter in
+        .id(activeLetter ?? "all")
+        .letterIndex(available: Set(indexSections.map(\.key)), hidden: editing || indexSections.isEmpty,
+                     selected: activeLetter,
+                     filter: filtering ? LetterFilterConfig(noun: "genres", count: { shownGenres.count }, clear: { letter = nil }) : nil) { letter in
+            if filtering { self.letter = letter; return }   // D696: All genres filters; Grouped keeps its own order
             guard let target = LetterIndex.target(letter, in: indexSections),
                   indexIds.indices.contains(target.range.lowerBound) else { return }
             // Round 24 (D225): All genres has letter headers; a jump lands on the header (grouped has none: the
@@ -129,6 +143,7 @@ struct GenresView: View {
         Binding(get: { model.preferences.genres.mode },
                 set: { new in
                     editing = false
+                    letter = nil
                     model.updatePreferences { $0.genres.mode = new }
                 })
     }

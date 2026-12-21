@@ -1,5 +1,6 @@
 import DesignSystem
 import MagpieCore
+import Search
 import SwiftUI
 
 /// Library › Songs (spec §3, Task 21): every song, A–Z by title, `AppModel.songsPageSize` at a time; the next page is
@@ -10,8 +11,8 @@ struct SongsListView: View {
     @Environment(AppModel.self) private var model
     @State private var list: PagedLetterList<Song>?
     @State private var removing: Song?
-    /// The running letter jump (its seek reads the server), cancelled when the screen goes.
-    @State private var jumpTask: Task<Void, Never>?
+    /// Round 44 L1 (D698): the letter shown alone, read within its offsets; nil is the whole list.
+    @State private var letterFilter: PagedLetterFilter<Song>?
     /// Round 24 (D224): the list's own search, songs only.
     @State private var search: SearchModel?
 
@@ -23,7 +24,9 @@ struct SongsListView: View {
     private var online: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                if let list {
+                if let filter = letterFilter, let letter = filter.letter {
+                    filtered(filter, letter: letter)
+                } else if let list {
                     LoadableView(state: list.items, retry: { await list.load() }) { songs in
                         if songs.isEmpty {
                             ContentUnavailableView("No songs yet", systemImage: "music.note",
@@ -34,12 +37,16 @@ struct SongsListView: View {
                     }
                 }
             }
+            .id(letterFilter?.letter ?? "all")   // a filter starts at the top; Show all too
             // Round 29 E2 (D386): no letter index where the library has no A–Z list (Aurral only).
+            // Round 44 L1 (owner, 2026-12-21; D696): a letter shows only that letter (it used to scroll there).
             .letterIndex(available: list?.availableLetters ?? [],
-                         hidden: list?.items.value?.isEmpty != false || !model.libraryOffersLetterIndex) { letter in
+                         hidden: list?.items.value?.isEmpty != false || !model.libraryOffersLetterIndex,
+                         selected: letterFilter?.letter,
+                         filter: LetterFilterConfig(noun: "songs", count: { letterFilter.flatMap { $0.canLoadMore ? nil : $0.items.count } },
+                                                    clear: { letterFilter?.clear() })) { letter in
                 pick(letter)
             }
-            .overlay { if list?.seeking == true { ProgressView().accessibilityLabel("Finding songs") } }
             // The rows take the list's scroll requests: they know whether headers show (fix round 1, I2).
         }
         // Round 24 (D224): "Search songs" at the top; not over an empty or failed list (fix round 1, M4).
@@ -48,7 +55,6 @@ struct SongsListView: View {
         .navigationBarTitleDisplayMode(.inline)
         .magpieScreen()
         .songRemovalDialog($removing)
-        .onDisappear { jumpTask?.cancel() }
         .task {
             if search == nil { search = model.kindSearchModel(.songs) }
             if list == nil {
@@ -58,13 +64,75 @@ struct SongsListView: View {
                                        seek: { try await model.songOffset(forLetter: $0) })
             }
             if list?.items.value == nil { await list?.load() }
+            // Round 44 L1 (D697): the letters' starts, looked for in the background once the first page shows (not where
+            // the library has no A–Z list, D386).
+            if list?.items.value != nil, model.libraryOffersLetterIndex { ensureFilter()?.startScanning() }
         }
     }
 
-    /// A letter picked while a jump runs joins it (the latest wins); otherwise a new jump, kept so leaving cancels it.
-    private func pick(_ letter: String) {
-        guard let list else { return }
-        if let task = list.startJump(to: letter) { jumpTask = task }   // nil: it joined the running jump
+    /// The chosen letter's songs alone (D696, D698): a quiet "Loading B…" until its first page, then the rows, which read
+    /// on as the last one appears and stop at the letter's end; "No songs starting with Q" when it has none.
+    @ViewBuilder private func filtered(_ filter: PagedLetterFilter<Song>, letter: String) -> some View {
+        if filter.phase == .failed {
+            VStack(spacing: Tokens.Spacing.s) {
+                Text(BrowseErrorCopy.message(for: filter.failure ?? URLError(.unknown))).font(.footnote)
+                Button("Try again") { filter.choose(letter) }.frame(minHeight: Tokens.minHitSize)
+            }
+            .frame(maxWidth: .infinity, minHeight: 160)
+        } else if filter.phase == .loading || filter.phase == .idle {
+            LetterFilterPlaceholder(kind: .loading, letter: letter, noun: "songs") { filter.clear() }
+        } else if filter.items.isEmpty {
+            LetterFilterPlaceholder(kind: .empty, letter: letter, noun: "songs") { filter.clear() }
+        } else {
+            LazyVStack(spacing: 0) {
+                ForEach(Array(filter.items.enumerated()), id: \.element.id) { index, song in
+                    SongLibraryRow(song: song, index: index, songs: filter.items, removing: $removing) {
+                        if index == filter.items.count - 1 { Task { await filter.loadMore() } }
+                    }
+                }
+                if filter.loadingMore { ProgressView().padding(.vertical, Tokens.Spacing.xl) }
+            }
+            .padding(.vertical, Tokens.Spacing.s)
+        }
+    }
+
+    /// The letter the bar picked: it replaces the one before it (D696).
+    private func pick(_ letter: String) { ensureFilter()?.choose(letter) }
+
+    private func ensureFilter() -> PagedLetterFilter<Song>? {
+        if let letterFilter { return letterFilter }
+        guard let list else { return nil }
+        let made = model.songsLetterFilter(total: list.total)
+        letterFilter = made
+        return made
+    }
+}
+
+/// One song row of Library › Songs: plays the songs read so far from here; the same in the whole list and in a letter's.
+private struct SongLibraryRow: View {
+    @Environment(AppModel.self) private var model
+    let song: Song
+    let index: Int
+    let songs: [Song]
+    @Binding var removing: Song?
+    var onAppearRow: () -> Void = {}
+    private let themed = Themed()
+
+    var body: some View {
+        let p = themed.palette
+        Button { model.play(songs, startAt: index) } label: {
+            Artwork(song.coverArtId, side: 48) { image in
+                SongRow(song: song, state: .library, artwork: image)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("song-\(index)")
+        .contextMenu { SongQueueMenuItems(song: song); SongDownloadMenuItem(song: song, removing: $removing) }
+        .songSwipeActions(song, in: .stack)   // R12
+        .onAppear { onAppearRow() }
+        .id(song.id)
+        Divider().overlay(p.sepColor).padding(.leading, 76)
     }
 }
 
@@ -130,21 +198,10 @@ private struct SongLetterRows: View {
 
     /// The rows at `indices` (their index in the songs read so far: what plays, and the UI tests' "song-N").
     private func rows(_ indices: Range<Int>) -> some View {
-        let p = themed.palette
-        return ForEach(Array(zip(indices, songs[indices])), id: \.1.id) { index, song in
-            Button { model.play(songs, startAt: index) } label: {
-                Artwork(song.coverArtId, side: 48) { image in
-                    SongRow(song: song, state: .library, artwork: image)
-                }
+        ForEach(Array(zip(indices, songs[indices])), id: \.1.id) { index, song in
+            SongLibraryRow(song: song, index: index, songs: songs, removing: $removing) {
+                if index == songs.count - 1 { Task { await list.loadMore() } }
             }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(.isButton)
-            .accessibilityIdentifier("song-\(index)")
-            .contextMenu { SongQueueMenuItems(song: song); SongDownloadMenuItem(song: song, removing: $removing) }
-            .songSwipeActions(song, in: .stack)   // R12
-            .onAppear { if index == songs.count - 1 { Task { await list.loadMore() } } }
-            .id(song.id)
-            Divider().overlay(p.sepColor).padding(.leading, 76)
         }
     }
 }

@@ -7,7 +7,11 @@ struct PagedRead<Item> {
     var items: [Item]
     var next: Int
     var end: Bool
+    /// Round 44 L1 (D697): how many items the whole list has, when the read says (songs do).
+    var total: Int?
 }
+
+extension PagedRead: Sendable where Item: Sendable {}
 
 /// A server-paged A–Z list (Library › Songs and Albums) as a window of server offsets, so the letter index (P2) can
 /// jump anywhere without reading everything before it:
@@ -20,6 +24,8 @@ struct PagedRead<Item> {
     private(set) var windowStart = 0
     private(set) var windowEnd = 0
     private(set) var exhausted = false
+    /// Round 44 L1 (D697): the whole list's length, when a read gave it: what a letter-start cache is keyed by.
+    private(set) var total: Int?
     private(set) var loadingMore = false
     private(set) var loadingEarlier = false
     private(set) var moreError: String?
@@ -120,6 +126,7 @@ struct PagedRead<Item> {
         windowStart = offset
         windowEnd = page.next
         exhausted = page.end
+        total = page.total ?? total
         moreError = nil
         setItems(dedupe(page.items))
     }

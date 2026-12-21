@@ -235,6 +235,9 @@ public enum LetterFilterCopy {
         return work
     }
 
+    /// Looks for every letter's start in the background (the first page is showing).
+    public func startScanning() { cache.scanAll() }
+
     /// Back to everything.
     public func clear() {
         token += 1
