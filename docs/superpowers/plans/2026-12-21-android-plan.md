@@ -189,7 +189,7 @@ pause or share the allowance.
 ## 9. Questions only you can answer (before anything starts)
 
 1. **Go-ahead and pace:** full allowance for ~5 weeks, or alongside iOS/web work at a slower pace?
-2. **Play Console account:** are you happy to create it (US$25, your ID verification)? Personal or organisation account?
+2. **Play Console account:** created by the owner (2026-12-21). Still to confirm: personal or organisation account.
 3. **Repo:** `magpie-android`, public (like Magpie-Player) or private (like the web player)?
 4. **Minimum Android version:** Android 10 (recommended) or newer?
 5. **Android Auto in the first version** (recommended, it's CarPlay's twin) or a later round?
