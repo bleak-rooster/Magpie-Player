@@ -253,6 +253,12 @@ struct LetterIndexOverlay: ViewModifier {
             // Round 30 F (owner, 2026-11-30; D427): the list's own scroll indicator, which thickens under a finger and
             // drags the list fast, runs just left of the bar instead of under it, so both can be used.
             .contentMargins(.trailing, shown ? Self.indicatorInset : 0, for: .scrollIndicators)
+            // Round 44 L1 (D696): over the list, never a row in it. A search covering the list ends the filter (D224). Set
+            // before the bar's overlay, so the bar keeps its place when this appears (a finger dragging on it must not
+            // find it moved).
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if let filter, let selected, !covered { LetterFilterBar(letter: selected, config: filter) }
+            }
             .overlay(alignment: .trailing) {
                 if shown, !covered {
                     LetterIndexBar(available: available, onSelect: onSelect, bubble: bubble, slot: slot, selected: selected,
@@ -260,10 +266,6 @@ struct LetterIndexOverlay: ViewModifier {
                 }
             }
             .overlay { LetterBubble(state: bubble) }
-            // Round 44 L1 (D696): over the list, never a row in it. A search covering the list ends the filter (D224).
-            .safeAreaInset(edge: .top, spacing: 0) {
-                if let filter, let selected, !covered { LetterFilterBar(letter: selected, config: filter) }
-            }
             .onChange(of: covered) { _, nowCovered in if nowCovered, selected != nil { filter?.clear() } }
     }
 }

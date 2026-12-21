@@ -37,12 +37,12 @@ private let tvRows: [String] = (0..<300).map { "\(String(UnicodeScalar(UInt8(asc
 
     @Test func tvRail_artistsFilterInMemory() {
         let artists = ["The Cat", "Abba", "Cabaret", "13 Ghosts", "Zed"]
-        #expect(TVLetterRail.artists(artists, letter: "C") { $0 } == ["The Cat", "Cabaret"])
-        #expect(TVLetterRail.artists(artists, letter: "#") { $0 } == ["13 Ghosts"])
-        #expect(TVLetterRail.artists(artists, letter: nil) { $0 } == artists)
-        #expect(TVLetterRail.choice(current: "C", picked: "C") == nil)
-        #expect(TVLetterRail.choice(current: "C", picked: "D") == "D")
-        #expect(TVLetterRail.choice(current: nil, picked: "#") == "#")
-        #expect(TVLetterRail.showAll == "Show all")
+        #expect(TVLetterRule.artists(artists, letter: "C") { $0 } == ["The Cat", "Cabaret"])
+        #expect(TVLetterRule.artists(artists, letter: "#") { $0 } == ["13 Ghosts"])
+        #expect(TVLetterRule.artists(artists, letter: nil) { $0 } == artists)
+        #expect(TVLetterRule.choice(current: "C", picked: "C") == nil)
+        #expect(TVLetterRule.choice(current: "C", picked: "D") == "D")
+        #expect(TVLetterRule.choice(current: nil, picked: "#") == "#")
+        #expect(TVLetterRule.showAll == "Show all")
     }
 }

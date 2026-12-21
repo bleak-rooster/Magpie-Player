@@ -259,7 +259,7 @@ Round 24: a recent search's whole row is the button, and the Recent list refresh
 (D226). Library › Artists, Albums and Songs each have their own search field that searches only that kind with
 `search3` (no new route; offline, the offline catalogue's filter); while it holds a query the A–Z bar goes, and
 clearing returns to the same place (D224). Long A–Z lists (over 25, bar shown) have a header per letter run, and a
-letter jump lands on its header (D225). **Round 44 (D696–D702): a letter on the A–Z bar no longer scrolls; it filters.** Library ›
+letter jump lands on its header (D225). **Round 44 (D696–D701): a letter on the A–Z bar no longer scrolls; it filters.** Library ›
 Artists, Albums (both cover sizes), Songs, Playlists and Genres › All genres, Downloads › Albums, Artists, Playlists and
 Songs (also offline), and the Apple TV rail show only the items filed under the chosen letter ("#": numbers and symbols,
 both runs), with the filing rule the headers already use; the bar marks the letter (bold, a capsule, selected for

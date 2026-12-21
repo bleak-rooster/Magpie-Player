@@ -98,7 +98,7 @@ final class LetterIndexUITests: XCTestCase {
     @MainActor private func expectShowing(_ letter: String, in app: XCUIApplication, file: StaticString = #filePath,
                                           line: UInt = #line) {
         let text = letter == "#" ? "starting with a number or symbol" : "starting with \(letter)"
-        let bar = app.descendants(matching: .any)["letter-filter-showing"]
+        let bar = app.descendants(matching: .any).matching(identifier: "letter-filter-showing").firstMatch
         XCTAssertTrue(bar.waitForExistence(timeout: 10), "the \"Showing \(letter)\" bar", file: file, line: line)
         XCTAssertTrue(bar.label.contains("Showing") && bar.label.contains(text), "its words: \(bar.label)", file: file, line: line)
         XCTAssertTrue(app.buttons["letter-filter-show-all"].exists, "Show all", file: file, line: line)

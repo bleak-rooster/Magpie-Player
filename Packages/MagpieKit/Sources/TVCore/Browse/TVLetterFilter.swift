@@ -5,7 +5,7 @@ import Browse
 /// Round 44 L1 (owner, 2026-12-21; D699): on the Apple TV, choosing a letter on the rail shows only that letter's items in
 /// the list; the rail's "Show all" (and choosing the same letter again) brings the whole list back. The shared rules live
 /// in Browse (`LetterFilter`, `PagedLetterFilter`; D455): the in-memory one for Artists, the paged one for Songs and Albums.
-public enum TVLetterRail {
+public enum TVLetterRule {
     /// What choosing `picked` on the rail does when `current` is shown: the same letter again is Show all (nil).
     public static func choice(current: String?, picked: String) -> String? { current == picked ? nil : picked }
 
@@ -51,7 +51,7 @@ public final class TVLetterFilter<Item: Sendable> {
     /// A letter chosen on the rail: it replaces the one shown; the same letter again is Show all.
     @discardableResult
     public func pick(_ picked: String) -> Task<Void, Never>? {
-        guard let next = TVLetterRail.choice(current: filter.letter, picked: picked) else { showAll(); return nil }
+        guard let next = TVLetterRule.choice(current: filter.letter, picked: picked) else { showAll(); return nil }
         return filter.choose(next)
     }
 
