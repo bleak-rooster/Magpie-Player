@@ -667,9 +667,8 @@ public final class Player {
             guard queue.upcoming.contains(where: { $0.id == id }) else { return }
             if repeatMode == .one {
                 // The engine moved on by itself; put the same song back on from the start.
-                loadCurrent()
-                engine.play()
-                isPlaying = true
+                // R45 RP (D716): offline with the song not on the phone, `loadCurrent` holds it (nothing loaded): not playing.
+                if loadCurrent() { engine.play(); isPlaying = true }
                 return
             }
             // The engine only moves on to an entry of the list it was last sent. One that list no longer holds is a
