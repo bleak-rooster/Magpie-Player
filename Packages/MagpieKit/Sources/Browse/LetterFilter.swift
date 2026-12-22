@@ -142,7 +142,8 @@ public enum LetterFilterCopy {
     /// Round 44 L1 fix round 2 (R1; D697): rows of another letter inside `letter`'s range may mean its positions are
     /// wrong (the server's order moved), so forget that letter's two starts and the next press finds them again: at most
     /// once per letter per cache, since an ordinary straggler ("¡Forward, Russia!" among the F's, D425) would otherwise
-    /// cost a re-find on every view. Other letters' starts, the scan and the store's copy stay.
+    /// cost a re-find on every view. Other letters' starts, the scan and the store's copy stay. A second real move of
+    /// the same letter within one cache's life isn't found again until the store's five-minute expiry replaces it.
     @discardableResult
     func forgetStarts(for letter: String) -> Bool {
         guard refound.insert(letter).inserted else { return false }
