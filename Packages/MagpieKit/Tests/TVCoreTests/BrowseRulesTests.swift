@@ -160,7 +160,7 @@ private final class SongsByTitle: @unchecked Sendable {
 }
 
 @Suite struct TVLetterRailTests {
-    /// Choosing a letter on the rail finds its first offset with the phone's server-order seek (single-row reads of
+    /// Choosing a letter on the rail finds its first offset with the phone's server-order seek (aligned blocks of eight of
     /// the server's own title order, never the whole list), then reads the page from there.
     @Test func jumpUsesServerOrderSeek() async throws {
         var titles = (0..<300).map { String(format: "Apple %03d", $0) }
@@ -174,9 +174,11 @@ private final class SongsByTitle: @unchecked Sendable {
         let songs = TVLetterList<Song>.songs(client, pageSize: 100)
         let offset = try await songs.offset(for: "M")
         #expect(offset == 300)
-        let singleRowReads = server.ranges.filter { $0.count == 1 }
-        #expect(singleRowReads.count == server.ranges.count, "the seek reads one row at a time")
-        #expect(server.ranges.count < 60, "about 2·log2(900) reads, never a page-through")
+        // Round 45 LF (D710): the seek reads aligned blocks of eight (one request each), never one row a probe.
+        let blocks = server.ranges.filter { $0.count == LetterNameBlocks.blockSize && $0.lowerBound % LetterNameBlocks.blockSize == 0 }
+        #expect(blocks.count == server.ranges.count, "the seek reads aligned blocks of eight")
+        #expect(Set(server.ranges.map(\.lowerBound)).count == server.ranges.count, "no block is read twice")
+        #expect(server.ranges.count < 30, "about log2(900/8) blocks, never a page-through")
 
         let page = try await songs.page(offset)
         #expect(page.items.first?.title == "Mango 000")
