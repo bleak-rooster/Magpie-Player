@@ -56,6 +56,13 @@ What the TV build carries (`scripts/check-release.sh` archives it unsigned and c
 
 Not certain: whether Xcode's automatic signing needs a registered Apple TV for the archive-time profile (it does for the phone's CarPlay build); `--sign-at-export` is the way round it. The TV app has no privacy manifest of its own yet (the phone's is `App/PrivacyInfo.xcprivacy`); if App Store Connect emails about required-reason APIs after the upload, it is that.
 
+## Build 43, and Apple TV build 9: what to try
+
+Round 44 (owner, 2026-12-21).
+- **A letter shows only that letter**: tap or drag along the A–Z bar in Artists, Albums, Songs, Playlists, Genres or Downloads. Only that letter's items stay, under "Showing B" with **Show all**; tap the same letter again to see everything. Dragging switches letters as you go. Opening an item and coming back keeps the letter; another tab clears it.
+- **Apple TV**: the letter rail filters the same way, with Show all at its top.
+- **Apple TV through a Magpie server**: Discover reaches Aurral (its flows and playlists) again. If Aurral isn't set up there, Discover says "Set this up on your Magpie server."
+
 ## Build 42, and Apple TV build 8: what to try
 
 Round 43 (owner, 2026-12-18): the Magpie server.
