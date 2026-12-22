@@ -217,10 +217,16 @@ public enum LetterFilterCopy {
 
     /// The names of one list (`kind`, account, scope), made by `make` when none is kept or it is older than the lifetime.
     public func names(for key: LetterPositionCache.Key, make: () -> LetterNameBlocks) -> LetterNameBlocks {
+        let asked = key.total
         var key = key
         key.total = nil
         if let existing = nameSources[key] {
-            if now().timeIntervalSince(existing.made) <= lifetime { return existing.names }
+            if now().timeIntervalSince(existing.made) <= lifetime {
+                // Round 45 LF fix round 1 (I1): the positions are keyed by the list's length; names read before a rescan
+                // changed it are of another library, so a different length throws them away at once.
+                if let asked, let seen = existing.names.knownTotal, seen != asked { existing.names.forget() }
+                return existing.names
+            }
             nameSources[key] = nil
             nameOrder.removeAll { $0 == key }
         }

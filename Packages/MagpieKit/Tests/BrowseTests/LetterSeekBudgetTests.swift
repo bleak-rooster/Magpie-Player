@@ -318,4 +318,64 @@ struct LetterSeekBudgetTests {
         #expect(store.names(for: key, make: make) !== one)
         #expect(made == 4)
     }
+
+    // MARK: - Fix round 1
+
+    /// I1: a rescan that changes the library's length must not leave the old names under the new positions.
+    @MainActor @Test func aChangedTotalNeverReadsTheOldNames() async throws {
+        let box = LibraryBox(Self.songs)
+        let counter = ReadCounter()
+        let store = LetterPositionStore()
+        func cache(total: Int) -> LetterPositionCache {
+            let key = LetterPositionCache.Key(kind: "songs", account: "a", scope: "", total: total)
+            let names = store.names(for: key) {
+                LetterNameBlocks { start in
+                    await counter.hit()
+                    let all = box.names
+                    let end = min(start + 8, all.count)
+                    return .init(names: start < end ? Array(all[start..<end]) : [], total: all.count)
+                }
+            }
+            return store.cache(for: key) {
+                LetterPositionCache(key: key, names: names) { rank in try await names.offset(forRank: rank, usesTotal: true) }
+            }
+        }
+        let before = await Self.scan(cache(total: Self.songs.count))
+        // The library gains 500 songs filed under "A": every later letter's start moves.
+        let grown = Array(Self.songs.prefix(10)) + (0..<500).map { "Aaa new \($0)" } + Array(Self.songs.dropFirst(10))
+        box.names = grown.sorted { $0.lowercased() < $1.lowercased() }
+        let after = await Self.scan(cache(total: grown.count))
+        let expected = try await Self.legacyStarts(box.names, articles: [], total: box.names.count)
+        #expect(after == expected.mapValues { Optional($0) }, "starts read from names of the old library")
+        #expect(after != before)
+    }
+
+    @Test func anEmptyListSeeksToTheStart() async throws {
+        let names = FakeBlockServer(names: [], counter: ReadCounter()).blocks()
+        for rank in 0...27 { #expect(try await names.offset(forRank: rank, usesTotal: true) == 0) }
+        #expect(try await names.total() == 0)
+        let none = FakeBlockServer(names: [], counter: ReadCounter(), sendsTotal: false).blocks()
+        for rank in [1, 14, 27] { #expect(try await none.offset(forRank: rank, usesTotal: false) == 0) }
+    }
+
+    @Test func aHostileOrMissingTotalNeverTrapsAndFindsTheRight() async throws {
+        let small = ["1 up", "Abba", "Beck", "Cher", "Dido", "Zed"]
+        for hostile in [Int.max, Int.max - 3, -5, 0] {
+            let names = LetterNameBlocks { start in
+                .init(names: start < small.count ? Array(small[start..<min(start + 8, small.count)]) : [], total: hostile)
+            }
+            let found = try await names.offset(forRank: 3, usesTotal: true)
+            // A header that can't be a length is treated as an empty list (0), so the answer is somewhere in the list.
+            #expect((0...small.count).contains(found), "total \(hostile)")
+            if hostile > 0 { #expect(found == 3, "total \(hostile): C starts at Cher") }
+        }
+        let nilTotal = FakeBlockServer(names: small, counter: ReadCounter(), sendsTotal: false).blocks()
+        #expect(try await nilTotal.offset(forRank: 3, usesTotal: true) == 3)   // no header: it gallops
+        #expect(try await nilTotal.offset(forRank: 27, usesTotal: true) == small.count)
+    }
+}
+
+final class LibraryBox: @unchecked Sendable {
+    var names: [String]
+    init(_ names: [String]) { self.names = names }
 }

@@ -667,7 +667,9 @@ public actor NavidromeClient {
     }
 
     /// Round 45 LF (D709): `count` album names from `offset` in A–Z order, one request, for the seek's aligned blocks.
-    /// Unlike `albumList`, no row is dropped (Aurral's long-id filter), so a short answer is the list's end.
+    /// Unlike `albumList`, no row is dropped (`kept`'s Aurral long-id filter, D369): only names are read here, never
+    /// opened, and an offset must keep its place in the server's order, so a dropped row would shift every later offset
+    /// and make a short block look like the list's end. The listing that follows a seek still uses `albumList`.
     public func albumNames(from offset: Int, count: Int) async throws -> [String] {
         let body = try await subsonic("getAlbumList2", [URLQueryItem(name: "type", value: AlbumListType.alphabeticalByName.rawValue)]
                                       + page("size", count, offset) + folderItem)

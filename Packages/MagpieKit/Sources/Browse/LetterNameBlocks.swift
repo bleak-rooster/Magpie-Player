@@ -45,6 +45,9 @@ public final class LetterNameBlocks: Sendable {
         self.limit = max(1, limit); self.read = read
     }
 
+    /// The list's length as the server last said it (nil before any block is read).
+    public var knownTotal: Int? { state.withLock { $0.total } }
+
     /// The name at `offset` (nil past the end of the list, or before its start).
     public func name(at offset: Int) async throws -> String? {
         guard offset >= 0 else { return nil }

@@ -11,10 +11,15 @@ extension AppModel {
     /// The letter-start cache of a server-paged list (`kind` "songs" or "albums"; `total` as the list knows it).
     func letterPositionCache(kind: String, total: Int?) -> LetterPositionCache {
         let key = letterKey(kind: kind, total: total)
-        let names = letterNames(kind: kind)
+        let names = letterNames(kind: kind, total: total)
         return letterPositions.cache(for: key) { [self] in
+            // Fix round 1 (M1): the seek uses these very names, so the straggler forget clears what it reads.
             LetterPositionCache(key: key, names: names) { rank in
-                kind == "songs" ? try await self.songOffset(forRank: rank) : try await self.albumOffset(forRank: rank)
+                if kind == "songs" {
+                    guard await self.libraryOffersLetterIndex else { throw NavidromeError.notOnThisServer }   // D386
+                    return try await names.offset(forRank: rank, usesTotal: true)
+                }
+                return try await names.offset(forRank: rank, usesTotal: false, ignoringArticles: LetterIndex.navidromeArticles)
             }
         }
     }
@@ -27,8 +32,9 @@ extension AppModel {
     /// Round 45 LF (owner, 2026-12-22; D709, D710): the names every seek of a list reads through, in aligned blocks of eight
     /// a request and kept for the list (the scan's 27 seeks, the pressed letter and a jump by letter share them), so a
     /// large library's scan stays far under a Magpie server's 1,200 requests a minute instead of tripping its 429.
-    func letterNames(kind: String) -> LetterNameBlocks {
-        letterPositions.names(for: letterKey(kind: kind, total: nil)) { [self] in
+    /// `total`: the list's length as the caller knows it; a different one than the names last saw clears them (I1).
+    func letterNames(kind: String, total: Int? = nil) -> LetterNameBlocks {
+        letterPositions.names(for: letterKey(kind: kind, total: total)) { [self] in
             let size = LetterNameBlocks.blockSize
             return kind == "songs"
                 ? LetterNameBlocks { start in
