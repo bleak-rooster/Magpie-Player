@@ -30,7 +30,7 @@ public final class TVLetterFilter<Item: Sendable> {
 
     public init(list: TVLetterList<Item>, kind: String, articles: [String], name: @escaping (Item) -> String,
                 id: @escaping (Item) -> String) {
-        let cache = LetterPositionCache(key: .init(kind: kind, account: "", scope: "", total: nil)) { rank in
+        let cache = LetterPositionCache(key: .init(kind: kind, account: "", scope: "", total: nil), names: list.names) { rank in
             try await list.offset(forRank: rank)
         }
         self.cache = cache

@@ -98,6 +98,8 @@ public enum LetterFilterCopy {
 
     public let key: Key
     public let maxConcurrent: Int
+    /// Round 45 LF (D710): the names every seek of this list reads through, so they are kept (and cleared) with this cache.
+    public let names: LetterNameBlocks?
     public private(set) var starts: [Int: Int] = [:]
     private let seek: @Sendable (Int) async throws -> Int
     private var pending: [Int] = []
@@ -105,8 +107,9 @@ public enum LetterFilterCopy {
     private var tasks: [Int: Task<Void, Never>] = [:]
     private var waiters: [Int: [CheckedContinuation<Int?, Never>]] = [:]
 
-    public init(key: Key, maxConcurrent: Int = 4, seek: @escaping @Sendable (Int) async throws -> Int) {
-        self.key = key; self.maxConcurrent = max(1, maxConcurrent); self.seek = seek
+    public init(key: Key, maxConcurrent: Int = 4, names: LetterNameBlocks? = nil,
+                seek: @escaping @Sendable (Int) async throws -> Int) {
+        self.key = key; self.maxConcurrent = max(1, maxConcurrent); self.names = names; self.seek = seek
     }
 
     /// Looks for every letter's start, A first, in the background.
@@ -147,6 +150,7 @@ public enum LetterFilterCopy {
     @discardableResult
     func forgetStarts(for letter: String) -> Bool {
         guard refound.insert(letter).inserted else { return false }
+        names?.forget()   // Round 45 LF (D710): the names were read from the order that moved
         for rank in LetterFilter.seekRanks(for: letter) { starts[rank] = nil }
         return true
     }
@@ -185,6 +189,10 @@ public enum LetterFilterCopy {
 @MainActor public final class LetterPositionStore {
     private var caches: [LetterPositionCache.Key: (cache: LetterPositionCache, made: Date)] = [:]
     private var order: [LetterPositionCache.Key] = []
+    /// Round 45 LF (D710): the names a list's seeks share, one per list, account and scope (not per length: a jump by
+    /// letter and the scan read the same ones), kept as long as the positions are.
+    private var nameSources: [LetterPositionCache.Key: (names: LetterNameBlocks, made: Date)] = [:]
+    private var nameOrder: [LetterPositionCache.Key] = []
     private let limit: Int
     private let lifetime: TimeInterval
     private let now: () -> Date
@@ -207,6 +215,22 @@ public enum LetterFilterCopy {
         return made
     }
 
+    /// The names of one list (`kind`, account, scope), made by `make` when none is kept or it is older than the lifetime.
+    public func names(for key: LetterPositionCache.Key, make: () -> LetterNameBlocks) -> LetterNameBlocks {
+        var key = key
+        key.total = nil
+        if let existing = nameSources[key] {
+            if now().timeIntervalSince(existing.made) <= lifetime { return existing.names }
+            nameSources[key] = nil
+            nameOrder.removeAll { $0 == key }
+        }
+        let made = make()
+        nameSources[key] = (made, now())
+        nameOrder.append(key)
+        while nameOrder.count > limit { nameSources[nameOrder.removeFirst()] = nil }
+        return made
+    }
+
     private func forget(_ key: LetterPositionCache.Key) {
         caches.removeValue(forKey: key)?.cache.cancel()
         order.removeAll { $0 == key }
@@ -216,6 +240,7 @@ public enum LetterFilterCopy {
     public func removeAll() {
         for entry in caches.values { entry.cache.cancel() }
         caches = [:]; order = []
+        nameSources = [:]; nameOrder = []
     }
 }
 

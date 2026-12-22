@@ -10,35 +10,46 @@ import Search
 extension AppModel {
     /// The letter-start cache of a server-paged list (`kind` "songs" or "albums"; `total` as the list knows it).
     func letterPositionCache(kind: String, total: Int?) -> LetterPositionCache {
-        let scope = (libraryScope ?? []).map(String.init).joined(separator: ",")
-        let key = LetterPositionCache.Key(kind: kind, account: navidromeScope ?? "", scope: scope, total: total)
+        let key = letterKey(kind: kind, total: total)
+        let names = letterNames(kind: kind)
         return letterPositions.cache(for: key) { [self] in
-            LetterPositionCache(key: key) { rank in
+            LetterPositionCache(key: key, names: names) { rank in
                 kind == "songs" ? try await self.songOffset(forRank: rank) : try await self.albumOffset(forRank: rank)
             }
+        }
+    }
+
+    private func letterKey(kind: String, total: Int?) -> LetterPositionCache.Key {
+        let scope = (libraryScope ?? []).map(String.init).joined(separator: ",")
+        return LetterPositionCache.Key(kind: kind, account: navidromeScope ?? "", scope: scope, total: total)
+    }
+
+    /// Round 45 LF (owner, 2026-12-22; D709, D710): the names every seek of a list reads through, in aligned blocks of eight
+    /// a request and kept for the list (the scan's 27 seeks, the pressed letter and a jump by letter share them), so a
+    /// large library's scan stays far under a Magpie server's 1,200 requests a minute instead of tripping its 429.
+    func letterNames(kind: String) -> LetterNameBlocks {
+        letterPositions.names(for: letterKey(kind: kind, total: nil)) { [self] in
+            let size = LetterNameBlocks.blockSize
+            return kind == "songs"
+                ? LetterNameBlocks { start in
+                    let block = try await self.request { try await $0.songTitles(from: start, count: size) }
+                    return .init(names: block.titles, total: block.total)
+                }
+                : LetterNameBlocks { start in
+                    .init(names: try await self.request { try await $0.albumNames(from: start, count: size) }, total: nil)
+                }
         }
     }
 
     /// The first song offset at or after the letter of `rank` (27: after Z) in title order.
     func songOffset(forRank rank: Int) async throws -> Int {
         guard libraryOffersLetterIndex else { throw NavidromeError.notOnThisServer }   // Round 29 E2 (D386): no A–Z list
-        let total = try await request { try await $0.songTitle(at: 0) }.total
-        let nameAt: @Sendable (Int) async throws -> String? = { offset in
-            try await self.request { try await $0.songTitle(at: offset) }.title
-        }
-        if rank >= LetterFilter.pastZ { return try await LetterIndex.seekPastZ(total: total, nameAt: nameAt) }
-        return try await LetterIndex.seek(LetterIndex.letters[min(max(rank, 0), 26)], total: total, nameAt: nameAt)
+        return try await letterNames(kind: "songs").offset(forRank: rank, usesTotal: true)
     }
 
     /// The first album offset at or after the letter of `rank` (27: after Z) in Navidrome's album order (articles dropped).
     func albumOffset(forRank rank: Int) async throws -> Int {
-        let articles = LetterIndex.navidromeArticles
-        let nameAt: @Sendable (Int) async throws -> String? = { offset in
-            try await self.request { try await $0.albumList(.alphabeticalByName, size: 1, offset: offset) }.first?.name
-        }
-        if rank >= LetterFilter.pastZ { return try await LetterIndex.seekPastZ(total: nil, ignoringArticles: articles, nameAt: nameAt) }
-        return try await LetterIndex.seek(LetterIndex.letters[min(max(rank, 0), 26)], total: nil, ignoringArticles: articles,
-                                          nameAt: nameAt)
+        try await letterNames(kind: "albums").offset(forRank: rank, usesTotal: false, ignoringArticles: LetterIndex.navidromeArticles)
     }
 
     /// One letter of Library › Songs, read within its offsets.

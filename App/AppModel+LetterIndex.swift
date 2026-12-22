@@ -31,19 +31,15 @@ extension AppModel {
         return PagedRead(items: albums, next: start + size, end: albums.count < size)
     }
 
-    /// The first song offset at or after `letter` in title order.
+    /// The first song offset at or after `letter` in title order. Round 45 LF (D710): through the list's shared names.
     func songOffset(forLetter letter: String) async throws -> Int {
         guard libraryOffersLetterIndex else { throw NavidromeError.notOnThisServer }   // Round 29 E2 (D386): no A–Z list
-        let total = try await request { try await $0.songTitle(at: 0) }.total
-        return try await LetterIndex.seek(letter, total: total) { offset in
-            try await self.request { try await $0.songTitle(at: offset) }.title
-        }
+        return try await letterNames(kind: "songs").offset(forRank: LetterIndex.letters.firstIndex(of: letter) ?? 0, usesTotal: true)
     }
 
     /// The first album offset at or after `letter` in Navidrome's album order (articles dropped).
     func albumOffset(forLetter letter: String) async throws -> Int {
-        try await LetterIndex.seek(letter, total: nil, ignoringArticles: LetterIndex.navidromeArticles) { offset in
-            try await self.request { try await $0.albumList(.alphabeticalByName, size: 1, offset: offset) }.first?.name
-        }
+        try await letterNames(kind: "albums").offset(forRank: LetterIndex.letters.firstIndex(of: letter) ?? 0, usesTotal: false,
+                                                      ignoringArticles: LetterIndex.navidromeArticles)
     }
 }

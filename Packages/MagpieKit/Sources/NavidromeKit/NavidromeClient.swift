@@ -652,6 +652,28 @@ public actor NavidromeClient {
         return SongTitleRow(title: rows.first.map { $0.title ?? "" }, total: total)
     }
 
+    /// Round 45 LF (owner, 2026-12-22; D709): `count` titles from `offset` of the whole library in title order, one
+    /// request: the A–Z seek reads aligned blocks of eight instead of one row a probe, so a large library's scan stays far
+    /// under a Magpie server's 1,200 requests a minute. Fewer than `count` titles is the list's end. Missing files
+    /// count, as in `songTitle(at:)`.
+    public func songTitles(from offset: Int, count: Int) async throws -> SongTitleBlock {
+        try refuseNative()
+        let size = max(1, count)
+        let query = [int("_start", offset), int("_end", offset + size),
+                     URLQueryItem(name: "_sort", value: "title"), URLQueryItem(name: "_order", value: "ASC")] + libraryItem
+        let (data, response) = try await native("api/song", query)
+        let rows = try Self.decode([NativeSong].self, data)
+        return SongTitleBlock(titles: rows.map { $0.title ?? "" }, total: Self.totalCount(response))
+    }
+
+    /// Round 45 LF (D709): `count` album names from `offset` in A–Z order, one request, for the seek's aligned blocks.
+    /// Unlike `albumList`, no row is dropped (Aurral's long-id filter), so a short answer is the list's end.
+    public func albumNames(from offset: Int, count: Int) async throws -> [String] {
+        let body = try await subsonic("getAlbumList2", [URLQueryItem(name: "type", value: AlbumListType.alphabeticalByName.rawValue)]
+                                      + page("size", count, offset) + folderItem)
+        return (body.albumList2?.album ?? []).map { Mapping.album($0).name }
+    }
+
     /// One library folder's songs as read, and whether that is all of them.
     public struct LibrarySongs: Sendable, Equatable {
         public var songs: [Song]
@@ -836,6 +858,15 @@ public actor NavidromeClient {
 
 private extension UInt8 {
     var isASCIIWhitespace: Bool { self == 0x20 || self == 0x09 || self == 0x0A || self == 0x0D }
+}
+
+/// Round 45 LF (D709): up to eight titles in title order from an offset (`NavidromeClient.songTitles(from:count:)`) and the
+/// song count when the server sent it.
+public struct SongTitleBlock: Sendable, Equatable {
+    public var titles: [String]
+    public var total: Int?
+
+    public init(titles: [String], total: Int?) { self.titles = titles; self.total = total }
 }
 
 /// One row of the library in title order (`NavidromeClient.songTitle(at:)`): its title, nil past the end, and the
