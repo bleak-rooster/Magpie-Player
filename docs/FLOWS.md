@@ -269,7 +269,9 @@ search typed in the list's field ends it. Dragging along the bar changes the let
 hears "Showing artists starting with B, 42" once, where the finger settles. Artists, Playlists, Genres and every Downloads
 list filter in the same frame with no request. Songs and Albums read only the letter's range of the server's order: the
 letters' starts are found in the background after the first page (at most four seeks at once, the pressed letter first,
-kept for the session per list, account, library scope and length), so a known letter is one page read, then more as you
+kept for the session per list, account, library scope and length; **round 45 (D709–D713): the seeks read names eight to a
+request and share every answer across the list's letters, so a 100,000-song library's scan is about 170 requests, not 850+,
+and never reaches a Magpie server's 1,200 a minute**), so a known letter is one page read, then more as you
 scroll, stopping at the letter's end, with "Loading B…" meanwhile, never the previous letter's rows. A letter with nothing
 says "No artists starting with Q" with Show all. Letter headers are not drawn inside a filtered list. Grouped genres, the
 car (letter groups, D64) and Songs in Aurral only (no bar) are unchanged. Before round 44 a letter jump follows the server's own A–Z order, so albums it files out of ours (a leading "¡" or bracket, a sort tag) never send the jump to "#" or an earlier letter (D425; one case after a past-Z "#" name is open); the filter keeps that order for a letter's range. The bar maps a touch from its fixed slots (D424). The list's scroll indicator runs just left of the bar and can be held and dragged to scroll fast (D427). Playlists › All shows who made someone else's playlist (D223).
