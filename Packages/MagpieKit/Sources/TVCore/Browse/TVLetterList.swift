@@ -5,7 +5,7 @@ import NavidromeKit
 /// Round 32 T2 (owner, 2026-12-06): a server-paged list with a letter rail (plan §5.6; D469). `LibraryPager` stays in
 /// Search, which the TV may not link (PD10, D455), so the TV pages its Songs and Albums here against NavidromeKit, as
 /// the phone's `AppModel+LetterIndex` does: a window read from any offset of the server's own order, and a letter's
-/// first offset found by `LetterIndex.seek` (single-row reads, about 2·log2 of the count; D424, D425).
+/// first offset found by `LetterIndex.seek` over names read eight to a request (`LetterNameBlocks`; D424, D425, D710).
 public struct TVLetterList<Item: Sendable>: Sendable {
     public struct Page: Sendable {
         public var items: [Item]
@@ -23,6 +23,9 @@ public struct TVLetterList<Item: Sendable>: Sendable {
     /// Round 44 L1 (D699): the first offset sorting after Z (other scripts, emoji), for "#"'s second run; nil where the
     /// list has none to find (then "#" is only the run before A).
     var seekPastZ: (@Sendable () async throws -> Int)?
+    /// Round 45 LF (D710): the names the seeks read through, eight to a request and kept for this list; the filter's
+    /// cache clears them when a straggler's letter is found again.
+    var names: LetterNameBlocks?
 
     /// The page from `start`.
     public func page(_ start: Int) async throws -> Page { try await read(max(0, start), pageSize) }
@@ -58,36 +61,43 @@ extension TVLetterList where Item == Song {
                 return Page(items: songs, next: next, end: songs.count < size)
             }, seek: { _ in throw NavidromeError.notOnThisServer })
         }
-        return TVLetterList(pageSize: pageSize, read: { start, size in
+        let names = LetterNameBlocks { start in
+            let block = try await client.songTitles(from: start, count: LetterNameBlocks.blockSize)
+            return .init(names: block.titles, total: block.total)
+        }
+        var list = TVLetterList(pageSize: pageSize, read: { start, size in
             guard let next = after(start, size) else { return ended(at: start) }
             let page = try await client.songsPage(start: start, end: next, sort: "title")
             return Page(items: page.songs, next: next, end: next >= page.total)
         }, seek: { letter in
-            let total = try await client.songTitle(at: 0).total
-            return try await LetterIndex.seek(letter, total: total) { try await client.songTitle(at: $0).title }
+            try await names.offset(forRank: LetterIndex.letters.firstIndex(of: letter) ?? 0, usesTotal: true)
         }, seekPastZ: {
-            let total = try await client.songTitle(at: 0).total
-            return try await LetterIndex.seekPastZ(total: total) { try await client.songTitle(at: $0).title }
+            try await names.offset(forRank: LetterFilter.pastZ, usesTotal: true)
         })
+        list.names = names
+        return list
     }
 }
 
 extension TVLetterList where Item == Album {
     /// Albums A–Z (`getAlbumList2?type=alphabeticalByName`, Navidrome's articles dropped); a short page is the end.
     public static func albums(_ client: NavidromeClient, pageSize: Int = 60) -> TVLetterList<Album> {
-        TVLetterList(pageSize: pageSize, read: { start, size in
+        let articles = LetterIndex.navidromeArticles
+        let names = LetterNameBlocks { start in
+            .init(names: try await client.albumNames(from: start, count: LetterNameBlocks.blockSize), total: nil)
+        }
+        var list = TVLetterList(pageSize: pageSize, read: { start, size in
             guard let next = after(start, size) else { return ended(at: start) }
             let albums = try await client.albumList(.alphabeticalByName, size: size, offset: start)
             return Page(items: albums, next: next, end: albums.count < size)
         }, seek: { letter in
-            try await LetterIndex.seek(letter, total: nil, ignoringArticles: LetterIndex.navidromeArticles) {
-                try await client.albumList(.alphabeticalByName, size: 1, offset: $0).first?.name
-            }
+            try await names.offset(forRank: LetterIndex.letters.firstIndex(of: letter) ?? 0, usesTotal: false,
+                                   ignoringArticles: articles)
         }, seekPastZ: {
-            try await LetterIndex.seekPastZ(total: nil, ignoringArticles: LetterIndex.navidromeArticles) {
-                try await client.albumList(.alphabeticalByName, size: 1, offset: $0).first?.name
-            }
+            try await names.offset(forRank: LetterFilter.pastZ, usesTotal: false, ignoringArticles: articles)
         })
+        list.names = names
+        return list
     }
 }
 
