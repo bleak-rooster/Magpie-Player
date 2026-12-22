@@ -6,7 +6,7 @@ requirements. Also bear in mind that I do not have an Android device, so there w
 thorough testing environment to ensure there are no faults. I could do some of this testing myself in a virtual
 environment. Don't do any coding, just generate a plan and the expected cost."
 
-Status: **plan only, nothing built.** Owner questions are in §9; nothing starts until they're answered.
+Status: **approved 2026-12-22, A0 under way** in the sibling repo `magpie-android`. Owner answers are in §9.
 
 ---
 
@@ -195,3 +195,21 @@ pause or share the allowance.
 5. **Android Auto in the first version** (recommended, it's CarPlay's twin) or a later round?
 6. **Stop-gap:** try the web player installed as an app on the emulator now, while the native app is built?
 7. **A cheap real phone:** worth buying one later for the things no emulator shows, or rely on Firebase Test Lab?
+
+### Owner answers (2026-12-22)
+
+Owner: "Create a one to one clone of Magpie iOS to work on Android. The visual and UI of the app should feel native
+to Android but all functionality should be identical and those features should be thoroughly tested. Create this in
+a separate folder and ensure that it uses appropriate GIT conventions. Also ensure that you develop an excellent
+testing environment for myself that I can easily deploy and test since I don't have an android of my own."
+
+1. **Pace:** phased, starting now; each phase reviewed and merged; work stops at the weekly cap and resumes next week.
+2. **Play Console:** exists (personal/organisation still to confirm before A7).
+3. **Repo:** `magpie-android`, **private** on GitHub, pushed after each merge.
+4. **Minimum Android:** Android 10 (API 29).
+5. **Android Auto:** in the first version (A5).
+6. **Stop-gap:** not pursued (controller default).
+7. **Real phone:** not for now; Firebase Test Lab covers physical devices (controller default).
+8. **UI:** feels native to Android (Material 3 components, Android navigation and back behaviour, Material You where it
+   fits) while every behaviour matches iOS; the owner asked for this directly, so it overrides §2's "styled to Magpie's
+   design system" where the two differ.
