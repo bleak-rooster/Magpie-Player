@@ -373,6 +373,23 @@ struct LetterSeekBudgetTests {
         #expect(try await nilTotal.offset(forRank: 3, usesTotal: true) == 3)   // no header: it gallops
         #expect(try await nilTotal.offset(forRank: 27, usesTotal: true) == small.count)
     }
+
+    /// Fix round 2 (N1): a fresh block read through a caller that doesn't know the length (a jump by letter, the car)
+    /// after a rescan must not leave the older blocks beside the new length.
+    @Test func aFreshBlockWithANewTotalDropsTheOlderBlocks() async throws {
+        let box = LibraryBox(Self.songs)
+        let names = LetterNameBlocks { start in
+            let all = box.names
+            let end = min(start + 8, all.count)
+            return .init(names: start < end ? Array(all[start..<end]) : [], total: all.count)
+        }
+        #expect(try await names.name(at: 0) == Self.songs[0])
+        box.names = ["Aaa first"] + Self.songs   // a rescan: one more song at the very start
+        _ = try await names.name(at: 800)         // a new block through a nil-total caller
+        #expect(names.knownTotal == Self.songs.count + 1)
+        #expect(try await names.name(at: 0) == "Aaa first", "block 0 is from before the rescan")
+        #expect(try await names.name(at: 1) == Self.songs[0])
+    }
 }
 
 final class LibraryBox: @unchecked Sendable {

@@ -33,7 +33,7 @@ extension AppModel {
     /// a request and kept for the list (the scan's 27 seeks, the pressed letter and a jump by letter share them), so a
     /// large library's scan stays far under a Magpie server's 1,200 requests a minute instead of tripping its 429.
     /// `total`: the list's length as the caller knows it; a different one than the names last saw clears them (I1).
-    func letterNames(kind: String, total: Int? = nil) -> LetterNameBlocks {
+    func letterNames(kind: String, total: Int?) -> LetterNameBlocks {
         letterPositions.names(for: letterKey(kind: kind, total: total)) { [self] in
             let size = LetterNameBlocks.blockSize
             return kind == "songs"
@@ -50,12 +50,12 @@ extension AppModel {
     /// The first song offset at or after the letter of `rank` (27: after Z) in title order.
     func songOffset(forRank rank: Int) async throws -> Int {
         guard libraryOffersLetterIndex else { throw NavidromeError.notOnThisServer }   // Round 29 E2 (D386): no A–Z list
-        return try await letterNames(kind: "songs").offset(forRank: rank, usesTotal: true)
+        return try await letterNames(kind: "songs", total: nil).offset(forRank: rank, usesTotal: true)
     }
 
     /// The first album offset at or after the letter of `rank` (27: after Z) in Navidrome's album order (articles dropped).
     func albumOffset(forRank rank: Int) async throws -> Int {
-        try await letterNames(kind: "albums").offset(forRank: rank, usesTotal: false, ignoringArticles: LetterIndex.navidromeArticles)
+        try await letterNames(kind: "albums", total: nil).offset(forRank: rank, usesTotal: false, ignoringArticles: LetterIndex.navidromeArticles)
     }
 
     /// One letter of Library › Songs, read within its offsets.

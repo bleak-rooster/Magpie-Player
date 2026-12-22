@@ -92,7 +92,15 @@ public final class LetterNameBlocks: Sendable {
             guard s.epoch == epoch else { return }
             s.inflight[start] = nil
             if s.blocks.updateValue(block, forKey: start) == nil { s.order.append(start) }
-            if let total = block.total { s.total = total }
+            // Round 45 LF fix round 2 (N1): a length that differs from the one the kept blocks were read under means a
+            // rescan: those blocks are of another library, whoever asked (a caller that knows no total included).
+            if let total = block.total {
+                if let seen = s.total, seen != total {
+                    s.blocks = s.blocks.filter { $0.key == start }
+                    s.order = s.order.filter { $0 == start }
+                }
+                s.total = total
+            }
             while s.order.count > limit { s.blocks[s.order.removeFirst()] = nil }
         }
     }

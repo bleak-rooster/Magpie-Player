@@ -33,7 +33,7 @@ extension CarPlayLibraryAdapter {
         }
         let model = model
         // Round 45 LF (D710): the six boundary seeks share the list's names, read eight to a request.
-        let names = model.letterNames(kind: "songs")
+        let names = model.letterNames(kind: "songs", total: nil)   // the list's length is read from the names
         let total = try await names.total()
         return try await CPSongIndex.read(total: total) { offset in try await names.name(at: offset) }
     }

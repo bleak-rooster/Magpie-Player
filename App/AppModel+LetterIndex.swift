@@ -34,12 +34,12 @@ extension AppModel {
     /// The first song offset at or after `letter` in title order. Round 45 LF (D710): through the list's shared names.
     func songOffset(forLetter letter: String) async throws -> Int {
         guard libraryOffersLetterIndex else { throw NavidromeError.notOnThisServer }   // Round 29 E2 (D386): no A–Z list
-        return try await letterNames(kind: "songs").offset(forRank: LetterIndex.letters.firstIndex(of: letter) ?? 0, usesTotal: true)
+        return try await letterNames(kind: "songs", total: nil).offset(forRank: LetterIndex.letters.firstIndex(of: letter) ?? 0, usesTotal: true)
     }
 
     /// The first album offset at or after `letter` in Navidrome's album order (articles dropped).
     func albumOffset(forLetter letter: String) async throws -> Int {
-        try await letterNames(kind: "albums").offset(forRank: LetterIndex.letters.firstIndex(of: letter) ?? 0, usesTotal: false,
+        try await letterNames(kind: "albums", total: nil).offset(forRank: LetterIndex.letters.firstIndex(of: letter) ?? 0, usesTotal: false,
                                                       ignoringArticles: LetterIndex.navidromeArticles)
     }
 }
