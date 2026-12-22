@@ -219,8 +219,8 @@ final class LetterIndexUITests: XCTestCase {
     /// Songs (server-paged): a letter shows only that letter; once the letters' starts are found a letter is one page read.
     @MainActor func testSongsShowOnlyThatLetterInOnePageRead() throws {
         let app = try openList("library-songs", firstItem: "song-0")
-        // Wait for the background finder to have looked for every letter (27 seeks of single-row reads, then quiet).
-        let quiet = NSPredicate { [library] _, _ in library!.songSeekReads > 100 && library!.secondsSinceSongRead > 1.5 }
+        // Wait for the background finder to have looked for every letter (27 seeks of eight-name block reads, then quiet).
+        let quiet = NSPredicate { [library] _, _ in library!.songSeekReads > 10 && library!.secondsSinceSongRead > 1.5 }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: quiet, object: nil)], timeout: 60), .completed,
                        "the letters' starts are found")
         let before = library.songPageReads
@@ -404,7 +404,8 @@ final class FakeLibrary: @unchecked Sendable {
             let start = min(max(Int(query["_start"] ?? "") ?? 0, 0), names.count)
             let end = min(max(Int(query["_end"] ?? "") ?? 0, start), names.count)
             counts.withLock {
-                if end - start > 1 { pageReads += 1 } else { seekReads += 1 }
+                // Round 45 LF (D710): the seeks read aligned blocks of eight; a page is a longer read.
+                if end - start > 8 { pageReads += 1 } else { seekReads += 1 }
                 lastSongRead = Date()
             }
             let rows = (start..<end).map { i in
