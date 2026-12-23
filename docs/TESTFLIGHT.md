@@ -56,6 +56,14 @@ What the TV build carries (`scripts/check-release.sh` archives it unsigned and c
 
 Not certain: whether Xcode's automatic signing needs a registered Apple TV for the archive-time profile (it does for the phone's CarPlay build); `--sign-at-export` is the way round it. The TV app has no privacy manifest of its own yet (the phone's is `App/PrivacyInfo.xcprivacy`); if App Store Connect emails about required-reason APIs after the upload, it is that.
 
+## Build 44, and Apple TV build 10: what to try
+
+Round 45 (owner, 2026-12-22).
+- **Letters on a large library through a Magpie server**: tap or drag along the A–Z bar in Artists, Albums or Songs. Each letter loads (it showed nothing before); a far letter like W may take a moment the first time, then it's quick (D709–D715).
+- **Apple TV**: the letter rail loads the same way.
+- **Repeat one offline**: turn on repeat one, go offline (Airplane Mode) with a song that isn't downloaded. Magpie stops on it and says it can't play offline, rather than showing it playing with no sound (D716).
+- **Discover artists** (a Magpie server fix, already live): open an artist from Discover. Its page loads from MusicBrainz again; the server's connection to MusicBrainz used to give up too soon (W741). MusicBrainz is often busy, so a page can still say it couldn't be reached: try again a few seconds later.
+
 ## Build 43, and Apple TV build 9: what to try
 
 Round 44 (owner, 2026-12-21).
