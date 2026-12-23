@@ -60,7 +60,7 @@ Not certain: whether Xcode's automatic signing needs a registered Apple TV for t
 
 Round 45 (owner, 2026-12-22).
 - **Letters on a large library through a Magpie server**: tap or drag along the A–Z bar in Artists, Albums or Songs. Each letter loads (it showed nothing before); a far letter like W may take a moment the first time, then it's quick (D709–D715).
-- **Apple TV**: the letter rail loads the same way.
+- **Apple TV**: the letter rail loads the same way. This TV build is signed at upload (no Apple TV is registered to the team yet), so it carries no iCloud key-value entitlement: settings don't sync to or from the TV in build 10. Register the Apple TV (see Apple TV above) and a later build gets sync back.
 - **Repeat one offline**: turn on repeat one, go offline (Airplane Mode) with a song that isn't downloaded. Magpie stops on it and says it can't play offline, rather than showing it playing with no sound (D716).
 - **Discover artists** (a Magpie server fix, already live): open an artist from Discover. Its page loads from MusicBrainz again; the server's connection to MusicBrainz used to give up too soon (W741). MusicBrainz is often busy, so a page can still say it couldn't be reached: try again a few seconds later.
 
