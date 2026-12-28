@@ -56,6 +56,12 @@ What the TV build carries (`scripts/check-release.sh` archives it unsigned and c
 
 Not certain: whether Xcode's automatic signing needs a registered Apple TV for the archive-time profile (it does for the phone's CarPlay build); `--sign-at-export` is the way round it. The TV app has no privacy manifest of its own yet (the phone's is `App/PrivacyInfo.xcprivacy`); if App Store Connect emails about required-reason APIs after the upload, it is that.
 
+## Build 45: what to try
+
+Round 46 (owner, 2026-12-28). iPhone and iPad only; the Apple TV stays on build 10.
+- **Paused stays paused**: play a streamed song, pause it, lock the phone. Then switch Wi-Fi off and on, or walk out of Wi-Fi onto mobile data, or let the server drop for a moment. The song stays paused; only Play (on the lock screen, in the app, in the car) starts it again (D717). Before, a song that failed and was retried while paused could start playing by itself.
+- **A song that fails while playing still plays on**: with music playing, drop the connection briefly. When it comes back, the song carries on (or the next one starts) without a tap, as before.
+
 ## Build 44, and Apple TV build 10: what to try
 
 Round 45 (owner, 2026-12-22).
