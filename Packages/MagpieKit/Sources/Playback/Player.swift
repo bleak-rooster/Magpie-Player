@@ -123,6 +123,10 @@ public final class Player {
     @ObservationIgnored private var needsReload = false
     /// The current entry failed; engine item changes are ignored until the user acts.
     @ObservationIgnored private var failedEntryId: UUID?
+    /// Round 46 (owner, 2026-12-28; D717): whether the listener meant it to play when the current song failed. A failure
+    /// leaves `isPlaying` false (the player stops on it), so this is what a later recovery (a "server is back" retry, a
+    /// fall-back, a move to the next song that can play) reads: paused stays paused, only the listener starts sound.
+    @ObservationIgnored private var recoveryPlays = true
     /// Round 27 A fix round 2 (N1, D307): the entries the queue moved past by itself (a song ending, a gapless move, an
     /// unplayable song passed over), newest last, at most 50; cleared by `play`. A builder tells a song ending from a skip
     /// by it.
@@ -726,6 +730,7 @@ public final class Player {
             // Only the current entry matters; the engine retries a failed upcoming item when it
             // is reached. Stop the engine too, so a dead server can't race through the queue.
             guard let current = queue.current, id == current.id else { return }
+            recoveryPlays = isPlaying   // Round 46 (D717): paused (or stopped on purpose) when it failed: a recovery stays so
             let key = FallbackKey(entryId: id, songId: current.song.id)
             let loadedURL = loaded?.url
             // Round 27 P (D277): what kind of failure, from the engine's cause and how long this load had played.
@@ -738,11 +743,11 @@ public final class Player {
                 fellBack.insert(key)
                 if let stream = urls.localFileFailed(current.song, undecodable: undecodable) {
                     loaded = (current.id, stream)
-                    restartCurrent(rebuild: false)
+                    restartCurrent(rebuild: false, play: recoveryPlays)
                     return
                 }
                 // No stream (offline): the file is kept and the next song that can play does.
-                if skipToNextPlayable() { return }
+                if skipToNextPlayable(play: recoveryPlays) { return }
             } else if kind == .network, let loadedURL, isConvertedStream(loadedURL) {
                 // Round 27 P (owner item 11, D278): the connection dropped, the conversion didn't fail. The same quality
                 // picks up from where it was (supersedes Task 7's "any failure": the original is many times the size,
@@ -753,7 +758,7 @@ public final class Player {
                 // The server couldn't convert it: play the original instead, once.
                 fellBack.insert(key)
                 lastFallbackSongId = current.song.id
-                restartCurrent(rebuild: true)
+                restartCurrent(rebuild: true, play: recoveryPlays)
                 return
             }
             stopOnFailure(current, message: message)
@@ -799,7 +804,7 @@ public final class Player {
             return pickUpDroppedStream(generation: pending.generation, play: isPlaying)
         }
         guard isPlayable(current.song) else {
-            _ = skipToNextPlayable()
+            _ = skipToNextPlayable(play: recoveryPlays)   // Round 46 (D717)
             return
         }
         // Round 28 O4 (D349): an entry held without starting (`holdUnplayable`) starts now, as a new play.
@@ -811,15 +816,17 @@ public final class Player {
         failedEntryId = nil
         lastError = nil
         needsReload = false
-        restartCurrent(rebuild: true)
+        restartCurrent(rebuild: true, play: recoveryPlays)   // Round 46 (D717): back on, as the listener left it
     }
 
     /// The current song can't play right now and mustn't go on streaming (Offline mode On): the next song that can
     /// plays, or the player pauses showing `message`. A song playing from the phone is left alone.
     public func stopUnplayableCurrent(message: String) {
-        if preferPhoneFile(play: isPlaying) { return }   // Round 28 O4 (D349): on the phone, but streaming
+        // Round 46 (D717): a song that failed while paused is dealt with paused; otherwise the player's own state.
+        if failedEntryId == nil || failedEntryId != queue.current?.id { recoveryPlays = isPlaying }
+        if preferPhoneFile(play: recoveryPlays) { return }   // Round 28 O4 (D349): on the phone, but streaming
         guard let current = queue.current, !isPlayable(current.song), loaded?.url.isFileURL != true else { return }
-        if skipToNextPlayable() { return }
+        if skipToNextPlayable(play: recoveryPlays) { return }
         holdUnplayable(current, message: message)
     }
 
@@ -960,7 +967,8 @@ public final class Player {
     }
 
     /// Puts the current entry back on where it was, on a new URL (`loaded` already holds it unless `rebuild`).
-    private func restartCurrent(rebuild: Bool) {
+    /// Round 46 (D717): `play` false keeps it paused (loaded at the right place; Play starts it).
+    private func restartCurrent(rebuild: Bool, play: Bool = true) {
         let resumeAt = position
         keptSeek = nil   // Round 30 A (D398): resumes at the position
         engineTime = 0
@@ -969,8 +977,14 @@ public final class Player {
         let offset = TimeInterval(StreamOffset.seconds(in: loaded?.url))   // R27 P: 0 unless the URL starts part-way
         if resumeAt > offset { engine.seek(to: resumeAt - offset) }
         anchorTick(at: resumeAt)
-        engine.play()
-        isPlaying = true
+        if play {
+            engine.play()
+            isPlaying = true
+        } else {
+            engine.pause()
+            isPlaying = false
+            stoppedOnPurpose = true
+        }
     }
 
     /// Loads the current entry from the start. The engine reloads it either way, so its URL is built afresh.
@@ -979,6 +993,7 @@ public final class Player {
     /// becomes current; with none, nothing is loaded and the player waits on the entry (`holdUnplayable`). False then.
     @discardableResult
     private func loadCurrent() -> Bool {
+        recoveryPlays = true   // Round 46 (D717): a load is the listener's (Play, a skip); a held song starts when it can
         if let current = queue.current, !isPlayable(current.song) {
             guard let target = queue.upcoming(limit: 1, where: { isPlayable($0.song) }).first else {
                 holdUnplayable(current, message: unplayableMessage)
@@ -1022,12 +1037,20 @@ public final class Player {
 
     /// The current song failed and can't play right now (offline, not on the phone): move on to the next
     /// song that can and keep playing. False when none is left.
-    private func skipToNextPlayable() -> Bool {
+    /// Round 46 (D717): `play` false (it failed while paused) loads the next song paused instead.
+    private func skipToNextPlayable(play: Bool = true) -> Bool {
         guard let target = queue.upcoming(limit: 1, where: { isPlayable($0.song) }).first else { return false }
         advanceNaturally(to: target.id)
         loadCurrent()
-        engine.play()
-        isPlaying = true
+        recoveryPlays = play
+        if play {
+            engine.play()
+            isPlaying = true
+        } else {
+            engine.pause()
+            isPlaying = false
+            stoppedOnPurpose = true
+        }
         return true
     }
 
@@ -1085,6 +1108,7 @@ public final class Player {
             return
         }
         Log.logger("playback").info("an offline stall outlasted its grace: moving on")
+        recoveryPlays = true   // Round 46 (D717): only while playing (the guard above)
         if isPlayable(current.song) {
             stopOnFailure(current, message: unplayableMessage)
         } else if !skipToNextPlayable() {
@@ -1135,6 +1159,7 @@ public final class Player {
               let current = queue.current, current.id == pending.entryId else { return }
         pendingRetry = nil
         guard canReachServer(), let base = loaded.flatMap({ $0.entryId == current.id ? $0.url : nil }) else {
+            recoveryPlays = play ?? isPlaying   // Round 46 (D717)
             return stopOnFailure(current, message: pending.message)
         }
         failedEntryId = nil
@@ -1156,9 +1181,9 @@ public final class Player {
     private func stopOnFailure(_ current: QueueEntry, message: String) {
         reconnectingSongId = nil
         pendingRetry = nil
-        if preferPhoneFile(play: true) { return }   // Round 28 O4 (D349): the stream failed; the song is on the phone
+        if preferPhoneFile(play: recoveryPlays) { return }   // Round 28 O4 (D349): the stream failed; the song is on the phone (R46: as it was)
 
-        if !isPlayable(current.song), skipToNextPlayable() { return }
+        if !isPlayable(current.song), skipToNextPlayable(play: recoveryPlays) { return }
         lastError = message
         failedEntryId = current.id
         needsReload = true
