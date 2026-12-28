@@ -150,4 +150,54 @@ import Testing
         #expect(engine.seeks.last == 20, "from where it was")
         #expect(player.queue.current?.id == id)
     }
+
+    // MARK: - Fix round 1
+
+    /// I1: paused and offline, adding a song to an idle queue loads it, which holds it (not on the phone); the server
+    /// answering must not start it: the listener never pressed Play.
+    @Test func pausedQueueEditOntoAnUnplayableSongIsNotStartedWhenTheServerAnswers() {
+        let engine = Skip.SkipEngine()
+        let player = Player(engine: engine, scrobbler: Fuzz.CountingScrobbler(), urls: NoFallback())
+        player.canReachServer = { false }
+        player.isPlayable = { _ in false }
+        player.playNext([Self.song("b")])
+        #expect(player.queue.current?.song.id == "b" && !engine.wantsToPlay)
+        player.canReachServer = { true }
+        player.isPlayable = { _ in true }
+        player.retryAfterFailure()
+        #expect(!engine.wantsToPlay && !player.isPlaying, "the listener never pressed Play")
+    }
+
+    /// The same hold reached by Play (the listener's) does start when the server answers.
+    @Test func playOntoAnUnplayableSongStartsWhenTheServerAnswers() {
+        let engine = Skip.SkipEngine()
+        let player = Player(engine: engine, scrobbler: Fuzz.CountingScrobbler(), urls: NoFallback())
+        player.canReachServer = { false }
+        player.isPlayable = { _ in false }
+        player.play([Self.song("b")], startAt: 0)
+        #expect(!engine.wantsToPlay)
+        player.canReachServer = { true }
+        player.isPlayable = { _ in true }
+        player.retryAfterFailure()
+        #expect(engine.wantsToPlay && player.isPlaying)
+    }
+
+    /// M3: an interruption (`.playing(false)`) and then a failure: the recovery stays paused.
+    @Test func failureAfterAnInterruptionStaysPaused() {
+        let urls = NoFallback()
+        let (player, engine, id) = start(urls: urls, pause: false)
+        player.handle(.playing(false))
+        player.handle(.failed(id, "no"))
+        player.retryAfterFailure()
+        #expect(!engine.wantsToPlay && !player.isPlaying)
+    }
+
+    /// M1: a second `.failed` for an entry already failed doesn't change what the listener meant.
+    @Test func aRepeatedFailureKeepsTheFirstIntent() {
+        let (player, engine, id) = start(urls: NoFallback(), pause: false)
+        player.handle(.failed(id, "no"))   // playing: stopped on it with the intent "plays"
+        player.handle(.failed(id, "no"))   // a late repeat, isPlaying is false by now
+        player.retryAfterFailure()
+        #expect(engine.wantsToPlay && player.isPlaying)
+    }
 }

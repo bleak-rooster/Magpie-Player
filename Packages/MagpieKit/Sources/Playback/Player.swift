@@ -730,7 +730,9 @@ public final class Player {
             // Only the current entry matters; the engine retries a failed upcoming item when it
             // is reached. Stop the engine too, so a dead server can't race through the queue.
             guard let current = queue.current, id == current.id else { return }
-            recoveryPlays = isPlaying   // Round 46 (D717): paused (or stopped on purpose) when it failed: a recovery stays so
+            // Round 46 (D717): paused (or stopped on purpose) when it failed: a recovery stays so. Fix round 1 (M1): a
+            // repeat for an entry already failed keeps the first answer (`isPlaying` is false by then).
+            if failedEntryId != id { recoveryPlays = isPlaying }
             let key = FallbackKey(entryId: id, songId: current.song.id)
             let loadedURL = loaded?.url
             // Round 27 P (D277): what kind of failure, from the engine's cause and how long this load had played.
@@ -897,8 +899,12 @@ public final class Player {
         }
         // Round 28 O4 (D349): offline, a song not on the phone is never started (loaded, or played on): the next one
         // that is plays, or the player waits saying why (`loadCurrent`).
+        recoveryPlays = true   // Round 46 (D717, fix round 1 I1): Play is the listener's: a song held now starts when it can
         if needsReload || !isPlayable(current.song) {
-            guard loadCurrent() else { return }
+            guard loadCurrent() else {
+                recoveryPlays = true   // held on Play: it starts when it can
+                return
+            }
         }
         // R42 fix round 1 (D638): paused on a stream whose song is on the phone by now: offline, Play takes the file.
         if preferPhoneFile(play: true) { return }
@@ -993,7 +999,7 @@ public final class Player {
     /// becomes current; with none, nothing is loaded and the player waits on the entry (`holdUnplayable`). False then.
     @discardableResult
     private func loadCurrent() -> Bool {
-        recoveryPlays = true   // Round 46 (D717): a load is the listener's (Play, a skip); a held song starts when it can
+        recoveryPlays = isPlaying   // Round 46 (D717, fix round 1 I1): a load keeps the player's intent; Play (`resume`) says true
         if let current = queue.current, !isPlayable(current.song) {
             guard let target = queue.upcoming(limit: 1, where: { isPlayable($0.song) }).first else {
                 holdUnplayable(current, message: unplayableMessage)
@@ -1030,6 +1036,7 @@ public final class Player {
         guard let target = upcoming[start...].first(where: { isPlayable($0.song) }) else { return false }
         advanceNaturally(to: target.id)
         loadCurrent()
+        recoveryPlays = true   // the list ran out while playing (`isPlaying` was cleared on `.ended`)
         engine.play()
         isPlaying = true
         return true
