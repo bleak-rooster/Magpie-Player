@@ -692,7 +692,8 @@ mode**) or by itself when your library stops answering.
   itself lets a playing stream carry on until it runs out; Offline mode stops it. When a stream stalls with no
   connection (a tunnel), it gets 6 s to pick up again; then the next song on the phone plays, or the player waits. A
   song that's on the phone but was streaming carries on from its file, from where it was. Back online, a waiting or
-  failed song plays again from where it was, the song playing from the phone isn't reloaded, scrobbles go, and
+  failed song plays again from where it was if it was playing when it failed (one the listener had paused is made ready
+  at the same place and waits for Play, D717; one that failed while playing stays stopped with its message and plays on by itself when the server returns), the song playing from the phone isn't reloaded, scrobbles go, and
   downloads resume.
 - **Scrobbles** (D350). Plays heard offline queue with when they were heard and go, in order, when the library answers
   again. A find is never sent from the queue, and a song the library no longer has is dropped.
