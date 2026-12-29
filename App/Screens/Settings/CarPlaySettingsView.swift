@@ -65,19 +65,28 @@ enum CarPlayFlowsCopy {
 
 /// Settings › CarPlay › Home: the car's shelves, ordered and switched on or off. Until changed it is the phone's Home
 /// (Settings › Home & Library › Home); "Same as iPhone" goes back to following it.
+/// Round 47 C2 (owner item 4, Q3; D740): Jump back in is listed first and stays first (a move that would take it down,
+/// or put another shelf above it, is put back), as the car shows it; its switch still works.
 struct CarPlayHomeLayoutView: View {
     @Environment(AppModel.self) private var model
+
+    /// Under Jump back in's switch.
+    static let jumpBackInFooter = "Always first on CarPlay\u{2019}s Home while it\u{2019}s on"
+
+    static func footer(_ shelf: CarPlayHomeShelf) -> String? {
+        shelf == .jumpBackIn ? jumpBackInFooter : HomeLayoutView.footer(shelf.section)
+    }
 
     var body: some View {
         let phone = model.preferences.layout.home
         let following = model.preferences.carPlay.home == nil
         OrderedVisibilityEditor(
             title: "CarPlay Home",
-            list: Binding(get: { model.preferences.carPlay.homeList(following: model.preferences.layout.home) },
-                          set: { list in model.updatePreferences { $0.carPlay.home = list } }),
-            defaults: CarPlayPreferences.defaultValue.homeList(following: phone),
+            list: Binding(get: { model.preferences.carPlay.homeList(following: model.preferences.layout.home).jumpBackInFirst },
+                          set: { list in model.updatePreferences { $0.carPlay.home = list.jumpBackInFirst } }),
+            defaults: CarPlayPreferences.defaultValue.homeList(following: phone).jumpBackInFirst,
             label: \.title,
-            footer: { HomeLayoutView.footer($0.section) }) {
+            footer: { Self.footer($0) }) {
             Section {
                 Toggle("Same as iPhone", isOn: Binding(
                     get: { following },

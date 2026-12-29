@@ -45,12 +45,16 @@ public struct CPLayout: Sendable, Hashable {
     public var flowsWithPlaylists: Bool
     /// Round 29 C (D368): Settings › Aurral › Aurral playlists, as it applies now.
     public var aurralPlaylistPlacement: AurralPlaylistPlacement
+    /// Round 47 C2 (D737): played lately's entries, newest noted first (`CarPlayCustomisationLibrary.playedLately`).
+    public var playedLately: [String]
 
     public init(home: [HomeSection], library: [LibraryRow], offline: Bool, tab: CarPlayTab = .playlists,
-                flowsWithPlaylists: Bool = false, aurralPlaylistPlacement: AurralPlaylistPlacement = .defaultValue) {
+                flowsWithPlaylists: Bool = false, aurralPlaylistPlacement: AurralPlaylistPlacement = .defaultValue,
+                playedLately: [String] = []) {
         self.home = home; self.library = library; self.offline = offline; self.tab = tab
         self.flowsWithPlaylists = flowsWithPlaylists
         self.aurralPlaylistPlacement = aurralPlaylistPlacement
+        self.playedLately = playedLately
     }
 }
 
@@ -71,7 +75,10 @@ public struct CPLayoutChange: Sendable, Hashable {
     }
 
     public init(from old: CPLayout, to new: CPLayout) {
-        self.init(reloadsHome: old.home != new.home || old.offline != new.offline, redrawsLibrary: old.library != new.library,
+        // Round 47 C2 (D740): a new play noted (here or on the phone) reloads Home, so Jump back in shows it; a list on
+        // screen keeps its shape until it is off screen (`apply`).
+        self.init(reloadsHome: old.home != new.home || old.offline != new.offline || old.playedLately != new.playedLately,
+                  redrawsLibrary: old.library != new.library,
                   // Round 27 H (D300): the Playlists tab is read once, so the switch builds the tabs again.
                   rebuildsTabs: old.tab != new.tab || old.flowsWithPlaylists != new.flowsWithPlaylists,
                   refreshesPlaylists: old.aurralPlaylistPlacement != new.aurralPlaylistPlacement)

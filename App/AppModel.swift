@@ -368,6 +368,11 @@ final class AppModel {
     @ObservationIgnored var pendingQuickAccessPlay: RecentPlay?
     @ObservationIgnored var quickAccessArm: QuickAccessArm?
     // Round 30 A end
+    // Round 47 C2
+    /// Round 47 C2 (owner item 4, 2026-12-29; D738): the played lately entry whose queue is playing; the car's pending
+    /// play waits in `quickAccessArm` (AppModel+QuickAccessPlays.swift, AppModel+PlayedLately.swift).
+    @ObservationIgnored var playedLatelyQueue: PlayedLatelyQueue?
+    // Round 47 C2 end
     // Round 30 D
     /// Round 30 D (owner, 2026-11-30): Your flows' Random order, one per launch, dealt again on Home's pull to refresh
     /// and on choosing Random; the phone's Home and the car's share it (AppModel+FlowPlays.swift, D414).

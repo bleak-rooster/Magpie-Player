@@ -72,6 +72,9 @@ public protocol CarPlayCustomisationLibrary: AnyObject {
     /// played), for the phone's played lately; nil for a play that keeps nothing (an artist, a genre, a search song).
     /// Told just before the play starts. Nothing by default.
     func notePlayContext(_ context: CPPlayContext?)
+    /// Round 47 C2 (D740): played lately's entries (ids), newest noted first; a change reloads Home. Observable. None by
+    /// default.
+    var playedLately: [String] { get }
     /// Round 27 H (D299): whose a Discover playlist is ("sam"), for another user's only while everyone's show; nil
     /// otherwise (and by default).
     func discoverOwnerCaption(playlistId: String) -> String?
@@ -94,6 +97,7 @@ extension CarPlayCustomisationLibrary {
     public func artistSongsOnPhone(id: String) async -> [Song] { [] }
     public func notePlaylistPlayed(id: String) {}
     public func notePlayContext(_ context: CPPlayContext?) {}
+    public var playedLately: [String] { [] }
     public func discoverOwnerCaption(playlistId: String) -> String? { nil }
 }
 
@@ -287,7 +291,8 @@ extension CarPlayController {
 
     private static func layout(of library: any CarPlayLibrary) -> CPLayout {
         CPLayout(home: library.homeSections, library: library.libraryRows, offline: library.isOffline, tab: library.carPlayTab,
-                 flowsWithPlaylists: library.flowsWithPlaylists, aurralPlaylistPlacement: library.aurralPlaylistPlacement)
+                 flowsWithPlaylists: library.flowsWithPlaylists, aurralPlaylistPlacement: library.aurralPlaylistPlacement,
+                 playedLately: library.playedLately)   // Round 47 C2 (D740)
     }
 
     /// The screens of the destinations added with the layout. Each reads through the library, which offline reads the
