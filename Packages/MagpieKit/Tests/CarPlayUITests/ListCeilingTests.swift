@@ -20,25 +20,27 @@ import Testing
 
     // MARK: D732: the ceiling
 
-    @Test func listsLimitedCapsAtTen() {
-        let ceiling = ListCeiling.effective(reportedItems: 12, reportedSections: 12, listsLimited: true)
-        #expect(ceiling.items == 10 && ceiling.sections == 10)
-        let big = ListCeiling.effective(reportedItems: 500, reportedSections: 40, listsLimited: true)
-        #expect(big.items == 10 && big.sections == 10)
+    /// Round 47 fix round 1 (I1, owner: "always"): ten rows and sections at most, whatever the car reports and whether or
+    /// not it says it limits lists; a head unit can cut at about ten without the flag.
+    @Test func neverMoreThanTen() {
+        for reported in [11, 12, 24, 500] {
+            let ceiling = ListCeiling.effective(reportedItems: reported, reportedSections: reported)
+            #expect(ceiling.items == 10 && ceiling.sections == 10, "reported \(reported)")
+        }
     }
 
     @Test func reportedSmallerWins() {
-        let ceiling = ListCeiling.effective(reportedItems: 6, reportedSections: 3, listsLimited: true)
+        let ceiling = ListCeiling.effective(reportedItems: 6, reportedSections: 3)
         #expect(ceiling.items == 6 && ceiling.sections == 3)
     }
 
-    @Test func unlimitedIsTheReportedMaximum() {
-        let ceiling = ListCeiling.effective(reportedItems: 24, reportedSections: 12, listsLimited: false)
-        #expect(ceiling.items == 24 && ceiling.sections == 12)
+    @Test func tenIsAllowedAsReported() {
+        let ceiling = ListCeiling.effective(reportedItems: 10, reportedSections: 10)
+        #expect(ceiling.items == 10 && ceiling.sections == 10)
     }
 
     @Test func aNonsenseReportStillLeavesARow() {
-        let ceiling = ListCeiling.effective(reportedItems: 0, reportedSections: -2, listsLimited: true)
+        let ceiling = ListCeiling.effective(reportedItems: 0, reportedSections: -2)
         #expect(ceiling.items >= 1 && ceiling.sections >= 1)
     }
 
@@ -70,7 +72,7 @@ import Testing
 
     // MARK: D231 at ten
 
-    /// Property: at a ceiling of ten, and with the car's limit switching on or off between taps (a page is found again by
+    /// Property: at a ceiling of ten, and with the car's reported maximum changing between taps (a page is found again by
     /// its first row), following "More…" visits every row once and every page holds at most ten rows.
     @Test func carList_everyRowReachableThroughMore_atTen() {
         var rng = SplitMix64(seed: 0x47C1)
@@ -86,8 +88,9 @@ import Testing
             while true {
                 pages += 1
                 guard pages <= all.count + 1 else { Issue.record("no end"); return }
-                let limited = rng.next() % 2 == 0
-                let ceiling = ListCeiling.effective(reportedItems: 24, reportedSections: 12, listsLimited: limited)
+                let reported = Int.random(in: 2...30, using: &rng)
+                let ceiling = ListCeiling.effective(reportedItems: reported, reportedSections: reported)
+                #expect(ceiling.items <= 10)
                 let page = clamp(sections, maxItems: ceiling.items, maxSections: ceiling.sections, start: at, link: link)
                 let rows = page.flatMap(\.rows)
                 #expect(rows.count <= ceiling.items)

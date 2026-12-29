@@ -19,9 +19,10 @@ private func subsonic(_ body: String) -> Data {
     Data(#"{"subsonic-response":{"status":"ok","version":"1.16.1",\#(body)}}"#.utf8)
 }
 
-/// Round 47 (owner, 2026-12-29): "On some CarPlay setups you can't scroll more than 10 items." While the car limits
-/// lists (`.lists`) a page holds at most ten rows (D732); a list on screen is laid out again the moment driving starts so
-/// its "More…" is still there (D733); Home too; and Search ends with "More results…" (D734).
+/// Round 47 (owner, 2026-12-29): "On some CarPlay setups you can't scroll more than 10 items." A page holds at most ten
+/// rows whatever the car reports and whether or not it says it limits lists (D732, fix round 1 I1); a list on screen is
+/// laid out again the moment the ceiling drops so its "More…" is still there (D733); Home too; and Search ends with
+/// "More results…" (D734).
 @MainActor @Suite(.serialized) final class CarPlayLimitedListsTests {
     let tmp = FileManager.default.temporaryDirectory.appending(path: "CarPlayLimitedListsTests-\(UUID().uuidString)")
     let store = SessionStore(keychain: KeychainStore(service: "com.bleak-rooster.magpie.tests.\(UUID().uuidString)"))
@@ -58,119 +59,227 @@ private func subsonic(_ body: String) -> Data {
         return model
     }
 
-    /// A car that reports `reported` and limits lists when told to (`drive`), as the session configuration would.
-    func car(_ model: AppModel, reported: (items: Int, sections: Int) = (items: 12, sections: 12))
+    /// A car whose reported maximum is `reported()` (the tests move it, then tell the controller the limits changed).
+    func car(_ model: AppModel, reported: @escaping () -> (items: Int, sections: Int))
         -> (FakeCarInterface, CarPlayController) {
         let car = FakeCarInterface()
         let controller = CarPlayController(interfaceController: car, library: CarPlayLibraryAdapter(model: model),
                                            player: model.player)
-        controller.reportedListLimits = { reported }
+        controller.reportedListLimits = reported
         controller.setAvailability(.ready(account: "one"))
         return (car, controller)
     }
 
-    func drive(_ controller: CarPlayController, _ limited: CPLimitableUserInterface) {
+    func changed(_ controller: CarPlayController, _ limited: CPLimitableUserInterface = []) {
         controller.sessionConfiguration(CPSessionConfiguration(delegate: controller), limitedUserInterfacesChanged: limited)
     }
 
     func group(_ n: Int) -> [CPSectionModel] { CarPlayPagingTests.group(n) }
 
-    // MARK: D732, D733
+    func rows(_ list: CPListTemplate?) -> [String] { FakeCarInterface.texts(list) }
 
-    /// A list opened while parked keeps its long page when driving starts: the car cuts it and "More…" with it. Now it is
-    /// laid out again at once for ten rows, and every row is still reachable.
-    @Test func aListOnScreenIsRepagedWhenDrivingStarts_moreStaysReachable() async throws {
+    // MARK: D732
+
+    @Test func theCeilingIsTenWhateverTheFlag() async throws {
         let model = try await signedInModel()
-        let (car, controller) = car(model)
+        var reported = (items: 24, sections: 12)
+        let (_, controller) = car(model) { reported }
+        defer { controller.disconnect() }
+        #expect(controller.listLimits().items == 10, "no flag, a larger report: still ten")
+        changed(controller, [.lists])
+        #expect(await eventually { controller.listsLimited })
+        #expect(controller.listLimits().items == 10)
+        reported = (items: 6, sections: 3)
+        #expect(controller.listLimits() == (items: 6, sections: 3), "a smaller report wins")
+    }
+
+    // MARK: D733
+
+    /// A list opened under a larger report keeps its long page when the ceiling drops: the car cuts it and "More…" with
+    /// it. Now it is laid out again at once, and every row is still reachable.
+    @Test func aListOnScreenIsRepagedWhenTheCeilingDrops_moreStaysReachable() async throws {
+        let model = try await signedInModel()
+        var reported = (items: 24, sections: 12)
+        let (car, controller) = car(model) { reported }
         defer { controller.disconnect() }
         controller.perform(.open(.letterGroup(title: "Mix", sections: group(30))))
-        #expect(await eventually { FakeCarInterface.texts(car.topList).count == 12 })
+        #expect(await eventually { rows(car.topList).count == 10 }, "ten, though the car reports 24")
+        reported = (items: 8, sections: 12)
         let depth = car.templates.count
 
-        drive(controller, [.lists])
-        #expect(await eventually { FakeCarInterface.texts(car.topList).count <= 10 }, "re-laid out while on screen")
-        #expect(FakeCarInterface.texts(car.topList).last == "More\u{2026}")
+        changed(controller)
+        #expect(await eventually { rows(car.topList).count <= 8 }, "re-laid out while on screen")
+        #expect(rows(car.topList).last == "More\u{2026}")
         #expect(car.templates.count == depth)
+        await reachEveryRow(car, count: 30, within: 8)
+    }
 
-        var seen = Set(FakeCarInterface.texts(car.topList).filter { $0.hasPrefix("A") })
-        for _ in 0..<6 where FakeCarInterface.texts(car.topList).last == "More\u{2026}" {
-            let before = car.topList?.title
+    /// Follows More… from the list on top to its end; every `A..` row is seen and no page is over `within`.
+    func reachEveryRow(_ car: FakeCarInterface, count: Int, within: Int) async {
+        var seen = Set(rows(car.topList).filter { $0.hasPrefix("A") })
+        for _ in 0..<(count + 2) where rows(car.topList).last == "More\u{2026}" {
+            let before = rows(car.topList)
             car.tap("More\u{2026}", in: car.topList)
-            #expect(await eventually { car.topList?.title != before })
-            #expect(await eventually { FakeCarInterface.texts(car.topList).first == "Previous\u{2026}" })
-            #expect(FakeCarInterface.texts(car.topList).count <= 10)
-            seen.formUnion(FakeCarInterface.texts(car.topList).filter { $0.hasPrefix("A") })
+            #expect(await eventually { rows(car.topList) != before })
+            #expect(await eventually { rows(car.topList).first == "Previous\u{2026}" })
+            #expect(rows(car.topList).count <= within)
+            seen.formUnion(rows(car.topList).filter { $0.hasPrefix("A") })
         }
-        #expect(seen.count == 30, "every row reachable through More…")
+        #expect(seen.count == count, "every row reachable through More…")
+    }
+
+    /// M2: the ceiling drops after More… replaced the page: the second page is laid out again and the list still ends.
+    @Test func reshapeAfterMoreReplacedThePage() async throws {
+        let model = try await signedInModel()
+        var reported = (items: 24, sections: 12)
+        let (car, controller) = car(model) { reported }
+        defer { controller.disconnect() }
+        controller.perform(.open(.letterGroup(title: "Mix", sections: group(30))))
+        #expect(await eventually { rows(car.topList).last == "More\u{2026}" })
+        car.tap("More\u{2026}", in: car.topList)
+        #expect(await eventually { rows(car.topList).first == "Previous\u{2026}" })
+        let depth = car.templates.count
+
+        reported = (items: 8, sections: 12)
+        changed(controller)
+        #expect(await eventually { rows(car.topList).count <= 8 && rows(car.topList).contains("A11") })
+        #expect(car.templates.count == depth)
+        #expect(!rows(car.topList).isEmpty)
+        await reachEveryRow(car, count: 23, within: 8)   // this page (A08–A13) to the end; the rows before are behind Previous…
+    }
+
+    /// M2: the ceiling drops while a More… replacement is on its way (the pop not answered yet).
+    @Test func reshapeWhileAMoreReplacementIsPending() async throws {
+        let model = try await signedInModel()
+        var reported = (items: 24, sections: 12)
+        let (car, controller) = car(model) { reported }
+        defer { controller.disconnect() }
+        controller.perform(.open(.letterGroup(title: "Other", sections: group(2))))
+        controller.perform(.open(.letterGroup(title: "Mix", sections: group(30))))
+        #expect(await eventually { rows(car.topList).last == "More\u{2026}" })
+        car.defersPopCompletions = true
+        car.tap("More\u{2026}", in: car.topList)
+        #expect(car.pendingPops == 1)
+
+        reported = (items: 8, sections: 12)
+        changed(controller)
+        car.finishPops()
+        #expect(await eventually { car.pendingPops == 0 && rows(car.topList).first == "Previous\u{2026}" })
+        #expect(await eventually { rows(car.topList).count <= 8 })
+        #expect(rows(car.topList).last == "More\u{2026}" || rows(car.topList).last == "A30")
     }
 
     /// A list that already fits the new ceiling keeps its shape (a list being browsed never jumps).
     @Test func aListThatStillFitsKeepsItsShape() async throws {
         let model = try await signedInModel()
-        let (car, controller) = car(model)
+        var reported = (items: 24, sections: 12)
+        let (car, controller) = car(model) { reported }
         defer { controller.disconnect() }
         controller.perform(.open(.letterGroup(title: "Few", sections: group(8))))
-        #expect(await eventually { FakeCarInterface.texts(car.topList).count == 8 })
+        #expect(await eventually { rows(car.topList).count == 8 })
         let list = try #require(car.topList)
-        let before = FakeCarInterface.texts(list)
+        let binding = try #require(controller.bindings[ObjectIdentifier(list)])
+        let before = rows(list)
 
-        drive(controller, [.lists])
-        await Task { @MainActor in }.value
-        await Task { @MainActor in }.value
-        #expect(FakeCarInterface.texts(list) == before)
+        reported = (items: 8, sections: 12)
+        changed(controller)
+        #expect(await eventually { binding.limits?.items == 8 }, "laid out again for eight, and it still fits")
+        #expect(rows(list) == before)
         #expect(car.topList === list)
+        #expect(binding.pending == nil && !binding.reshapeAtOnce)
+    }
+
+    /// M1: a flag left on a list that fits again, or whose rebuild changed nothing, must not let a later change reshape
+    /// the list being browsed: that one is held back as before.
+    @Test func aStaleReshapeFlagNeverReshapesALaterChange() async throws {
+        let model = try await signedInModel()
+        let (car, controller) = car(model) { (items: 24, sections: 12) }
+        defer { controller.disconnect() }
+        controller.perform(.open(.letterGroup(title: "Few", sections: group(8))))
+        #expect(await eventually { rows(car.topList).count == 8 })
+        let list = try #require(car.topList)
+        let binding = try #require(controller.bindings[ObjectIdentifier(list)])
+
+        binding.reshapeAtOnce = true
+        controller.apply(binding.shown, to: binding, placeholder: false)   // the same shape: nothing to rebuild
+        #expect(!binding.reshapeAtOnce, "consumed even though nothing changed")
+
+        controller.apply(group(5), to: binding, placeholder: false)   // a new shape while on screen
+        #expect(binding.pending != nil, "held back, not shown")
+        #expect(rows(list).count == 8)
+
+        // And when the ceiling is no longer cut by the list, the flag goes with it.
+        binding.pending = nil
+        binding.reshapeAtOnce = true
+        changed(controller)
+        #expect(await eventually { !binding.reshapeAtOnce })
     }
 
     /// Home is laid out again with the new ceiling, not refreshed from the rows it captured at load.
     @Test func homeIsLaidOutAgainForTheNewCeiling() async throws {
         let model = try await signedInModel()
-        let (car, controller) = car(model)
+        var reported = (items: 24, sections: 12)
+        let (_, controller) = car(model) { reported }
         defer { controller.disconnect() }
         func homeReads() -> Int {
             transport.inner.requests.filter { $0.url?.path.hasSuffix("getAlbumList2") == true }.count
         }
-        #expect(await eventually { controller.home?.limits?.items == 12 }, "Home is laid out for what it was told at load")
-        _ = car
+        #expect(await eventually { controller.home?.limits?.items == 10 }, "Home is laid out for ten at load")
         let before = homeReads()
 
-        drive(controller, [.lists])
+        reported = (items: 6, sections: 12)
+        changed(controller)
         #expect(await eventually { homeReads() > before }, "Home's shelves are read again")
-        #expect(await eventually { controller.home?.limits?.items == 10 }, "and laid out for ten rows")
-    }
-
-    /// D735: the limits reported and the ceiling used are logged once at connect and on each change (the line itself
-    /// is read in the field; here its numbers are the ones the pages use).
-    @Test func theCeilingUsedFollowsTheLimitFlag() async throws {
-        let model = try await signedInModel()
-        let (_, controller) = car(model, reported: (items: 12, sections: 12))
-        defer { controller.disconnect() }
-        #expect(controller.listLimits().items == 12)
-        drive(controller, [.lists])
-        #expect(await eventually { controller.listLimits().items == 10 })
-        drive(controller, [])
-        #expect(await eventually { controller.listLimits().items == 12 })
+        #expect(await eventually { controller.home?.limits?.items == 6 }, "and laid out for six rows")
     }
 
     // MARK: D734
 
-    @Test func searchOverTheCeilingEndsWithMoreResults() async throws {
-        let model = try await signedInModel()
-        let (_, controller) = car(model, reported: (items: 12, sections: 12))
-        defer { controller.disconnect() }
-        drive(controller, [.lists])
-        #expect(await eventually { controller.listLimits().items == 10 })
-
+    func searchAnswer(_ controller: CarPlayController) async -> [CPListItem] {
         var answered: [CPListItem] = []
         var done = false
         controller.searchTemplate(CPSearchTemplate(), updatedSearchText: "drive") { items in
             answered = items
             done = true
         }
-        #expect(await eventually { done })
+        _ = await eventually { done }
+        return answered
+    }
+
+    @Test func searchOverTheCeilingEndsWithMoreResults() async throws {
+        let model = try await signedInModel()
+        let (_, controller) = car(model) { (items: 12, sections: 12) }
+        defer { controller.disconnect() }
+        let answered = await searchAnswer(controller)
         #expect(answered.count == 10)
         let last = try #require(answered.last)
         #expect(last.text == "More results\u{2026}")
         #expect(last.detailText == "21 more")
         #expect(last.userInfo as? RowAction == .open(.searchResults(query: "drive")))
+    }
+
+    /// M5: a tap on More results… opens the full results as a list, which pages on to its end.
+    @Test func moreResultsOpensTheFullResultsAndPagesToTheEnd() async throws {
+        let model = try await signedInModel()
+        let (car, controller) = car(model) { (items: 12, sections: 12) }
+        defer { controller.disconnect() }
+        let answered = await searchAnswer(controller)
+        let last = try #require(answered.last)
+        let depth = car.templates.count
+        var finished = false
+        controller.searchTemplate(CPSearchTemplate(), selectedResult: last) { finished = true }
+        #expect(finished)
+        #expect(car.templates.count == depth + 1)
+        #expect(car.topList?.title == "drive")
+        #expect(await eventually { rows(car.topList).contains("Drive 0") })
+        #expect(rows(car.topList).count <= 10)
+        var seen = Set(rows(car.topList).filter { $0.hasPrefix("Drive") })
+        for _ in 0..<40 where rows(car.topList).last == "More\u{2026}" {
+            let before = rows(car.topList)
+            car.tap("More\u{2026}", in: car.topList)
+            #expect(await eventually { rows(car.topList) != before })
+            seen.formUnion(rows(car.topList).filter { $0.hasPrefix("Drive") })
+        }
+        #expect(seen.count == 30, "every result reachable")
     }
 }
