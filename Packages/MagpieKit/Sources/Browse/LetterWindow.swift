@@ -63,8 +63,14 @@ import Observation
     /// Bumped whenever the window starts again: a page read for the old window is dropped.
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var tokens = 0
-    @ObservationIgnored private var task: Task<Void, Never>?
+    /// The running jump (a load or a suspend cancels it).
+    @ObservationIgnored private var jumpTask: Task<Void, Never>?
+    /// Fix round 1 (I1): the first page read again by `resume`, kept apart from the jump so `load` never cancels itself.
+    @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private var suspended = false
+
+    /// A read before the window answered fewer rows than lie between it and the window (fix round 1, M1).
+    public struct ShortRead: Error, Equatable, Sendable {}
 
     public init(pageSize: Int, articles: [String], cache: LetterPositionCache,
                 name: @escaping (Item) -> String, id: @escaping (Item) -> String,
@@ -82,8 +88,9 @@ import Observation
     public func load() async {
         token += 1; generation += 1
         let gen = generation
-        task?.cancel(); task = nil
+        jumpTask?.cancel(); jumpTask = nil   // fix round 1 (I1): only a jump, never this load's own task
         jumping = nil
+        loadingMore = false; loadingEarlier = false   // fix round 1 (M2): a read for the old window can't block the next
         phase = .loading; failure = nil
         do {
             let page = try await read(0)
@@ -105,7 +112,7 @@ import Observation
     public func jump(to letter: String) -> Task<Void, Never> {
         token += 1
         let mine = token
-        task?.cancel(); task = nil
+        jumpTask?.cancel(); jumpTask = nil
         jumpFailure = nil
         guard let rank = LetterIndex.barLetters.firstIndex(of: letter) else {
             jumping = nil
@@ -120,7 +127,7 @@ import Observation
         }
         jumping = letter
         let work = Task { await self.run(letter, rank: rank, mine) }
-        task = work
+        jumpTask = work
         return work
     }
 
@@ -146,6 +153,11 @@ import Observation
 
     /// The page before the window, when its first row appears: only rows before `windowStart` (a read from there can run
     /// past it), none twice. Not at the top, during a jump, or while one is reading.
+    ///
+    /// Fix round 1 (M1): the window stays one run of offsets. A read that comes back short of `windowStart` (the list
+    /// shrank under us) isn't glued on with a hole between: nothing is added, `earlierFailure` says so, and the next
+    /// scroll up reads again. `windowStart` moves by exactly the rows added, and the top is reached only when the read
+    /// started at offset 0.
     public func loadEarlier() async {
         guard !atStart, !loadingEarlier, jumping == nil, phase == .loaded, let first = items.first else { return }
         let gen = generation
@@ -155,14 +167,16 @@ import Observation
         do {
             let page = try await read(start)
             guard gen == generation else { return }
+            let gap = windowStart - start
+            guard page.items.count >= gap else { earlierFailure = ShortRead(); return }
             let known = Set(items.map(id))
             var seen = Set<String>()
-            let before = page.items.prefix(max(0, windowStart - start)).filter {
+            let before = page.items.prefix(gap).filter {
                 let key = id($0)
                 return !known.contains(key) && seen.insert(key).inserted
             }
             setItems(Array(before) + items)
-            windowStart = start
+            windowStart -= before.count
             atStart = start == 0
             total = page.total ?? total
             tokens += 1
@@ -178,7 +192,8 @@ import Observation
         suspended = true
         cache.cancel()
         token += 1; generation += 1
-        task?.cancel(); task = nil
+        jumpTask?.cancel(); jumpTask = nil
+        loadTask?.cancel(); loadTask = nil
         jumping = nil
         loadingMore = false; loadingEarlier = false
         if phase == .loading { phase = .idle }
@@ -190,7 +205,7 @@ import Observation
         guard suspended else { return }
         suspended = false
         cache.scanAll()
-        if phase == .idle { task = Task { await self.load() } }
+        if phase == .idle { loadTask = Task { await self.load() } }
     }
 
     // MARK: - The jump

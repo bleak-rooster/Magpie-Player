@@ -337,6 +337,65 @@ import Testing
         }
     }
 
+    // MARK: - Fix round 1
+
+    /// M1: a read before the window that comes back short (the list shrank) can't leave a hole: the window stays one
+    /// contiguous run of offsets, and reaches the top only when the rows really reach offset 0.
+    @Test func aShortEarlierReadLeavesNoHole() async {
+        let names = Library.lettered(perLetter: 10)
+        let server = Server(names: names, shortOnce: [20: 5])
+        let window = Library.window(server, cache: await Library.scannedCache(names), pageSize: 20)
+        await window.load()
+        await window.jump(to: "E").value                       // 40..<60
+        await window.loadEarlier()                             // read 20 gives 5 rows: 20..<25, not next to 40
+        #expect(window.windowStart + window.items.count == window.windowEnd, "contiguous")
+        #expect(window.windowStart == 40 && window.items.first == "E 0" && !window.atStart)
+        #expect(window.earlierFailure != nil, "the short read is said, not glued on")
+        await window.loadEarlier()                             // a whole read now
+        #expect(window.windowStart == 20 && window.windowStart + window.items.count == window.windowEnd)
+        #expect(Array(window.items.prefix(21)) == Array(names[20...40]) && window.earlierFailure == nil)
+        await window.loadEarlier()
+        #expect(window.atStart && window.windowStart == 0 && window.items == Array(names[0..<60]))
+    }
+
+    /// M2: loading the list again drops a page read still in flight, and the next page can then be read.
+    @Test func loadingAgainFreesTheNextRead() async {
+        let names = Library.lettered(perLetter: 30)
+        let server = Server(names: names)
+        let window = Library.window(server, cache: await Library.scannedCache(names), pageSize: 20)
+        await window.load()
+        await server.hold()
+        let more = Task { await window.loadMore() }
+        #expect(await eventually { await server.waiting == 1 })
+        let again = Task { await window.load() }
+        #expect(await eventually { await server.waiting == 2 })
+        await server.releaseLast()                             // the new first page answers
+        await again.value
+        #expect(!window.loadingMore && !window.loadingEarlier, "a stale read can't block the next")
+        await server.releaseAll()                              // the old loadMore's late answer
+        await more.value
+        #expect(window.items.count == 20 && window.windowEnd == 20)
+        await window.loadMore()
+        #expect(window.items.count == 40 && window.items.last == "B 9")
+    }
+
+    /// I1: coming back while the first page was cut off reads it again, and that read is never cancelled by itself.
+    @Test func resumeAfterACutOffFirstPageShowsIt() async {
+        let names = Library.lettered(perLetter: 30)
+        let server = Server(names: names, throwsWhenCancelled: true)
+        let window = Library.window(server, cache: await Library.scannedCache(names), pageSize: 20)
+        await server.hold()
+        let first = Task { await window.load() }
+        #expect(await eventually { await server.waiting == 1 })
+        window.suspend()
+        #expect(window.phase == .idle)
+        await server.releaseAll()
+        await first.value
+        window.resume()
+        #expect(await eventually { window.phase != .loading && window.phase != .idle }, "phase \(window.phase)")
+        #expect(window.phase == .loaded && window.items.first == "A 0", "phase \(window.phase)")
+    }
+
     // MARK: - Leaving
 
     @Test func suspendStopsAJumpAndResumeScansAgain() async {
@@ -408,13 +467,17 @@ private actor Server {
     let sendsTotal: Bool
     let failing: Set<Int>
     let pageOverride: Int?
+    let throwsWhenCancelled: Bool
+    private var shortOnce: [Int: Int]
     private(set) var reads: [Int] = []
     private var holding = false
     private var held: [CheckedContinuation<Void, Never>] = []
     var waiting: Int { held.count }
 
-    init(names: [String], sendsTotal: Bool = true, failing: Set<Int> = [], pageOverride: Int? = nil) {
+    init(names: [String], sendsTotal: Bool = true, failing: Set<Int> = [], pageOverride: Int? = nil,
+         shortOnce: [Int: Int] = [:], throwsWhenCancelled: Bool = false) {
         self.names = names; self.sendsTotal = sendsTotal; self.failing = failing; self.pageOverride = pageOverride
+        self.shortOnce = shortOnce; self.throwsWhenCancelled = throwsWhenCancelled
     }
 
     func hold() { holding = true }
@@ -424,8 +487,9 @@ private actor Server {
     func read(_ offset: Int, pageSize: Int) async throws -> LetterPage<String> {
         reads.append(offset)
         if holding { await withCheckedContinuation { held.append($0) } }
+        if throwsWhenCancelled { try Task.checkCancellation() }   // as URLSession does
         if failing.contains(offset) { throw URLError(.notConnectedToInternet) }
-        let size = pageOverride ?? pageSize
+        let size = shortOnce.removeValue(forKey: offset) ?? pageOverride ?? pageSize
         let start = min(max(offset, 0), names.count)
         let end = min(names.count, start + size)
         return LetterPage(items: Array(names[start..<end]), next: end, end: end >= names.count,
