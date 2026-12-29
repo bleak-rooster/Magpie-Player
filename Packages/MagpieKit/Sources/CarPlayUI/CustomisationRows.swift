@@ -81,17 +81,28 @@ public struct CPLayoutChange: Sendable, Hashable {
 extension CarPlayRows {
     /// Most tiles on one Home shelf.
     public static let homeShelfMaxSize = 4
+    /// Round 47 C2 (owner item 4, Q3; D740): most tiles on the car's Jump back in, about one car screen.
+    public static let jumpBackInMaxSize = 6
+    /// The most tiles the car asks for per shelf (`CarPlayCustomisationLibrary.homeShelves`): Jump back in's.
+    public static let homeShelfReadSize = max(homeShelfMaxSize, jumpBackInMaxSize)
 
     /// The one place Home's shelves are sized (T23): shelves with `counts` tiles share `maxItems` rows, a tile at a time
     /// in the owner's order, each up to `homeShelfMaxSize` and its own count. Earlier shelves get the spare rows; a
-    /// shelf past the budget gets none.
-    public static func homeShelfSizes(_ counts: [Int], maxItems: Int) -> [Int] {
+    /// shelf past the budget gets none. Round 47 C2 (D740): `firstClaim`, the first shelf (Jump back in) takes up to that
+    /// many first, and the others share what is left.
+    public static func homeShelfSizes(_ counts: [Int], maxItems: Int, firstClaim: Int? = nil) -> [Int] {
         var sizes = Array(repeating: 0, count: counts.count)
         var budget = max(0, maxItems)
+        var shared = counts.indices
+        if let claim = firstClaim, let first = counts.indices.first {
+            sizes[first] = min(max(0, claim), max(0, counts[first]), budget)
+            budget -= sizes[first]
+            shared = counts.indices.dropFirst()
+        }
         var grew = true
         while budget > 0, grew {
             grew = false
-            for i in counts.indices where budget > 0 && sizes[i] < min(homeShelfMaxSize, counts[i]) {
+            for i in shared where budget > 0 && sizes[i] < min(homeShelfMaxSize, counts[i]) {
                 sizes[i] += 1
                 budget -= 1
                 grew = true
@@ -104,16 +115,19 @@ extension CarPlayRows {
     /// `maxSections` of them and `maxItems` tiles in all (the car's list limits, D12), sized by `homeShelfSizes`.
     /// Albums and playlists open their tracks; a genre group opens its page; Made for you opens its playlist.
     /// Downloaded albums open from the phone.
+    /// Round 47 C2 (Q3; D740): Jump back in, first (where the car's preferences put it while it is on), claims up to
+    /// `jumpBackInMaxSize` before the others share the rest.
     public static func home(_ shelves: [CPHomeShelf], maxItems: Int = 12, maxSections: Int = 12) -> [CPSectionModel] {
         let built = shelves.map { shelf in
-            CPSectionModel(header: shelf.section.title, rows: unique(shelf.items.map { item in
+            (shelf.section, CPSectionModel(header: shelf.section.title, rows: unique(shelf.items.map { item in
                 let row = homeRow(item, shelf.section)
                 guard case .playlist(let playlist) = item else { return row }
                 return captioned(row, shelf.captions[playlist.id])   // round 27 H (D299)
-            }, \.id))
-        }.filter { !$0.rows.isEmpty }.prefix(max(0, maxSections))
-        let sizes = homeShelfSizes(built.map(\.rows.count), maxItems: maxItems)
-        let sections = zip(built, sizes).compactMap { section, size in
+            }, \.id)))
+        }.filter { !$0.1.rows.isEmpty }.prefix(max(0, maxSections))
+        let claim = built.first?.0 == .jumpBackIn ? jumpBackInMaxSize : nil
+        let sizes = homeShelfSizes(built.map(\.1.rows.count), maxItems: maxItems, firstClaim: claim)
+        let sections = zip(built.map(\.1), sizes).compactMap { section, size in
             size > 0 ? CPSectionModel(header: section.header, rows: Array(section.rows.prefix(size))) : nil
         }
         return sections.isEmpty ? state(.empty) : sections
@@ -331,4 +345,46 @@ extension CarPlayTab {
     /// Read again each time the tab is chosen (short lists that change); the letter-grouped ones only when they
     /// couldn't be read.
     public var reloadsOnSelect: Bool { ![.playlists, .artists, .albums, .songs].contains(self) }
+}
+
+// MARK: - Round 47 C2: Jump back in, as played (owner item 4, 2026-12-29; D737)
+
+/// What a car play started from, for the phone's played lately (Jump back in and the quick grid): an album or a playlist
+/// (yours, a flow, an Aurral playlist; a flow is a library playlist too). `title` nil when the car doesn't know it (an
+/// album row on an artist's page); the app takes it from the songs.
+public struct CPPlayContext: Sendable, Hashable {
+    public enum Kind: Sendable, Hashable { case album, playlist }
+
+    public var kind: Kind
+    public var id: String
+    public var title: String?
+
+    public init(kind: Kind, id: String, title: String?) {
+        self.kind = kind; self.id = id; self.title = title
+    }
+}
+
+extension CarPlayRows {
+    /// D737: the context of a play tapped on `top` (the list on screen): an album's or playlist's page, downloaded or
+    /// not, or a page of one (D232); else an album row's play (an artist's page). Artist, genre, search, Favourites, Made
+    /// for you and Up Next plays keep nothing (Q5: artists aren't this round).
+    public static func playContext(top: CPDestination?, request: CPPlayRequest) -> CPPlayContext? {
+        switch request {
+        case .artistShuffle, .artistInOrder, .genre, .genreGroup: return nil
+        case .songs, .shuffle, .album: break
+        }
+        if let top, let context = pageContext(top) { return context }
+        if case .album(let id, _) = request { return CPPlayContext(kind: .album, id: id, title: nil) }
+        return nil
+    }
+
+    private static func pageContext(_ destination: CPDestination) -> CPPlayContext? {
+        switch destination {
+        case .album(let id, let title), .downloadedAlbum(let id, let title): CPPlayContext(kind: .album, id: id, title: title)
+        case .playlist(let id, let title), .downloadedPlaylist(let id, let title):
+            CPPlayContext(kind: .playlist, id: id, title: title)
+        case .page(let ref): ref.base.flatMap(pageContext)
+        default: nil
+        }
+    }
 }
