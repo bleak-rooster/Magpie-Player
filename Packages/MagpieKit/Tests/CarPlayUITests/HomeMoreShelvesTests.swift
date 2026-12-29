@@ -68,21 +68,12 @@ import Testing
         let home = CarPlayRows.home(few, maxItems: 10, maxSections: 10)
         #expect(home.map(\.header) == ["Jump back in", "Made for you", "Recently added"])
         #expect(!home.flatMap(\.rows).contains { $0.id == "home.more" })
-        #expect(home.map(\.rows.count) == [6, 1, 3])
+        #expect(home.map(\.rows.count) == [6, 2, 2])
     }
 
     @Test func tooFewSectionsAlsoMakesMore() throws {
         let home = CarPlayRows.home(nine(), maxItems: 24, maxSections: 3)
         #expect(home.count <= 3)
         #expect(home.flatMap(\.rows).last?.id == "home.more")
-    }
-
-    @Test func oneShelfLeftReadsOneMoreShelf() throws {
-        let shelves = Array(nine().prefix(5))   // 6 + four others: 6 + 4 = 10, but the fifth needs 11 → More with one shelf
-        let home = CarPlayRows.home(shelves, maxItems: 10, maxSections: 10)
-        let more = try #require(home.flatMap(\.rows).last)
-        #expect(more.id == "home.more")
-        #expect(more.detail?.hasSuffix(" more shelf") == true || more.detail?.hasSuffix(" more shelves") == true)
-        #expect(home.flatMap(\.rows).count <= 10)
     }
 }

@@ -34,7 +34,15 @@ private func subsonic(_ body: String) -> Data {
         let t = transport.inner
         t.stub(pathSuffix: "/rest/ping", body: ok)
         t.stub(method: "POST", pathSuffix: "/auth/login", body: loginJSON)
-        t.stub(pathSuffix: "/rest/getAlbumList2", body: subsonic(#""albumList2":{"album":[]}"#))
+        // Eight albums for every list but the A–Z read, so each Home shelf has tiles to share.
+        t.stub(pathSuffix: "/rest/getAlbumList2") { request in
+            let items = request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }?.queryItems ?? []
+            let type = items.first { $0.name == "type" }?.value ?? ""
+            let albums = type == "alphabeticalByName" ? [] : (1...8).map {
+                #"{"id":"\#(type)\#($0)","name":"\#(type) \#($0)","artist":"A","songCount":1}"#
+            }
+            return MockTransport.Response(status: 200, body: subsonic(#""albumList2":{"album":[\#(albums.joined(separator: ","))]}"#))
+        }
         t.stub(pathSuffix: "/rest/getPlaylists", body: subsonic(#""playlists":{"playlist":[]}"#))
         let songs = (0..<30).map { #"{"id":"s\#($0)","title":"Drive \#($0)","artist":"A","album":"B","duration":60}"# }
         t.stub(pathSuffix: "/rest/search3", body: subsonic(#""searchResult3":{"song":[\#(songs.joined(separator: ","))]}"#))
@@ -235,6 +243,33 @@ private func subsonic(_ body: String) -> Data {
         changed(controller)
         #expect(await eventually { homeReads() > before }, "Home's shelves are read again")
         #expect(await eventually { controller.home?.limits?.items == 6 }, "and laid out for six rows")
+    }
+
+    /// N1 (fix round 2): the car's Home never drops a shelf. With the ceiling at 8 rows Jump back in keeps its 6 and one
+    /// more shelf; the last row is "More…", and it opens the shelves that didn't fit.
+    @Test func homeMoreOpensTheShelvesThatDidNotFit() async throws {
+        let model = try await signedInModel()
+        model.updatePreferences { for s in HomeSection.allCases { $0.layout.home.set(s, visible: true, keepingOneOf: []) } }
+        let (car, controller) = car(model) { (items: 8, sections: 12) }
+        defer { controller.disconnect() }
+        func home() -> CPListTemplate? {
+            guard let list = car.tab(0) else { return nil }
+            controller.templateWillAppear(list, animated: false)
+            return list
+        }
+        #expect(await eventually { rows(home()).last == "More\u{2026}" }, "\(rows(home()))")
+        let onHome = FakeCarInterface.headers(home()).compactMap { $0 }
+        #expect(onHome.first == "Jump back in" && rows(home()).count == 8)
+        let more = try #require(home()?.sections.last?.items.first as? CPListItem)
+        #expect(more.detailText?.hasSuffix("more shelves") == true)
+
+        car.tap("More\u{2026}", in: home())
+        #expect(car.topList?.title == "More on Home")
+        #expect(await eventually { !rows(car.topList).isEmpty })
+        let rest = FakeCarInterface.headers(car.topList).compactMap { $0 }
+        #expect(!rest.isEmpty && Set(rest).isDisjoint(with: onHome), "the shelves that didn't fit, none twice")
+        #expect(Set(onHome + rest).isSuperset(of: ["Jump back in", "Recently added", "Most played"]))
+        #expect(car.templates.count == 2, "one level down from Home")
     }
 
     // MARK: D734
