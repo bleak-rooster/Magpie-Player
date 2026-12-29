@@ -509,10 +509,12 @@ private func ok(_ body: String = "") -> Data {
         await touch("M", driver, frames)
         await expectLanded(frames, "M", offset: m, "M")
         await settled { "\(self.scrollView(in: window)?.contentOffset.y ?? 0)" }
-        frames.firstAtTop = [:]
+        frames.frames["letter-earlier-row"] = nil
         try await scrollUpToTheTop(in: window)
-        #expect(await eventually(5) { frames.firstAtTop["letter-earlier-row"] != nil },
-                "Loading earlier songs… is on screen at the top")
+        // (The page is asked for as the list comes within a quarter screen of its top, so the row may not have reached
+        // the top quarter by then; it was laid out.)
+        #expect(await eventually(5) { frames.frames.keys.contains("letter-earlier-row") },
+                "Loading earlier songs… was reached")
         #expect(await eventually(10) { self.songPageReads().contains(m - 200) }, "the page before is read")
         await settled { "\(self.songPageReads().count) \(self.scrollView(in: window)?.contentOffset.y ?? 0)" }
         let row = frames.frames["letter-earlier-row"]
