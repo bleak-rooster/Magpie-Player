@@ -24,4 +24,13 @@ import MagpieCore
         #expect(try album(#"{"id":"al-1","name":"Night Drive","played":"not a date"}"#).played == nil)
         #expect(try album(#"{"id":"al-1","name":"Night Drive","played":""}"#).played == nil)
     }
+
+    /// C2 fix round 1 (M2): a server's "never" (Go's zero time, or anything before 1970) is no time, so it never
+    /// sorts as a real play.
+    @Test func zeroPlayedIsNoTime() throws {
+        #expect(try album(#"{"id":"al-1","name":"Night Drive","played":"0001-01-01T00:00:00Z"}"#).played == nil)
+        #expect(try album(#"{"id":"al-1","name":"Night Drive","played":"1969-12-31T23:59:59Z"}"#).played == nil)
+        #expect(try album(#"{"id":"al-1","name":"Night Drive","played":"1970-01-01T00:00:00Z"}"#).played == nil)
+        #expect(try album(#"{"id":"al-1","name":"Night Drive","played":"1970-01-01T00:00:01Z"}"#).played != nil)
+    }
 }

@@ -130,4 +130,53 @@ import Testing
         let shelves = try await adapter.homeShelves([.jumpBackIn], size: CarPlayRows.homeShelfReadSize)
         #expect(shelves.isEmpty && recent.reads == before)
     }
+
+    // MARK: - Fix round 1
+
+    /// I1, M3: Settings › CarPlay › Home draws Jump back in as its own fixed row above the list (its switch, and the
+    /// hint only while it is on); the list the editor can reorder has no Jump back in, so every move it offers is real
+    /// and none crosses Jump back in.
+    @Test func settingsListHasNoJumpBackInAndEveryMoveIsReal() {
+        let phone = LayoutPreferences.defaultValue.home
+        var full = CarPlayPreferences.defaultValue.homeList(following: phone)
+        full.moveDown(.jumpBackIn)
+        full.moveDown(.jumpBackIn)
+        let editor = CarPlayHomeLayoutView.editorList(full)
+        #expect(!editor.entries.contains { $0.item == .jumpBackIn })
+        #expect(editor.entries.count == CarPlayHomeShelf.allCases.count - 1)
+        for (index, entry) in editor.entries.enumerated() {
+            for up in [true, false] where up ? index > 0 : index < editor.entries.count - 1 {   // what the editor offers
+                var moved = editor
+                up ? moved.moveUp(entry.item) : moved.moveDown(entry.item)
+                #expect(moved != editor, "a move the editor offers always moves something")
+                for visible in [true, false] {
+                    let saved = CarPlayHomeLayoutView.saving(moved, jumpBackIn: visible)
+                    #expect(saved.entries.first == .init(item: .jumpBackIn, visible: visible))
+                    #expect(Array(saved.entries.dropFirst()) == moved.entries, "kept as moved: nothing snaps back")
+                    #expect(CarPlayHomeLayoutView.editorList(saved) == moved)
+                }
+            }
+        }
+        #expect(CarPlayHomeLayoutView.jumpBackInHint(on: true) == "Always first on CarPlay\u{2019}s Home while it\u{2019}s on")
+        #expect(CarPlayHomeLayoutView.jumpBackInHint(on: false) == nil, "M3: only while it's on")
+    }
+
+    /// M1: a car play whose album can't be read never starts, and leaves nothing armed: a later queue that isn't the
+    /// car's (Automix's, say) is never noted as that album.
+    @Test func aCarPlayThatFailsLeavesNothingArmed() async throws {
+        let model = try await signedIn()
+        defer { model.signOut() }
+        let car = FakeCarInterface()
+        let adapter = CarPlayLibraryAdapter(model: model)
+        let controller = CarPlayController(interfaceController: car, library: adapter, player: model.player)
+        defer { controller.disconnect() }
+        controller.setAvailability(.ready(account: "a"))
+        controller.open(.artist(id: "ar-low", name: "Low"))
+        controller.perform(.play(.album(id: "al-missing", shuffled: false)))   // getAlbum isn't answered: it fails
+        #expect(await eventually { car.presentedTemplate != nil }, "the car says it couldn't play")
+        model.player.play(PlayedLatelyAppTests.songs("x", albums: ["al-x"]), startAt: 0)   // a queue not from the car
+        await listen(model, 61)
+        #expect(model.homeFeed.recentPlays.isEmpty)
+        #expect(model.quickAccessArm == nil)
+    }
 }

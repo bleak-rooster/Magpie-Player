@@ -332,6 +332,7 @@ public final class CarPlayController: NSObject {
                     let album = try await library.album(id: id)
                     start(album.songs ?? [], at: nil, shuffled: shuffled)
                 } catch {
+                    library.notePlayContext(nil)   // Round 47 C2 fix round 1 (M1): no queue starts, nothing stays armed
                     showUnavailable(error)
                 }
             }

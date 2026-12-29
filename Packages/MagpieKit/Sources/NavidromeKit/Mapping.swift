@@ -79,7 +79,7 @@ enum Mapping {
                      coverArtId: d.coverArt, releaseGroupMBID: nil, songs: songs, starred: d.starred != nil,
                      created: date(d.created), playCount: d.playCount,
                      originalYear: d.originalReleaseDate?.year.flatMap { $0 > 0 ? $0 : nil })
-            .playedAt(date(d.played))   // Round 47 C2 (D739)
+            .playedAt(date(d.played).flatMap { $0.timeIntervalSince1970 > 0 ? $0 : nil })   // Round 47 C2 (D739; fix M2: a zero time is none)
     }
 
     /// A native `/api/album` row (round 15 C4): the same album getAlbumList2 gives, with its release group and plays.
