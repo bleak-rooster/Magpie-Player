@@ -36,9 +36,9 @@ public struct TVLetterList<Item: Sendable>: Sendable {
     /// The first offset filed at or after `letter` in the server's order.
     public func offset(for letter: String) async throws -> Int { try await seek(letter) }
 
-    /// Round 44 L1 (D699): the first offset of a seek rank (`LetterFilter.seekRanks`): a letter's, or after Z's.
+    /// Round 44 L1 (D699): the first offset of a seek rank (`LetterPositions.seekRanks`): a letter's, or after Z's.
     public func offset(forRank rank: Int) async throws -> Int {
-        if rank >= LetterFilter.pastZ { return try await seekPastZ?() ?? Int.max / 4 }
+        if rank >= LetterPositions.pastZ { return try await seekPastZ?() ?? Int.max / 4 }
         return try await seek(LetterIndex.letters[min(max(rank, 0), 26)])
     }
 
@@ -75,7 +75,7 @@ extension TVLetterList where Item == Song {
         }, seek: { letter in
             try await names.offset(forRank: LetterIndex.letters.firstIndex(of: letter) ?? 0, usesTotal: true)
         }, seekPastZ: {
-            try await names.offset(forRank: LetterFilter.pastZ, usesTotal: true)
+            try await names.offset(forRank: LetterPositions.pastZ, usesTotal: true)
         })
         list.names = names
         return list
@@ -97,7 +97,7 @@ extension TVLetterList where Item == Album {
             try await names.offset(forRank: LetterIndex.letters.firstIndex(of: letter) ?? 0, usesTotal: false,
                                    ignoringArticles: articles)
         }, seekPastZ: {
-            try await names.offset(forRank: LetterFilter.pastZ, usesTotal: false, ignoringArticles: articles)
+            try await names.offset(forRank: LetterPositions.pastZ, usesTotal: false, ignoringArticles: articles)
         })
         list.names = names
         return list

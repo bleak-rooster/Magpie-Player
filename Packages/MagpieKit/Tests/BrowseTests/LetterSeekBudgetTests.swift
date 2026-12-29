@@ -142,7 +142,7 @@ struct LetterSeekBudgetTests {
             await counter.hit()
             return i >= 0 && i < Self.songs.count ? Self.songs[i] : nil
         }
-        for rank in LetterFilter.seekRanks(for: "M") {
+        for rank in LetterPositions.seekRanks(for: "M") {
             await counter.hit()
             _ = try await LetterIndex.seek(LetterIndex.letters[rank], total: Self.songs.count, nameAt: at)
         }
@@ -191,7 +191,7 @@ struct LetterSeekBudgetTests {
         let names = songs ? Self.songs : Self.albums
         let server = FakeBlockServer(names: names, counter: counter, sendsTotal: songs)
         let cache = await Self.cache(server, songs: songs)
-        for rank in LetterFilter.seekRanks(for: letter) { _ = await cache.start(of: rank) }
+        for rank in LetterPositions.seekRanks(for: letter) { _ = await cache.start(of: rank) }
         let reads = await counter.count
         print("LF pressed \(letter) (\(songs ? "songs" : "albums")) reads:", reads)
         #expect(reads <= 40, "letter \(letter) read \(reads) times before its first page")
@@ -209,7 +209,7 @@ struct LetterSeekBudgetTests {
         await cache.scanAll()
         var all: [Int: Int?] = [:]
         for letter in LetterIndex.letters {
-            let ranks = LetterFilter.seekRanks(for: letter)
+            let ranks = LetterPositions.seekRanks(for: letter)
             for rank in ranks { all[rank] = await cache.start(of: rank) }
             try await server.page()
         }
@@ -294,10 +294,10 @@ struct LetterSeekBudgetTests {
         let counter = ReadCounter()
         let server = FakeBlockServer(names: Self.songs, counter: counter)
         let cache = Self.cache(server, songs: true)
-        for rank in LetterFilter.seekRanks(for: "F") { _ = await cache.start(of: rank) }
+        for rank in LetterPositions.seekRanks(for: "F") { _ = await cache.start(of: rank) }
         let before = await counter.count
         #expect(cache.forgetStarts(for: "F"))
-        for rank in LetterFilter.seekRanks(for: "F") { _ = await cache.start(of: rank) }
+        for rank in LetterPositions.seekRanks(for: "F") { _ = await cache.start(of: rank) }
         #expect(await counter.count > before, "the names were kept past the forget")
     }
 

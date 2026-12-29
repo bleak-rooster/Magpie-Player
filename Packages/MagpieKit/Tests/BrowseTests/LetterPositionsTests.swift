@@ -71,9 +71,6 @@ import Testing
         #expect(LetterPositions.seekRanks(for: "Z") == [26, 27])
         #expect(LetterPositions.seekRanks(for: "#") == [1, 27])
         #expect(LetterPositions.seekRanks(for: "?") == [])
-        // The filter's names (retired by A4) say the same.
-        for letter in LetterIndex.letters { #expect(LetterFilter.seekRanks(for: letter) == LetterPositions.seekRanks(for: letter)) }
-        #expect(LetterFilter.pastZ == LetterPositions.pastZ)
     }
 
     @Test func letterPageCarriesTheTotalWhenTheReadGivesIt() {
