@@ -164,6 +164,7 @@ private struct LetterWindowEdges: ViewModifier {
             .onScrollPhaseChange { _, phase in
                 scroll.still = phase == .idle
                 if phase == .interacting { scroll.handScrolls &+= 1 }
+                if phase == .idle { read() }   // fix round 1: a list come to rest at an edge reads on, never stuck there
             }
             .onChange(of: landing?.settled) { read() }
             .onChange(of: atStart) { read() }

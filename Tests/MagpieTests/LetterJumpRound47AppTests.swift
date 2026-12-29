@@ -369,22 +369,26 @@ private func ok(_ body: String = "") -> Data {
         }
     }
 
-    /// Scrolls up to the top of what is held as a finger would, in steps the list sees one by one (a single jump of the
-    /// offset is put back by SwiftUI's own scroll state); stops once a page has been asked for (as a finger lifts at the
-    /// top).
+    /// Scrolls up to the top of what is held until a page is asked for: in steps the list sees one by one, as a finger
+    /// would, and if that hasn't reached it, straight to the top (the two simulators take a program's scroll
+    /// differently: iOS 27 puts a single jump of the offset back, iOS 26.2 sometimes the steps).
     private func scrollUpToTheTop(in window: UIWindow) async throws {
         let scroll = try #require(scrollView(in: window))
         let top = -scroll.adjustedContentInset.top
         let reads = songPageReads().count
-        for _ in 0..<400 where scroll.contentOffset.y > top + 1 && songPageReads().count == reads {
-            let target = max(top, scroll.contentOffset.y - 400)
-            scroll.setContentOffset(CGPoint(x: 0, y: target), animated: false)
-            // The list has seen this step (its offset holds there) before the next, as a drag moves.
-            var held = 0
-            _ = await eventually(1) {
-                held = abs(scroll.contentOffset.y - target) < 1 ? held + 1 : 0
-                return held >= 3
+        for _ in 0..<3 where songPageReads().count == reads {
+            for _ in 0..<60 where scroll.contentOffset.y > top + 1 && songPageReads().count == reads {
+                let target = max(top, scroll.contentOffset.y - 400)
+                scroll.setContentOffset(CGPoint(x: 0, y: target), animated: false)
+                var held = 0
+                _ = await eventually(1) {   // the list has seen this step (its offset holds) before the next
+                    held = abs(scroll.contentOffset.y - target) < 1 ? held + 1 : 0
+                    return held >= 3 || self.songPageReads().count != reads
+                }
             }
+            guard songPageReads().count == reads else { return }
+            scroll.setContentOffset(CGPoint(x: 0, y: top), animated: false)
+            _ = await eventually(2) { self.songPageReads().count != reads }
         }
     }
 
