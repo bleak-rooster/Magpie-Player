@@ -129,12 +129,13 @@ private func subsonic(_ body: String) -> Data {
         func homeReads() -> Int {
             transport.inner.requests.filter { $0.url?.path.hasSuffix("getAlbumList2") == true }.count
         }
-        #expect(await eventually { controller.home?.isPlaceholder == false })
+        #expect(await eventually { controller.home?.limits?.items == 12 }, "Home is laid out for what it was told at load")
         _ = car
         let before = homeReads()
 
         drive(controller, [.lists])
-        #expect(await eventually { homeReads() > before }, "Home's shelves are read and laid out again")
+        #expect(await eventually { homeReads() > before }, "Home's shelves are read again")
+        #expect(await eventually { controller.home?.limits?.items == 10 }, "and laid out for ten rows")
     }
 
     /// D735: the limits reported and the ceiling used are logged once at connect and on each change (the line itself
