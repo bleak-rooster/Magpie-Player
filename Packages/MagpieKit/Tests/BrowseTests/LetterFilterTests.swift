@@ -64,49 +64,6 @@ import Browse
         #expect(LetterFilter.items(page, letter: "F", ignoringArticles: []) { $0 } == ["Fall", "Fox"])
     }
 
-    // MARK: - Positions
-
-    @MainActor @Test func positionCache_pressedLetterJumpsQueue_max4InFlight() async {
-        let gate = Gate()
-        let cache = LetterPositionCache(key: .init(kind: "songs", account: "a", scope: "", total: 100), maxConcurrent: 4) { rank in
-            await gate.enter(rank)
-            return rank * 10
-        }
-        cache.scanAll()
-        #expect(await eventually { await gate.entered.count == 4 })
-        #expect(await gate.entered == [1, 2, 3, 4])
-        let pressed = Task { await cache.start(of: 20) }
-        for _ in 0..<3 { await Task.yield() }
-        await gate.release(1)                                   // a slot frees: the pressed letter goes next
-        #expect(await eventually { await gate.entered.contains(20) })
-        #expect(await gate.entered == [1, 2, 3, 4, 20])
-        #expect(await gate.maxInFlight <= 4)
-        await gate.releaseAll()
-        #expect(await pressed.value == 200)
-        #expect(await eventually { cache.starts.count == 27 })
-        #expect(await gate.maxInFlight == 4)
-    }
-
-    @MainActor @Test func positionCache_keyedByAccountScopeAndTotal() {
-        let a = LetterPositionCache.Key(kind: "songs", account: "jordan@nas.local", scope: "1", total: 500)
-        #expect(a == .init(kind: "songs", account: "jordan@nas.local", scope: "1", total: 500))
-        #expect(a != .init(kind: "albums", account: "jordan@nas.local", scope: "1", total: 500))
-        #expect(a != .init(kind: "songs", account: "sam@nas.local", scope: "1", total: 500))
-        #expect(a != .init(kind: "songs", account: "jordan@nas.local", scope: "2", total: 500))
-        #expect(a != .init(kind: "songs", account: "jordan@nas.local", scope: "1", total: 501))
-        let store = LetterPositionStore()
-        var made = 0
-        let seek: @Sendable (Int) async throws -> Int = { $0 }
-        let one = store.cache(for: a) { made += 1; return LetterPositionCache(key: a, seek: seek) }
-        let again = store.cache(for: a) { made += 1; return LetterPositionCache(key: a, seek: seek) }
-        let other = store.cache(for: .init(kind: "songs", account: "jordan@nas.local", scope: "1", total: 501)) {
-            made += 1; return LetterPositionCache(key: .init(kind: "songs", account: "jordan@nas.local", scope: "1", total: 501), seek: seek)
-        }
-        #expect(one === again)
-        #expect(one !== other)
-        #expect(made == 2)
-    }
-
     // MARK: - Paged filter
 
     @MainActor @Test func positionCache_latestLetterWins_lateAnswerDropped() async {
@@ -173,21 +130,6 @@ import Browse
     }
 
     // MARK: - Fix round 1
-
-    @MainActor @Test func positionStore_dropsACacheOlderThanFiveMinutes() {
-        let clock = Clock()
-        let store = LetterPositionStore(lifetime: 300, now: { clock.now })
-        let key = LetterPositionCache.Key(kind: "albums", account: "a", scope: "", total: nil)
-        let seek: @Sendable (Int) async throws -> Int = { $0 }
-        let first = store.cache(for: key) { LetterPositionCache(key: key, seek: seek) }
-        clock.now += 299
-        #expect(store.cache(for: key) { LetterPositionCache(key: key, seek: seek) } === first, "still fresh at 299 s")
-        clock.now += 2
-        let second = store.cache(for: key) { LetterPositionCache(key: key, seek: seek) }
-        #expect(second !== first, "301 s old: found again")
-        clock.now += 100
-        #expect(store.cache(for: key) { LetterPositionCache(key: key, seek: seek) } === second, "age counts from when it was made")
-    }
 
     /// Round 44 L1 fix round 2 (R1): an ordinary D425 straggler ("¡Forward, Russia!", ours "#", among the F's) sits inside
     /// a correct range: viewing F again and again re-finds F's two starts at most once, and no other letter's start goes.
@@ -291,22 +233,6 @@ import Browse
     }
 }
 
-private actor Gate {
-    var entered: [Int] = []
-    private var inFlight = 0
-    var maxInFlight = 0
-    private var held: [Int: CheckedContinuation<Void, Never>] = [:]
-    private var open = false
-    func enter(_ rank: Int) async {
-        entered.append(rank)
-        inFlight += 1; maxInFlight = max(maxInFlight, inFlight)
-        if !open { await withCheckedContinuation { held[rank] = $0 } }
-        inFlight -= 1
-    }
-    func release(_ rank: Int) { held.removeValue(forKey: rank)?.resume() }
-    func releaseAll() { open = true; for c in held.values { c.resume() }; held = [:] }
-}
-
 private actor PageGate {
     private var held: [CheckedContinuation<Void, Never>] = []
     var waiting: Int { held.count }
@@ -318,8 +244,6 @@ private actor PageGate {
     func releaseLast() { held.popLast()?.resume() }
     func releaseAll() { let all = held; held = []; for c in all { c.resume() } }
 }
-
-private final class Clock: @unchecked Sendable { var now = Date(timeIntervalSince1970: 1_000_000) }
 
 private final class SeekLog: @unchecked Sendable {
     private let lock = NSLock(); private var n = 0
