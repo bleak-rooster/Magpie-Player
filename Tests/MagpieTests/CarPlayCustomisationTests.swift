@@ -185,8 +185,10 @@ private func subsonic(_ body: String) -> Data {
         #expect(home[1].rows.map(\.action) == [.open(.madeForYou(id: "5a2b8c4e-7a0b-4f61-9a0e-0c8f2d1e9b11",
                                                                  title: "Weekly Exploration"))])
         let narrow = CarPlayRows.home(shelves, maxItems: 12, maxSections: 4)
-        #expect(narrow.map(\.header) == ["Jump back in", "Made for you", "Recently added", "Most played"])
-        #expect(narrow.map(\.rows.count) == [4, 1, 4, 3] && clamp(narrow, maxItems: 12, maxSections: 4) == narrow)
+        // Round 47 fix round 2 (N1): a car with fewer sections keeps the first shelves and "More…" holds the rest.
+        #expect(narrow.map(\.header) == ["Jump back in", "Made for you", "Recently added", nil])
+        #expect(narrow.map(\.rows.count) == [4, 1, 4, 1] && clamp(narrow, maxItems: 12, maxSections: 4) == narrow)
+        #expect(narrow.last?.rows.first?.id == "home.more" && narrow.last?.rows.first?.detail == "6 more shelves")
     }
 
     /// One failing Home section doesn't blank the car's Home: the others still show.

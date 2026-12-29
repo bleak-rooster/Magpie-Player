@@ -124,6 +124,11 @@ extension CarPlayRows {
     /// Downloaded albums open from the phone.
     /// Round 47 C2 (Q3; D740): Jump back in, first (where the car's preferences put it while it is on), claims up to
     /// `jumpBackInMaxSize` before the others share the rest.
+    ///
+    /// Round 47 fix round 2 (N1; owner: "always be able to scroll more"): Home never drops a shelf. Jump back in keeps its
+    /// claim first; when the other shelves can't each keep a tile within the ceiling (rows or sections), Home's last row is
+    /// "More…" ("4 more shelves", counted among the rows), opening the shelves that didn't fit as their own list (the
+    /// same tiles, up to 4 each; paged with More… again if it is long). When everything fits there is no More….
     public static func home(_ shelves: [CPHomeShelf], maxItems: Int = 12, maxSections: Int = 12) -> [CPSectionModel] {
         let built = shelves.map { shelf in
             (shelf.section, CPSectionModel(header: shelf.section.title, rows: unique(shelf.items.map { item in
@@ -131,14 +136,44 @@ extension CarPlayRows {
                 guard case .playlist(let playlist) = item else { return row }
                 return captioned(row, shelf.captions[playlist.id])   // round 27 H (D299)
             }, \.id)))
-        }.filter { !$0.1.rows.isEmpty }.prefix(max(0, maxSections))
+        }.filter { !$0.1.rows.isEmpty }
+        guard !built.isEmpty, maxItems > 0, maxSections > 0 else { return state(.empty) }
         let claim = built.first?.0 == .jumpBackIn ? jumpBackInMaxSize : nil
-        let sizes = homeShelfSizes(built.map(\.1.rows.count), maxItems: maxItems, firstClaim: claim)
-        let sections = zip(built.map(\.1), sizes).compactMap { section, size in
+        let counts = built.map(\.1.rows.count)
+        // How many shelves Home keeps: all of them when they fit, else as many as leave room for the "More…" row.
+        let own = maxSections >= 2   // "More…" in a section of its own when there is room for one
+        var keep = built.count
+        if !fits(counts, keep, items: maxItems, sections: maxSections, claim: claim) {
+            keep = max(1, built.count - 1)
+            while keep > 1, !fits(counts, keep, items: maxItems - 1, sections: own ? maxSections - 1 : maxSections,
+                                  claim: claim) { keep -= 1 }
+        }
+        let sizes = homeShelfSizes(Array(counts.prefix(keep)), maxItems: keep < built.count ? maxItems - 1 : maxItems,
+                                   firstClaim: claim)
+        var sections = zip(built.prefix(keep).map(\.1), sizes).compactMap { section, size in
             size > 0 ? CPSectionModel(header: section.header, rows: Array(section.rows.prefix(size))) : nil
+        }
+        if keep < built.count {
+            let rest = built.dropFirst(keep).map { section in
+                CPSectionModel(header: section.1.header, rows: Array(section.1.rows.prefix(homeShelfMaxSize)))
+            }
+            let n = rest.count
+            let more = CPRowModel(id: "home.more", title: "More\u{2026}", detail: n == 1 ? "1 more shelf" : "\(n) more shelves",
+                                  action: .open(.letterGroup(title: "More on Home", sections: rest)))
+            if own || sections.isEmpty { sections.append(CPSectionModel(header: nil, rows: [more])) }
+            else { sections[sections.count - 1].rows.append(more) }
         }
         return sections.isEmpty ? state(.empty) : sections
     }
+
+    /// Whether the first `keep` shelves each keep a tile within `items` rows and `sections` sections: Jump back in's claim
+    /// (or one tile) first, and one for every other.
+    private static func fits(_ counts: [Int], _ keep: Int, items: Int, sections: Int, claim: Int?) -> Bool {
+        guard keep >= 1, keep <= sections, items >= 1 else { return false }
+        let first = claim.map { min($0, counts[0]) } ?? 1
+        return first + (keep - 1) <= items
+    }
+
 
     private static func homeRow(_ item: CPHomeShelf.Item, _ section: HomeSection) -> CPRowModel {
         let key = "home.\(section.rawValue)."
