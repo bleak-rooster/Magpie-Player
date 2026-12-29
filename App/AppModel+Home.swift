@@ -34,6 +34,8 @@ struct HomeShelf: Identifiable, Equatable, Sendable {
     /// older build, another section's tiles) and is thrown away on load.
     static func fits(_ item: Item, in section: HomeSection) -> Bool {
         switch (section, item) {
+        // Round 47 C2 (D738): Jump back in shows a played playlist (yours, a flow, an Aurral playlist) as itself.
+        case (.jumpBackIn, .playlist): true
         case (.jumpBackIn, .album), (.recentlyAdded, .album), (.mostPlayed, .album), (.favourites, .album),
              (.randomAlbums, .album): true
         // Round 13 Z2: Discover's shelf is playlists too. Left out, a saved Discover shelf was thrown away at every
@@ -183,7 +185,7 @@ extension AppModel {
     private func homeItems(_ section: HomeSection) async throws -> [HomeShelf.Item] {
         let size = Self.homeShelfSize
         switch section {
-        case .jumpBackIn: return try await albums(.recent)
+        case .jumpBackIn: return try await jumpBackInItems()   // Round 47 C2 (Q4; D738, D739): as played
         case .recentlyAdded: return try await albums(.newest)
         case .mostPlayed: return try await albums(.frequent)
         case .favourites: return try await albums(.starred)

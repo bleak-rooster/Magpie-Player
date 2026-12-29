@@ -467,4 +467,36 @@ import Testing
         model.signOut()
         #expect(!FileManager.default.fileExists(atPath: HomeShelfCache.directory(root: root).path))
     }
+
+    // MARK: - Round 47 C2: the phone's Jump back in, as played (owner item 4, Q4; D738, D739)
+
+    /// The phone's Jump back in shelf shows a playlist or flow played as itself (a playlist tile, as on the Playlists
+    /// shelf), the albums heard inside it left out after it, everything newest first; a saved shelf with a playlist in
+    /// Jump back in is no longer thrown away as stale.
+    @Test func phoneJumpBackInShowsPlaylistsAsPlayed() {
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        var road = RecentPlay.playlist(Playlist(id: "pl-road", name: "Road trip", songCount: 4, duration: 0), at: t0)
+        road.lastHeardAt = t0.addingTimeInterval(600)
+        road.heardAlbumIds = ["al-a"]
+        var carAlbum = RecentPlay(kind: .album, itemId: "al-z", title: "Car album", subtitle: "Low", coverArtId: "mf-1",
+                                  playedAt: t0.addingTimeInterval(-600))
+        carAlbum.lastHeardAt = carAlbum.playedAt
+        let carPlaylist = RecentPlay(kind: .playlist, itemId: "pl-car", title: "Car playlist", subtitle: nil, coverArtId: nil,
+                                     playedAt: t0.addingTimeInterval(-1_200))   // the car's: no count known
+        var a = Self.album("al-a"); a.played = t0.addingTimeInterval(300)
+        var b = Self.album("al-b"); b.played = t0.addingTimeInterval(1_200)
+        let undated = Self.album("al-u")
+        let items = AppModel.jumpBackIn(history: [road, carAlbum, carPlaylist], albums: [b, a, undated], count: 20) { _ in nil }
+        #expect(items.map(\.id) == ["album-al-b", "playlist-pl-road", "album-al-z", "album-al-u"],
+                "a playlist with no count known waits for the server's list rather than show a wrong one")
+        guard case .playlist(let shown) = items[1] else { Issue.record("not a playlist tile"); return }
+        #expect(shown.name == "Road trip" && shown.songCount == 4)
+        let known = AppModel.jumpBackIn(history: [carPlaylist], albums: [], count: 20) { id in
+            id == "pl-car" ? Playlist(id: "pl-car", name: "Car playlist", songCount: 7, duration: 0, coverArtId: "pl-car") : nil
+        }
+        #expect(known.map(\.id) == ["playlist-pl-car"])
+        #expect(AppModel.jumpBackIn(history: [road, carAlbum], albums: [b, a, undated], count: 2) { _ in nil }.map(\.id)
+                == ["album-al-b", "playlist-pl-road"])
+        #expect(HomeShelf.fits(.playlist(shown), in: .jumpBackIn))
+    }
 }

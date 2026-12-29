@@ -69,7 +69,9 @@ public final class CarPlayController: NSObject {
     let library: any CarPlayLibrary
     let player: Player
     private var sessionConfiguration: CPSessionConfiguration?
-    private var keyboardLimited = false
+    var keyboardLimited = false
+    /// Round 47 (D735): the car limits lists now (`CPLimitableUserInterface.lists`); only logged, the ceiling is ten either way.
+    var listsLimited = false
 
     private var availability: CarPlayAvailability?
     var tabBar: CPTabBarTemplate?
@@ -102,7 +104,10 @@ public final class CarPlayController: NSObject {
     private var blankRecord: UIImage?
 
     /// The car's list limits now (read at runtime; tests set their own). Z3 review I2.
-    var listLimits: () -> (items: Int, sections: Int) = {
+    /// Round 47 (D732): the ceiling pages are laid out for, `ListCeiling` over what the car reports and whether it limits lists.
+    var listLimits: () -> (items: Int, sections: Int) = { (12, 12) }
+    /// What the car reports for lists, before `.lists` caps it (tests set their own).
+    var reportedListLimits: () -> (items: Int, sections: Int) = {
         (Int(CPListTemplate.maximumItemCount), Int(CPListTemplate.maximumSectionCount))
     }
     /// R24F fix round 1 (I1): a page is being put in place of the list on screen (+Paging.swift).
@@ -124,6 +129,8 @@ public final class CarPlayController: NSObject {
         let configuration = CPSessionConfiguration(delegate: self)
         sessionConfiguration = configuration
         keyboardLimited = configuration.limitedUserInterfaces.contains(.keyboard)
+        listsLimited = configuration.limitedUserInterfaces.contains(.lists)
+        installListCeiling()   // Round 47 (D732), +Limits.swift
         configureNowPlaying()
         watchPlayer()
     }
@@ -237,7 +244,7 @@ public final class CarPlayController: NSObject {
         case .none: break
         case .open(let destination): open(destination)
         case .play(let request):
-            notePlaylistPlay()   // Round 27 H (D297): a flow played from its page (+Customisation.swift)
+            notePlaylistPlay(request)   // Round 27 H (D297), round 47 C2 (D737): the play's context (+Customisation.swift)
             play(request)
         case .tryNext(let recording): offerTry(recording)
         case .onItsWay: showOnItsWay()
@@ -332,6 +339,7 @@ public final class CarPlayController: NSObject {
                     let album = try await library.album(id: id)
                     start(album.songs ?? [], at: nil, shuffled: shuffled)
                 } catch {
+                    library.notePlayContext(nil)   // Round 47 C2 fix round 1 (M1): no queue starts, nothing stays armed
                     showUnavailable(error)
                 }
             }
@@ -514,12 +522,16 @@ public final class CarPlayController: NSObject {
 
     func apply(_ sections: [CPSectionModel], to binding: ListBinding, placeholder: Bool) {
         let fitted = fitPage(sections, for: binding)   // R24F (D231): pages within the car's limits (+Paging.swift)
+        // Round 47 (D733; fix round 1 M1): a list the car's new ceiling would cut is laid out again at once
+        // (+Limits.swift). The flag is used up by the first real rows, whether or not the shape changed.
+        let reshape = binding.reshapeAtOnce && !placeholder
+        if !placeholder { binding.reshapeAtOnce = false }
         if !binding.shown.isEmpty, !needsRebuild(old: binding.shown, new: fitted) {
             updateInPlace(binding, fitted)
             binding.isPlaceholder = placeholder
             return
         }
-        if !binding.isPlaceholder, isVisible(binding.template) {
+        if !binding.isPlaceholder, isVisible(binding.template), !reshape {
             binding.pending = (fitted, placeholder)   // never reshape a list being browsed
             return
         }
@@ -578,7 +590,7 @@ public final class CarPlayController: NSObject {
 
     /// A list counts as on screen when it is the top template, or the selected tab of the tab
     /// bar at the top.
-    private func isVisible(_ template: CPTemplate) -> Bool {
+    func isVisible(_ template: CPTemplate) -> Bool {
         let top = interface.topTemplate
         if top === template { return true }
         if let tabBar, top == nil || top === tabBar, tabBar.selectedTemplate === template { return true }
@@ -731,7 +743,8 @@ extension CarPlayController: CPSearchTemplateDelegate {
                     CarPlayRows.searchItems(result.library, notYet: result.notYet, offer: offer,
                                             onTheirWay: result.onTheirWay)
                 }.value
-                let fitted = CarPlayRows.fitSearchItems(rows, maxItems: Int(CPListTemplate.maximumItemCount))
+                // Round 47 (D734): over the ceiling the list ends with "More results…" (the full results, paged).
+                let fitted = CarPlayRows.fitSearchItems(rows, maxItems: listLimits().items, query: query)
                 let binding = ListBinding(template: CPListTemplate(title: nil, sections: []))
                 var items: [String: CPListItem] = [:]
                 let list = fitted.map { row in
@@ -787,8 +800,9 @@ extension CarPlayController: CPSessionConfigurationDelegate {
     public nonisolated func sessionConfiguration(_ sessionConfiguration: CPSessionConfiguration,
                                                  limitedUserInterfacesChanged limitedUserInterfaces: CPLimitableUserInterface) {
         let limited = limitedUserInterfaces.contains(.keyboard)
+        let listsLimited = limitedUserInterfaces.contains(.lists)
         Task { @MainActor in
-            self.reloadAZLists()   // Y2: the car's list limits may have changed with it
+            self.limitsChanged(listsLimited: listsLimited, keyboardLimited: limited)   // Y2, round 47 (D733, D735): lists, Home and the log (+Limits.swift)
             guard limited != self.keyboardLimited else { return }
             self.keyboardLimited = limited
             self.refreshSearchRoot()   // same rows: updated in place
@@ -813,6 +827,8 @@ final class ListBinding {
     var isPlaceholder = true
     /// A rebuild held back while the list is on screen.
     var pending: (sections: [CPSectionModel], placeholder: Bool)?
+    /// Round 47 (D733): the car's ceiling now cuts what this list shows, so its next real rows replace it at once.
+    var reshapeAtOnce = false
     var items: [String: CPListItem] = [:]
     /// Row id → artwork tag requested for it.
     var artworkKeys: [String: String] = [:]

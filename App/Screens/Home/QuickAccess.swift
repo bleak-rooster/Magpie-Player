@@ -14,6 +14,13 @@ struct RecentPlay: Codable, Hashable, Identifiable, Sendable {
     var coverArtId: String?
     /// When it was played; nil for an album from the server's recently played list.
     var playedAt: Date?
+    /// Round 47 C2 (D738): when a song of its queue last counted, and the albums of the songs that counted (oldest
+    /// first, at most `PlayedLately.heardAlbumLimit`), so the server's albums heard inside it are left out after it.
+    /// nil in a history written before round 47 (it reads as before).
+    var lastHeardAt: Date? = nil
+    var heardAlbumIds: [String]? = nil
+    /// Round 47 C2: a playlist's song count when known (its page's play), for its Jump back in tile.
+    var songCount: Int? = nil
 
     var id: String { "\(kind.rawValue)-\(itemId)" }
 
@@ -24,7 +31,13 @@ struct RecentPlay: Codable, Hashable, Identifiable, Sendable {
 
     static func playlist(_ playlist: Playlist, at date: Date? = nil) -> RecentPlay {
         RecentPlay(kind: .playlist, itemId: playlist.id, title: playlist.name, subtitle: nil,
-                   coverArtId: playlist.coverArtId, playedAt: date)
+                   coverArtId: playlist.coverArtId, playedAt: date, songCount: playlist.songCount)
+    }
+
+    /// Round 47 C2: the entry as Jump back in's rule sees it (`PlayedLately`).
+    var playedLately: PlayedLately.Entry {
+        PlayedLately.Entry(kind: kind == .album ? .album : .playlist, id: itemId, playedAt: playedAt,
+                           lastHeardAt: lastHeardAt, heardAlbumIds: heardAlbumIds ?? [])
     }
 }
 
@@ -34,11 +47,16 @@ enum QuickAccess {
 
     /// The grid (D108): what was played on this phone most recently first (albums, playlists, flows), then the server's
     /// recently played albums not already there, at most `count`.
+    /// Round 47 C2 (owner item 4, Q4; D738, D739, amends D108): one played lately with the car's Jump back in: what was
+    /// played here or in the car, as played, and the server's albums, in time order; the albums heard inside a playlist
+    /// played are left out after it (`PlayedLately.merge`). Albums without a time follow, in the server's order.
     static func tiles(history: [RecentPlay], recentAlbums: [Album], count: Int) -> [RecentPlay] {
-        var seen = Set<String>()
-        let played = history.sorted { ($0.playedAt ?? .distantPast) > ($1.playedAt ?? .distantPast) }
-        let server = recentAlbums.map { RecentPlay.album($0) }
-        return Array((played + server).filter { seen.insert($0.id).inserted }.prefix(max(0, count)))
+        PlayedLately.merge(history: history, serverAlbums: recentAlbums, count: count, entry: \.playedLately).map { item in
+            switch item {
+            case .history(let play): play
+            case .album(let album): RecentPlay.album(album)
+            }
+        }
     }
 
     /// `play` added to the front of `history`, any older copy of it removed, capped at `historyLimit`.

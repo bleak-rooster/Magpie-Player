@@ -347,8 +347,19 @@ public enum CarPlayRows {
 
     /// Fits the search template's flat list into `maxItems`: library rows first (D4), but when the list is too long,
     /// up to a third of it is kept for songs not in the library, so they are never cut off entirely.
-    public static func fitSearchItems(_ rows: [CPRowModel], maxItems: Int) -> [CPRowModel] {
+    /// Round 47 (owner, 2026-12-29; D734): given the `query`, a list that doesn't fit ends with "More results…" ("24
+    /// more"), which opens the full results as a paged list (D231), so nothing is cut off with no way on.
+    public static func fitSearchItems(_ rows: [CPRowModel], maxItems: Int, query: String? = nil) -> [CPRowModel] {
         guard maxItems > 0 else { return [] }
+        guard rows.count > maxItems else { return rows }
+        guard let query, maxItems >= 2 else { return truncateSearchItems(rows, maxItems: maxItems) }
+        let kept = truncateSearchItems(rows, maxItems: maxItems - 1)
+        let more = CPRowModel(id: "search.more", title: "More results\u{2026}", detail: "\(rows.count - kept.count) more",
+                              action: .open(.searchResults(query: query)))
+        return kept + [more]
+    }
+
+    private static func truncateSearchItems(_ rows: [CPRowModel], maxItems: Int) -> [CPRowModel] {
         guard rows.count > maxItems else { return rows }
         let outside = rows.filter { $0.id.hasPrefix(notYetPrefix) }
         let inside = rows.filter { !$0.id.hasPrefix(notYetPrefix) }

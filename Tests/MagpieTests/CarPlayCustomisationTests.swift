@@ -131,7 +131,8 @@ private func subsonic(_ body: String) -> Data {
         try model.setListenBrainzToken("tok")
         model.updatePreferences { $0.layout.home.move(fromOffsets: IndexSet(integer: 3), toOffset: 0) }
         #expect(model.homeSections == [.mostPlayed, .jumpBackIn, .madeForYou, .recentlyAdded])
-        #expect(adapter.homeSections == model.homeSections)
+        // Round 47 C2 (Q3; D740): the car follows the phone's order, Jump back in first while it is on.
+        #expect(adapter.homeSections == [.jumpBackIn, .mostPlayed, .madeForYou, .recentlyAdded])
         #expect(adapter.libraryRows == [.playlists, .artists, .albums, .songs, .genres, .favourites, .downloads])
     }
 
@@ -178,13 +179,16 @@ private func subsonic(_ body: String) -> Data {
         #expect(shelves.allSatisfy { $0.items.count <= CarPlayRows.homeShelfMaxSize })
         let home = CarPlayRows.home(shelves, maxItems: 12, maxSections: 12)
         #expect(home.map(\.header) == adapter.homeSections.map(\.title))
-        #expect(home.map(\.rows.count) == [2, 1, 2, 2, 1, 1, 1, 1, 1], "12 tiles, earlier shelves first")
+        // Round 47 C2 (Q3; D740): Jump back in, first, claims its tiles before the others share the rest.
+        #expect(home.map(\.rows.count) == [4, 1, 1, 1, 1, 1, 1, 1, 1], "12 tiles, Jump back in first, then earlier shelves")
         #expect(clamp(home, maxItems: 12, maxSections: 12) == home)
         #expect(home[1].rows.map(\.action) == [.open(.madeForYou(id: "5a2b8c4e-7a0b-4f61-9a0e-0c8f2d1e9b11",
                                                                  title: "Weekly Exploration"))])
         let narrow = CarPlayRows.home(shelves, maxItems: 12, maxSections: 4)
-        #expect(narrow.map(\.header) == ["Jump back in", "Made for you", "Recently added", "Most played"])
-        #expect(narrow.map(\.rows.count) == [4, 1, 4, 3] && clamp(narrow, maxItems: 12, maxSections: 4) == narrow)
+        // Round 47 fix round 2 (N1): a car with fewer sections keeps the first shelves and "More…" holds the rest.
+        #expect(narrow.map(\.header) == ["Jump back in", "Made for you", "Recently added", nil])
+        #expect(narrow.map(\.rows.count) == [4, 1, 4, 1] && clamp(narrow, maxItems: 12, maxSections: 4) == narrow)
+        #expect(narrow.last?.rows.first?.id == "home.more" && narrow.last?.rows.first?.detail == "6 more shelves")
     }
 
     /// One failing Home section doesn't blank the car's Home: the others still show.
@@ -208,9 +212,14 @@ private func subsonic(_ body: String) -> Data {
     /// Shelves are cut by the builder too, and an id a shelf repeats is shown once.
     @Test func homeShelvesCappedAndUnique() {
         let many = (0..<10).map { CPHomeShelf.Item.album(album("a\($0)")) }
-        let rows = CarPlayRows.home([CPHomeShelf(section: .jumpBackIn, items: [.album(album("x"))] + [.album(album("x"))] + many)])
+        let rows = CarPlayRows.home([CPHomeShelf(section: .recentlyAdded, items: [.album(album("x"))] + [.album(album("x"))] + many)])
             .flatMap(\.rows)
-        #expect(rows.map(\.id) == ["home.jumpBackIn.x", "home.jumpBackIn.a0", "home.jumpBackIn.a1", "home.jumpBackIn.a2"])
+        #expect(rows.map(\.id) == ["home.recentlyAdded.x", "home.recentlyAdded.a0", "home.recentlyAdded.a1",
+                                   "home.recentlyAdded.a2"])
+        // Round 47 C2 (Q3; D740): Jump back in, first, holds up to 6.
+        let jump = CarPlayRows.home([CPHomeShelf(section: .jumpBackIn, items: [.album(album("x"))] + [.album(album("x"))] + many)])
+            .flatMap(\.rows)
+        #expect(jump.map(\.id) == ["home.jumpBackIn.x"] + (0..<5).map { "home.jumpBackIn.a\($0)" })
     }
 
     /// The new destinations have names for their template titles, and stay within the depth budget from Home and Library.

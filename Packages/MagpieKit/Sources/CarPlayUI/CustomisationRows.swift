@@ -45,12 +45,16 @@ public struct CPLayout: Sendable, Hashable {
     public var flowsWithPlaylists: Bool
     /// Round 29 C (D368): Settings › Aurral › Aurral playlists, as it applies now.
     public var aurralPlaylistPlacement: AurralPlaylistPlacement
+    /// Round 47 C2 (D737): played lately's entries, newest noted first (`CarPlayCustomisationLibrary.playedLately`).
+    public var playedLately: [String]
 
     public init(home: [HomeSection], library: [LibraryRow], offline: Bool, tab: CarPlayTab = .playlists,
-                flowsWithPlaylists: Bool = false, aurralPlaylistPlacement: AurralPlaylistPlacement = .defaultValue) {
+                flowsWithPlaylists: Bool = false, aurralPlaylistPlacement: AurralPlaylistPlacement = .defaultValue,
+                playedLately: [String] = []) {
         self.home = home; self.library = library; self.offline = offline; self.tab = tab
         self.flowsWithPlaylists = flowsWithPlaylists
         self.aurralPlaylistPlacement = aurralPlaylistPlacement
+        self.playedLately = playedLately
     }
 }
 
@@ -71,7 +75,10 @@ public struct CPLayoutChange: Sendable, Hashable {
     }
 
     public init(from old: CPLayout, to new: CPLayout) {
-        self.init(reloadsHome: old.home != new.home || old.offline != new.offline, redrawsLibrary: old.library != new.library,
+        // Round 47 C2 (D740): a new play noted (here or on the phone) reloads Home, so Jump back in shows it; a list on
+        // screen keeps its shape until it is off screen (`apply`).
+        self.init(reloadsHome: old.home != new.home || old.offline != new.offline || old.playedLately != new.playedLately,
+                  redrawsLibrary: old.library != new.library,
                   // Round 27 H (D300): the Playlists tab is read once, so the switch builds the tabs again.
                   rebuildsTabs: old.tab != new.tab || old.flowsWithPlaylists != new.flowsWithPlaylists,
                   refreshesPlaylists: old.aurralPlaylistPlacement != new.aurralPlaylistPlacement)
@@ -81,17 +88,28 @@ public struct CPLayoutChange: Sendable, Hashable {
 extension CarPlayRows {
     /// Most tiles on one Home shelf.
     public static let homeShelfMaxSize = 4
+    /// Round 47 C2 (owner item 4, Q3; D740): most tiles on the car's Jump back in, about one car screen.
+    public static let jumpBackInMaxSize = 6
+    /// The most tiles the car asks for per shelf (`CarPlayCustomisationLibrary.homeShelves`): Jump back in's.
+    public static let homeShelfReadSize = max(homeShelfMaxSize, jumpBackInMaxSize)
 
     /// The one place Home's shelves are sized (T23): shelves with `counts` tiles share `maxItems` rows, a tile at a time
     /// in the owner's order, each up to `homeShelfMaxSize` and its own count. Earlier shelves get the spare rows; a
-    /// shelf past the budget gets none.
-    public static func homeShelfSizes(_ counts: [Int], maxItems: Int) -> [Int] {
+    /// shelf past the budget gets none. Round 47 C2 (D740): `firstClaim`, the first shelf (Jump back in) takes up to that
+    /// many first, and the others share what is left.
+    public static func homeShelfSizes(_ counts: [Int], maxItems: Int, firstClaim: Int? = nil) -> [Int] {
         var sizes = Array(repeating: 0, count: counts.count)
         var budget = max(0, maxItems)
+        var shared = counts.indices
+        if let claim = firstClaim, let first = counts.indices.first {
+            sizes[first] = min(max(0, claim), max(0, counts[first]), budget)
+            budget -= sizes[first]
+            shared = counts.indices.dropFirst()
+        }
         var grew = true
         while budget > 0, grew {
             grew = false
-            for i in counts.indices where budget > 0 && sizes[i] < min(homeShelfMaxSize, counts[i]) {
+            for i in shared where budget > 0 && sizes[i] < min(homeShelfMaxSize, counts[i]) {
                 sizes[i] += 1
                 budget -= 1
                 grew = true
@@ -104,20 +122,58 @@ extension CarPlayRows {
     /// `maxSections` of them and `maxItems` tiles in all (the car's list limits, D12), sized by `homeShelfSizes`.
     /// Albums and playlists open their tracks; a genre group opens its page; Made for you opens its playlist.
     /// Downloaded albums open from the phone.
+    /// Round 47 C2 (Q3; D740): Jump back in, first (where the car's preferences put it while it is on), claims up to
+    /// `jumpBackInMaxSize` before the others share the rest.
+    ///
+    /// Round 47 fix round 2 (N1; owner: "always be able to scroll more"): Home never drops a shelf. Jump back in keeps its
+    /// claim first; when the other shelves can't each keep a tile within the ceiling (rows or sections), Home's last row is
+    /// "More…" ("4 more shelves", counted among the rows), opening the shelves that didn't fit as their own list (the
+    /// same tiles, up to 4 each; paged with More… again if it is long). When everything fits there is no More….
     public static func home(_ shelves: [CPHomeShelf], maxItems: Int = 12, maxSections: Int = 12) -> [CPSectionModel] {
         let built = shelves.map { shelf in
-            CPSectionModel(header: shelf.section.title, rows: unique(shelf.items.map { item in
+            (shelf.section, CPSectionModel(header: shelf.section.title, rows: unique(shelf.items.map { item in
                 let row = homeRow(item, shelf.section)
                 guard case .playlist(let playlist) = item else { return row }
                 return captioned(row, shelf.captions[playlist.id])   // round 27 H (D299)
-            }, \.id))
-        }.filter { !$0.rows.isEmpty }.prefix(max(0, maxSections))
-        let sizes = homeShelfSizes(built.map(\.rows.count), maxItems: maxItems)
-        let sections = zip(built, sizes).compactMap { section, size in
+            }, \.id)))
+        }.filter { !$0.1.rows.isEmpty }
+        guard !built.isEmpty, maxItems > 0, maxSections > 0 else { return state(.empty) }
+        let claim = built.first?.0 == .jumpBackIn ? jumpBackInMaxSize : nil
+        let counts = built.map(\.1.rows.count)
+        // How many shelves Home keeps: all of them when they fit, else as many as leave room for the "More…" row.
+        let own = maxSections >= 2   // "More…" in a section of its own when there is room for one
+        var keep = built.count
+        if !fits(counts, keep, items: maxItems, sections: maxSections, claim: claim) {
+            keep = max(1, built.count - 1)
+            while keep > 1, !fits(counts, keep, items: maxItems - 1, sections: own ? maxSections - 1 : maxSections,
+                                  claim: claim) { keep -= 1 }
+        }
+        let sizes = homeShelfSizes(Array(counts.prefix(keep)), maxItems: keep < built.count ? maxItems - 1 : maxItems,
+                                   firstClaim: claim)
+        var sections = zip(built.prefix(keep).map(\.1), sizes).compactMap { section, size in
             size > 0 ? CPSectionModel(header: section.header, rows: Array(section.rows.prefix(size))) : nil
+        }
+        if keep < built.count {
+            let rest = built.dropFirst(keep).map { section in
+                CPSectionModel(header: section.1.header, rows: Array(section.1.rows.prefix(homeShelfMaxSize)))
+            }
+            let n = rest.count
+            let more = CPRowModel(id: "home.more", title: "More\u{2026}", detail: n == 1 ? "1 more shelf" : "\(n) more shelves",
+                                  action: .open(.letterGroup(title: "More on Home", sections: rest)))
+            if own || sections.isEmpty { sections.append(CPSectionModel(header: nil, rows: [more])) }
+            else { sections[sections.count - 1].rows.append(more) }
         }
         return sections.isEmpty ? state(.empty) : sections
     }
+
+    /// Whether the first `keep` shelves each keep a tile within `items` rows and `sections` sections: Jump back in's claim
+    /// (or one tile) first, and one for every other.
+    private static func fits(_ counts: [Int], _ keep: Int, items: Int, sections: Int, claim: Int?) -> Bool {
+        guard keep >= 1, keep <= sections, items >= 1 else { return false }
+        let first = claim.map { min($0, counts[0]) } ?? 1
+        return first + (keep - 1) <= items
+    }
+
 
     private static func homeRow(_ item: CPHomeShelf.Item, _ section: HomeSection) -> CPRowModel {
         let key = "home.\(section.rawValue)."
@@ -331,4 +387,46 @@ extension CarPlayTab {
     /// Read again each time the tab is chosen (short lists that change); the letter-grouped ones only when they
     /// couldn't be read.
     public var reloadsOnSelect: Bool { ![.playlists, .artists, .albums, .songs].contains(self) }
+}
+
+// MARK: - Round 47 C2: Jump back in, as played (owner item 4, 2026-12-29; D737)
+
+/// What a car play started from, for the phone's played lately (Jump back in and the quick grid): an album or a playlist
+/// (yours, a flow, an Aurral playlist; a flow is a library playlist too). `title` nil when the car doesn't know it (an
+/// album row on an artist's page); the app takes it from the songs.
+public struct CPPlayContext: Sendable, Hashable {
+    public enum Kind: Sendable, Hashable { case album, playlist }
+
+    public var kind: Kind
+    public var id: String
+    public var title: String?
+
+    public init(kind: Kind, id: String, title: String?) {
+        self.kind = kind; self.id = id; self.title = title
+    }
+}
+
+extension CarPlayRows {
+    /// D737: the context of a play tapped on `top` (the list on screen): an album's or playlist's page, downloaded or
+    /// not, or a page of one (D232); else an album row's play (an artist's page). Artist, genre, search, Favourites, Made
+    /// for you and Up Next plays keep nothing (Q5: artists aren't this round).
+    public static func playContext(top: CPDestination?, request: CPPlayRequest) -> CPPlayContext? {
+        switch request {
+        case .artistShuffle, .artistInOrder, .genre, .genreGroup: return nil
+        case .songs, .shuffle, .album: break
+        }
+        if let top, let context = pageContext(top) { return context }
+        if case .album(let id, _) = request { return CPPlayContext(kind: .album, id: id, title: nil) }
+        return nil
+    }
+
+    private static func pageContext(_ destination: CPDestination) -> CPPlayContext? {
+        switch destination {
+        case .album(let id, let title), .downloadedAlbum(let id, let title): CPPlayContext(kind: .album, id: id, title: title)
+        case .playlist(let id, let title), .downloadedPlaylist(let id, let title):
+            CPPlayContext(kind: .playlist, id: id, title: title)
+        case .page(let ref): ref.base.flatMap(pageContext)
+        default: nil
+        }
+    }
 }
