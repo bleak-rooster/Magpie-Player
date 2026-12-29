@@ -164,21 +164,28 @@ private let search3 = ok(#"""
         for c in more { #expect(count("artistCount", in: c) == 0 && count("albumCount", in: c) == 0) }
     }
 
+    /// A letter window over 1,000 titles (Round 47 A2: `LetterWindow`, D725), its starts found from the titles.
+    private func letterWindow(pageSize: Int, reads: ReadLog = ReadLog()) -> LetterWindow<String> {
+        let titles = LetterIndexAppTests.titles
+        let cache = LetterPositionCache(key: .init(kind: "t-\(UUID().uuidString)", account: "a", scope: "", total: titles.count)) { rank in
+            titles.firstIndex { LetterIndex.rank($0) >= rank } ?? titles.count
+        }
+        return LetterWindow(pageSize: pageSize, articles: [], cache: cache, name: { $0 }, id: { $0 }) { offset in
+            reads.add(offset)
+            let end = min(offset + pageSize, titles.count)
+            return LetterPage(items: Array(titles[min(offset, titles.count)..<end]), next: end, end: end >= titles.count,
+                              total: titles.count)
+        }
+    }
+
     /// The letter list is kept under the results, untouched: clearing shows it again where it was (no read, no jump).
     @Test func kindSearch_clearReturnsToLetterListAtSamePlace() async throws {
         let model = try await signedInModel()
-        let titles = LetterIndexAppTests.titles
         let reads = ReadLog()
-        let list = PagedLetterList<String>(pageSize: 50, name: { $0 }, id: { $0 },
-            read: { offset in
-                reads.add(offset)
-                let page = Array(titles[min(offset, titles.count)..<min(offset + 50, titles.count)])
-                return PagedRead(items: page, next: offset + 50, end: offset + 50 >= titles.count)
-            },
-            seek: { letter in try await LetterIndex.seek(letter, total: titles.count) { titles.indices.contains($0) ? titles[$0] : nil } })
+        let list = letterWindow(pageSize: 50, reads: reads)
         await list.load()
-        await list.jump(to: "F")
-        let place = (list.windowStart, list.scrollRequest, list.items.value, reads.all)
+        await list.jump(to: "F").value
+        let place = (list.windowStart, list.landing, list.items, reads.all)
         #expect(place.0 > 0, "jumped into the list")
 
         let search = model.kindSearchModel(.songs, sleep: { _ in })
@@ -191,8 +198,8 @@ private let search3 = ok(#"""
         #expect(!KindSearch.showsResults(search), "cleared: the letter list again")
         #expect(search.results.songs.isEmpty)
         #expect(list.windowStart == place.0)
-        #expect(list.scrollRequest == place.1, "no new jump")
-        #expect(list.items.value == place.2)
+        #expect(list.landing == place.1, "no new jump")
+        #expect(list.items == place.2)
         #expect(reads.all == place.3, "nothing read again")
     }
 
@@ -257,15 +264,9 @@ private let search3 = ok(#"""
         #expect(LetterSectionHeader.accessibilityLabel("C") == "C")
 
         // A paged list: headers only for the loaded runs.
-        let titles = LetterIndexAppTests.titles
-        let list = PagedLetterList<String>(pageSize: 150, name: { $0 }, id: { $0 },
-            read: { offset in
-                let page = Array(titles[min(offset, titles.count)..<min(offset + 150, titles.count)])
-                return PagedRead(items: page, next: offset + 150, end: offset + 150 >= titles.count)
-            },
-            seek: { _ in 0 })
+        let list = letterWindow(pageSize: 150)
         await list.load()
-        let paged = LetterSectionHeader.runs(list.sections, itemCount: list.items.value?.count ?? 0, barShown: true)
+        let paged = LetterSectionHeader.runs(list.sections, itemCount: list.items.count, barShown: true)
         #expect(paged.map(\.key) == ["A", "B"], "only what's loaded (150 of 1,000)")
         #expect(paged.last?.range.upperBound == 150)
     }
@@ -274,9 +275,18 @@ private let search3 = ok(#"""
     @Test func sectionHeaders_twoHashRunsHaveTheirOwnIds() {
         let items = ["1999", "2046"] + (0..<30).map { "Cherry \($0)" } + ["おやすみ"]
         let runs = LetterSectionHeader.runs(LetterIndex.sections(items, name: { $0 }), itemCount: items.count, barShown: true)
-        let ids = runs.map(LetterSectionHeader.id)
+        let ids = runs.map { LetterSectionHeader.id($0) }
         #expect(ids == ["letter-header-#-0", "letter-header-C-2", "letter-header-#-32"])
         #expect(Set(ids).count == ids.count)
+        // Round 47 A2 (D723, D724): the bar's lists split the bottom run off as Other alphabets, with its own header.
+        let split = LetterSectionHeader.runs(LetterIndex.sections(items, splitPastZ: true, name: { $0 }),
+                                             itemCount: items.count, barShown: true)
+        #expect(split.map { LetterSectionHeader.id($0) } == ["letter-header-#-0", "letter-header-C-2", "letter-header-~-32"])
+        // A paged window's header names its server offset, so it keeps its name when rows are read above it.
+        #expect(split.map { LetterSectionHeader.id($0, base: 400) } == ["letter-header-#-400", "letter-header-C-402",
+                                                                        "letter-header-~-432"])
+        #expect(LetterSectionHeader.firstRowHeader(index: 2, runs: split, base: 400) == "letter-header-C-402")
+        #expect(LetterSectionHeader.firstRowHeader(index: 3, runs: split) == nil, "only a run's first row")
     }
 
     /// Fix round 1 (I2): a jump goes to the header of the run that holds the target, never to a row its own sticky
@@ -310,11 +320,15 @@ private let search3 = ok(#"""
         var lists: [String] = []
         for file in files {
             let source = try String(contentsOf: file, encoding: .utf8)
-            guard source.contains(".letterIndex(available:") else { continue }
+            guard source.contains(".letterIndex(") else { continue }
             lists.append(file.lastPathComponent)
             #expect(["LetterSectionedRows(", "AlbumLetterGrid(", "SongLetterRows("].contains { source.contains($0) },
                     "\(file.lastPathComponent): an A–Z list without letter headers")
-            #expect(source.contains("scrollToLetter("), "\(file.lastPathComponent): a jump that can land under a header")
+            // Round 47 A2 (D722): every jump goes through the landing check (in memory: `.letterIndex(sections:)`; a
+            // paged window: its landing row handed to the rows, which land it on its header).
+            #expect(source.contains(".letterIndex(sections:") || source.contains("landing?.land(")
+                        || source.contains("landing: window.landing"),
+                    "\(file.lastPathComponent): a jump that isn't checked")
         }
         #expect(Set(lists).isSuperset(of: ["LibraryLists.swift", "SongsListView.swift", "GenresView.swift",
                                            "DownloadsView.swift"]), "\(lists)")
@@ -326,7 +340,7 @@ private let search3 = ok(#"""
     private static let alphabet = (0..<104).map { i in "\(Swift.Character(UnicodeScalar(UInt8(ascii: "A") + UInt8(i / 4))))\(i % 4) row" }
 
     /// Hosts `content` in an iPhone-sized window and reports header frames (the views' probe) and row frames.
-    private func hostJump(_ content: some View, model: AppModel) async throws -> (UIWindow, LayoutLog) {
+    private func hostJump(_ content: some View, model: AppModel, driver: LetterIndexDriver) async throws -> (UIWindow, LayoutLog) {
         let log = LayoutLog()
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
@@ -336,6 +350,7 @@ private let search3 = ok(#"""
             .environment(\.songIsDownloaded, model.songIsDownloaded)
             .magpieTheme(Theme())
             .environment(\.letterLayoutProbe) { id, frame in log.frames[id] = frame }
+            .environment(\.letterIndexDriver, driver)
             .environment(\.jumpLog, log)
         window.rootViewController = UIHostingController(rootView: root)
         window.isHidden = false
@@ -361,15 +376,22 @@ private let search3 = ok(#"""
         }
     }
 
+    /// Round 47 A2: the bar's own touch at `letter`'s slot (the jumps go through the screens' path, `.letterIndex`).
+    private func touch(_ letter: String, _ driver: LetterIndexDriver) async {
+        #expect(await eventually(5) { driver.isLive }, "the A–Z bar is on screen")
+        let i = CGFloat(LetterIndex.barLetters.firstIndex(of: letter) ?? 0)
+        driver.touch(atBarY: LetterIndexBar.padding + (i + 0.5) * LetterIndexBar.minSlot)
+    }
+
     @Test(arguments: [JumpHarness.Container.list, .stack])
     func letterJump_landsBelowItsHeader(container: JumpHarness.Container) async throws {
         let model = try await signedInModel()
-        let trigger = JumpTrigger()
-        let (window, log) = try await hostJump(JumpHarness(container: container, items: Self.alphabet, trigger: trigger),
-                                               model: model)
+        let driver = LetterIndexDriver()
+        let (window, log) = try await hostJump(JumpHarness(container: container, items: Self.alphabet), model: model,
+                                               driver: driver)
         defer { window.isHidden = true }
         #expect(await eventually(5) { log.frames["letter-header-A-0"] != nil }, "\(container): no headers")
-        trigger.letter = "M"
+        await touch("M", driver)
         await expectLanded(log, header: "letter-header-M-48", row: "row-M0 row",
                            headerInset: container == .list ? 16 : 0, "\(container)")
     }
@@ -378,14 +400,13 @@ private let search3 = ok(#"""
     @Test(arguments: [JumpHarness.Container.list, .stack])
     func letterJump_withoutHeadersScrollsToTheRow(container: JumpHarness.Container) async throws {
         let model = try await signedInModel()
-        let trigger = JumpTrigger()
+        let driver = LetterIndexDriver()
         let items = (0..<25).map { "\(Swift.Character(UnicodeScalar(UInt8(ascii: "A") + UInt8($0)))) row" }
-        let (window, log) = try await hostJump(JumpHarness(container: container, items: items, trigger: trigger),
-                                               model: model)
+        let (window, log) = try await hostJump(JumpHarness(container: container, items: items), model: model, driver: driver)
         defer { window.isHidden = true }
         #expect(await eventually(5) { log.frames["row-A row"] != nil && log.frames["viewport"] != nil })
         #expect(log.frames.keys.allSatisfy { !$0.hasPrefix("letter-header-") }, "\(container): no headers at 25")
-        trigger.letter = "M"
+        await touch("M", driver)
         let landed = await eventually(5) {
             guard let row = log.frames["row-M row"], let top = log.frames["viewport"] else { return false }
             let inset: CGFloat = container == .list ? 16 : 0   // a List cell pads its content
@@ -397,16 +418,16 @@ private let search3 = ok(#"""
     /// I1: the albums grid with more than 25 albums: a jump to a loaded letter more than a screen below lands on it.
     @Test func albumGrid_jumpToALoadedLetterLandsOnIt() async throws {
         let model = try await signedInModel()
-        let trigger = JumpTrigger()
+        let driver = LetterIndexDriver()
         let albums = Self.alphabet.enumerated().map { i, name in
             Album(id: "al\(i)", name: name, artist: "Corin Hale", songCount: 1, duration: 60)
         }
-        let (window, log) = try await hostJump(AlbumJumpHarness(albums: albums, trigger: trigger), model: model)
+        let (window, log) = try await hostJump(AlbumJumpHarness(albums: albums), model: model, driver: driver)
         defer { window.isHidden = true }
         #expect(await eventually(5) { log.frames["letter-header-A-0"] != nil }, "no headers in the grid")
         #expect(log.frames["letter-header-M-48"] == nil || (log.frames["letter-header-M-48"]?.minY ?? 0) > 874,
                 "M starts off screen")
-        trigger.letter = "M"
+        await touch("M", driver)
         await expectLanded(log, header: "letter-header-M-48", row: nil, "album grid")
     }
 
@@ -472,11 +493,6 @@ private let search3 = ok(#"""
 
 // MARK: - Jump harnesses (fix round 1, I1 and I2)
 
-/// The letter the harness jumps to (set by the test).
-@MainActor @Observable final class JumpTrigger {
-    var letter: String?
-}
-
 /// Frames on screen, by name: headers (through `letterLayoutProbe`), rows ("row-<name>") and the scroll view
 /// ("viewport").
 @MainActor final class LayoutLog {
@@ -494,7 +510,8 @@ private extension View {
 }
 
 /// An A–Z list as Artists and Playlists lay it out (`List`), or as Genres, Downloads and Songs do (`LazyVStack` with
-/// pinned headers), with the bar, and its jumps as the screens make them.
+/// pinned headers), with the bar and its jumps as the screens make them (Round 47 A2: `.letterIndex(sections:)`, the
+/// landing check included).
 struct JumpHarness: View {
     enum Container: String, CustomStringConvertible, Sendable {
         case list, stack
@@ -503,36 +520,27 @@ struct JumpHarness: View {
 
     let container: Container
     let items: [String]
-    let trigger: JumpTrigger
     @Environment(\.jumpLog) private var log
 
     var body: some View {
-        let sections = LetterIndex.sections(items) { $0 }
-        ScrollViewReader { proxy in
-            Group {
-                switch container {
-                case .list:
-                    List {
-                        LetterSectionedRows(items: items, sections: sections, id: \.self) { row($0) }
-                    }
-                    .listStyle(.plain)
-                case .stack:
-                    ScrollView {
-                        LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
-                            LetterSectionedRows(items: items, sections: sections, id: \.self, pinned: true) { row($0) }
-                        }
-                    }
+        let sections = LetterIndex.sections(items, splitPastZ: true) { $0 }
+        Group {
+            switch container {
+            case .list:
+                List {
+                    LetterSectionedRows(items: items, sections: sections, id: \.self) { row($0) }
                 }
-            }
-            .logFrame("viewport", log)
-            .letterIndex(available: Set(sections.map(\.key))) { _ in }
-            .onChange(of: trigger.letter) { _, letter in
-                guard let letter, let target = LetterIndex.target(letter, in: sections) else { return }
-                proxy.scrollToLetter(index: target.range.lowerBound, sections: sections, itemCount: items.count) {
-                    items[$0]
+                .listStyle(.plain)
+            case .stack:
+                ScrollView {
+                    LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
+                        LetterSectionedRows(items: items, sections: sections, id: \.self, pinned: true) { row($0) }
+                    }
                 }
             }
         }
+        .logFrame("viewport", log)
+        .letterIndex(sections: sections) { items[$0] }
         .toolbar(.hidden, for: .navigationBar)
     }
 
@@ -540,29 +548,22 @@ struct JumpHarness: View {
         Text(name)
             .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
             .logFrame("row-\(name)", log)
+            .id(name)
     }
 }
 
-/// Library › Albums' grid over a list of albums already loaded, jumped as `PagedLetterList` asks (a scroll request).
+/// Library › Albums' grid over a list of albums held whole (Downloads, offline), jumped as those screens jump it.
 struct AlbumJumpHarness: View {
     let albums: [Album]
-    let trigger: JumpTrigger
-    @State private var request: PagedLetterList<Album>.ScrollRequest?
     @Environment(\.jumpLog) private var log
 
     var body: some View {
-        let sections = LetterIndex.sections(albums) { $0.name }
-        ScrollViewReader { proxy in
-            ScrollView {
-                AlbumLetterGrid(albums: albums, sections: sections, scrollRequest: request, proxy: proxy)
-            }
-            .logFrame("viewport", log)
-            .letterIndex(available: Set(sections.map(\.key))) { _ in }
-            .onChange(of: trigger.letter) { _, letter in
-                guard let letter, let target = LetterIndex.target(letter, in: sections) else { return }
-                request = .init(id: albums[target.range.lowerBound].id, token: (request?.token ?? 0) + 1)
-            }
+        let sections = LetterIndex.sections(albums, splitPastZ: true) { $0.name }
+        ScrollView {
+            AlbumLetterGrid(albums: albums, sections: sections)
         }
+        .logFrame("viewport", log)
+        .letterIndex(sections: sections) { albums[$0].id }
         .toolbar(.hidden, for: .navigationBar)
     }
 }

@@ -10,6 +10,8 @@ import SwiftUI
 /// (D225).
 /// Round 28 O3 (owner, 2026-11-15; D340): offline, the artists on the phone (album artists only, or every artist, as
 /// the filter says), with the A–Z bar and headers; nothing on the phone says "Nothing downloaded yet".
+/// Round 47 A2 (owner, 2026-12-29; D722, D725): a letter jumps to its header in the whole list and checks it landed;
+/// names in other alphabets have their own header and mark after Z. Nothing is filtered.
 struct ArtistsListView: View {
     @Environment(AppModel.self) private var model
     @State private var artists: Loadable<[Artist]> = .loading
@@ -21,27 +23,19 @@ struct ArtistsListView: View {
     @State private var search: SearchModel?
     /// Round 28 O3 fix round 1 (design H3): offline, nothing at all is on the phone.
     @State private var phoneEmpty = false
-    /// Round 44 L1 (owner, 2026-12-21; D696): the letter the list shows alone; nil is the whole list.
-    @State private var letter: String?
     private let themed = Themed()
 
     var body: some View {
         let albumArtistsOnly = model.preferences.layout.albumArtistsOnly
-        let shown = artists.value.map { LetterFilteredList.shown($0, letter: letter, sections: sections) } ?? []
+        let list = artists.value ?? []
         List {
-            LoadableView(state: artists, retry: load) { _ in
-                if let letter, shown.isEmpty {
-                    LetterFilterPlaceholder(kind: .empty, letter: letter, noun: "artists") { self.letter = nil }
-                        .listRowBackground(Color.clear).listRowSeparator(.hidden)
-                }
-                LetterSectionedRows(items: shown, sections: letter == nil ? sections : [], id: \.id) { artist in row(artist) }
+            LoadableView(state: artists, retry: load) { artists in
+                LetterSectionedRows(items: artists, sections: sections, id: \.id) { artist in row(artist) }
             }
             .listRowSeparatorTint(themed.palette.sepColor)
         }
         .listStyle(.plain)
-        .id(letter ?? "all")   // a filter starts at the top; Show all too
-        .letterIndex(available: Set(sections.map(\.key)), hidden: sections.isEmpty, selected: letter,
-                     filter: LetterFilterConfig(noun: "artists", count: { shown.count }, clear: { letter = nil })) { letter = $0 }
+        .letterIndex(sections: sections) { list[$0].id }
         // Round 28 O3 (D340): offline with nothing on the phone, today's Home copy.
         // Fix round 1 (design H3): with songs on the phone, the list is empty only through "Album artists only".
         .overlay {
@@ -112,7 +106,8 @@ struct ArtistsListView: View {
                 : try await model.libraryArtists()
             if model.isOffline { phoneEmpty = await OfflineLists.phoneEmpty(model) }
             let sorted = Self.sorted(read)
-            sections = LetterIndex.sections(sorted, ignoringArticles: LetterIndex.navidromeArticles, name: \.name)
+            sections = LetterIndex.sections(sorted, ignoringArticles: LetterIndex.navidromeArticles, splitPastZ: true,
+                                            name: \.name)
             artists = .loaded(sorted)
         } catch {
             if artists.value == nil { artists = .failed(BrowseErrorCopy.message(for: error)) }
@@ -128,19 +123,22 @@ struct ArtistsListView: View {
     }
 }
 
-/// All albums, A–Z, a page at a time, with the letter index (P2: `PagedLetterList` jumps over the server's order,
-/// which drops Navidrome's default articles). Round 24 (owner, 2026-11-08): a "Search albums" field at the top (D224),
-/// and a header per loaded letter run past 25 albums (D225).
+/// All albums, A–Z, a page at a time, with the letter index (P2). Round 24 (owner, 2026-11-08): a "Search albums" field
+/// at the top (D224), and a header per held letter run past 25 albums (D225).
 /// Round 28 O3 (owner, 2026-11-15; D340): offline, the albums on the phone (`OfflineAlbumsList`), nothing asked of the
 /// server.
+/// Round 47 A2 (owner, 2026-12-29; D721, D725, D726): the whole list as one `LetterWindow` (Navidrome's order, its
+/// articles dropped): a letter opens the window at its first album with its header at the top, scrolling up reads the
+/// albums before it (the tile on screen stays where it is), scrolling down reads on; "Loading B…" over the grid while a
+/// far letter is read, its failure with Try again. "Show earlier albums" and the letter filter are gone.
 struct AlbumsListView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var list: PagedLetterList<Album>?
-    /// Round 44 L1 (D698): the letter shown alone, read within its offsets; nil is the whole list.
-    @State private var letterFilter: PagedLetterFilter<Album>?
+    @State private var window: LetterWindow<Album>?
     /// Round 24 (D224): the list's own search, albums only.
     @State private var search: SearchModel?
+    /// Round 47 A2 (D726): the letter of the last jump, for its Try again.
+    @State private var lastLetter: String?
 
     var body: some View {
         if model.isOffline { OfflineAlbumsList() } else { online }
@@ -149,47 +147,31 @@ struct AlbumsListView: View {
     private var online: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                if let filter = letterFilter, let letter = filter.letter {
-                    filtered(filter, letter: letter)
-                } else if let list {
-                    LoadableView(state: list.items, retry: { await list.load() }) { albums in
-                        if list.windowStart > 0 {
-                            Button(list.loadingEarlier ? "Loading…" : "Show earlier albums") {
-                                Task { await list.loadEarlier() }
-                            }
-                            .frame(maxWidth: .infinity, minHeight: Tokens.minHitSize)
-                            .padding(.top, Tokens.Spacing.s)
-                            .accessibilityIdentifier("albums-earlier")
+                if let window {
+                    if window.items.isEmpty {
+                        if window.phase == .failed {
+                            LoadableView(state: Loadable<Void>.failed(BrowseErrorCopy.message(for: window.failure ?? URLError(.unknown))),
+                                         retry: { await window.load() }) { _ in EmptyView() }
+                        } else if window.phase != .loaded {
+                            ProgressView().frame(maxWidth: .infinity, minHeight: 200)
                         }
-                        AlbumLetterGrid(albums: albums, sections: list.sections,
-                                        onAppearLast: { Task { await list.loadMore() } },
-                                        scrollRequest: list.scrollRequest, proxy: proxy)
-                            .padding(.vertical, Tokens.Spacing.l)
-                        if let moreError = list.moreError {
-                            VStack(spacing: Tokens.Spacing.s) {
-                                Text(moreError).font(.footnote).multilineTextAlignment(.center)
-                                Button("Try again") { Task { await list.loadMore() } }
-                                    .frame(minHeight: Tokens.minHitSize)
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.bottom, Tokens.Spacing.xxl)
-                            .accessibilityIdentifier("albums-more-error")
-                        } else if list.loadingMore {
-                            ProgressView().padding(.bottom, Tokens.Spacing.xxl)
-                        }
+                    } else {
+                        albums(window, proxy: proxy)
                     }
                 }
             }
-            .id(letterFilter?.letter ?? "all")   // a filter starts at the top; Show all too
-            // Round 44 L1 (owner, 2026-12-21; D696): a letter shows only that letter (it used to scroll there).
-            .letterIndex(available: list?.availableLetters ?? [], hidden: list?.items.value?.isEmpty != false,
-                         selected: letterFilter?.letter,
-                         filter: LetterFilterConfig(noun: "albums", count: { letterFilter.flatMap { $0.canLoadMore ? nil : $0.items.count } },
-                                                    clear: { letterFilter?.clear() })) { letter in
-                pick(letter)
+            .readsAtItsEdges(window)   // D721, D728: the page before at the top, the page after at the bottom
+            .letterIndex(available: window?.availableLetters ?? [], hidden: window?.items.isEmpty != false) { letter in
+                lastLetter = letter
+                window?.jump(to: letter)
+            }
+            .overlay(alignment: .top) {
+                LetterJumpStatus(jumping: window?.jumping, failure: window?.jumpFailure, failedLetter: lastLetter) {
+                    window?.jump(to: $0)
+                }
             }
         }
-        .kindSearch(.albums, search, available: list?.items.value?.isEmpty == false)   // fix round 1 (M4)
+        .kindSearch(.albums, search, available: window?.items.isEmpty == false)   // fix round 1 (M4)
         .navigationTitle("Albums")
         .navigationBarTitleDisplayMode(.inline)   // the field sits where a large title would
         .toolbar {
@@ -214,41 +196,33 @@ struct AlbumsListView: View {
             }
         }
         .magpieScreen()
-        // Round 44 L1 fix round 1 (M1): leaving stops the letter's read and the seeks; coming back picks them up again.
-        .onDisappear { letterFilter?.suspend() }
-        .onAppear { letterFilter?.resume() }
+        // Round 44 L1 fix round 1 (M1): leaving stops a jump's read and the seeks; coming back picks them up again. The
+        // list stays where it was (Round 47 A2: SwiftUI's own state; nothing is restored by letter).
+        .onDisappear { window?.suspend() }
+        .onAppear { window?.resume() }
         .task {
             if search == nil { search = model.kindSearchModel(.albums) }
-            if list == nil {
-                let model = model
-                list = PagedLetterList(pageSize: AppModel.albumsPageSize, articles: LetterIndex.navidromeArticles,
-                                       name: \.name, id: \.id,
-                                       read: { try await model.albumsWindow(from: $0) },
-                                       seek: { try await model.albumOffset(forLetter: $0) })
-            }
-            if list?.items.value == nil { await list?.load() }
-            // Round 44 L1 (D697): the letters' starts, looked for in the background once the first page shows.
-            if list?.items.value != nil { ensureFilter().startScanning() }
+            if window == nil { window = model.albumsLetterWindow() }
+            // The first page; then every letter's start is looked for in the background (D697).
+            if window?.phase == .idle { await window?.load() }
         }
     }
 
-    /// The chosen letter's albums alone (D696, D698): a quiet "Loading B…" until its first page, then the grid, which
-    /// reads on as the last tile appears and stops at the letter's end; "No albums starting with Q" when it has none.
-    @ViewBuilder private func filtered(_ filter: PagedLetterFilter<Album>, letter: String) -> some View {
-        if filter.phase == .failed {
-            VStack(spacing: Tokens.Spacing.s) {
-                Text(BrowseErrorCopy.message(for: filter.failure ?? URLError(.unknown))).font(.footnote)
-                Button("Try again") { filter.choose(letter) }.frame(minHeight: Tokens.minHitSize)
-            }
-            .frame(maxWidth: .infinity, minHeight: 160)
-        } else if filter.phase == .loading || filter.phase == .idle {
-            LetterFilterPlaceholder(kind: .loading, letter: letter, noun: "albums") { filter.clear() }
-        } else if filter.items.isEmpty {
-            LetterFilterPlaceholder(kind: .empty, letter: letter, noun: "albums") { filter.clear() }
-        } else {
-            AlbumLetterGrid(albums: filter.items, sections: [], onAppearLast: { Task { await filter.loadMore() } })
-                .padding(.vertical, Tokens.Spacing.l)
-            if filter.loadingMore { ProgressView().padding(.bottom, Tokens.Spacing.xxl) }
+    /// The held albums: a failed read above or below says so with Try again (controller ruling, round 47); the scroll
+    /// view's edges read the pages before and after (`readsAtItsEdges`).
+    @ViewBuilder private func albums(_ window: LetterWindow<Album>, proxy: ScrollViewProxy) -> some View {
+        if let failure = window.earlierFailure {
+            LetterEdgeFailure(failure: failure, identifier: "albums-earlier-error") { window.retryEarlier(letterOf: \.name) }
+                .padding(.top, Tokens.Spacing.s)
+        }
+        AlbumLetterGrid(albums: window.items, sections: window.sections, base: window.windowStart,
+                        landing: window.landing, prepended: window.prepended, proxy: proxy)
+            .padding(.vertical, Tokens.Spacing.l)
+        if let failure = window.moreFailure {
+            LetterEdgeFailure(failure: failure, identifier: "albums-more-error") { Task { await window.loadMore() } }
+                .padding(.bottom, Tokens.Spacing.xxl)
+        } else if window.loadingMore {
+            ProgressView().padding(.bottom, Tokens.Spacing.xxl)
         }
     }
 
@@ -260,31 +234,26 @@ struct AlbumsListView: View {
         model.updatePreferences { $0.layout.albumCovers = $0.layout.albumCovers == .large ? .small : .large }
     }
 
-    /// The letter the bar picked, or the chosen one tapped again: every letter replaces the one before it (D696).
-    private func pick(_ letter: String) {
-        ensureFilter().choose(letter)
-    }
-
-    private func ensureFilter() -> PagedLetterFilter<Album> {
-        if let letterFilter { return letterFilter }
-        let made = model.albumsLetterFilter()
-        letterFilter = made
-        return made
-    }
 }
 
 /// Albums as tiles in columns, A–Z: one grid, and (D225: more than 25 and the A–Z bar on screen) a pinned header per
 /// letter run in it (fix round 1, I1: one `LazyVGrid` with sections, one width, so a jump reaches any loaded run). Tiles
-/// keep their place in the whole list ("album-N"). It takes the list's scroll requests itself, since it knows whether
-/// headers show and how many tiles a row holds: a jump lands on the letter's header, never under it (I2).
+/// keep their place in the list held ("album-N"). It takes a paged window's landings itself, since it knows whether
+/// headers show and how many tiles a row holds: a jump lands on the letter's header, never under it (I2), and is checked
+/// (Round 47 A2, D722: each run's first tile reports where it is). `base`: the server offset of the first tile (a paged
+/// window's start), so headers keep their names when tiles are read above them.
 struct AlbumLetterGrid: View {
     let albums: [Album]
     let sections: [LetterIndex.Section]
-    var onAppearLast: (() -> Void)?
-    var scrollRequest: PagedLetterList<Album>.ScrollRequest?
+    var base = 0
+    /// Round 47 A2 (D721): a paged window's landing row, scrolled to the top.
+    var landing: LetterWindow<Album>.Landing?
+    /// Round 47 A2 (D728): albums read above a paged window: the tile that was first stays at the top.
+    var prepended: LetterWindow<Album>.Prepend?
     var proxy: ScrollViewProxy?
     @Environment(AppModel.self) private var model
     @Environment(\.letterIndexShown) private var barShown
+    @Environment(\.letterLanding) private var landingCheck
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var width: CGFloat = 350
 
@@ -301,14 +270,15 @@ struct AlbumLetterGrid: View {
                   alignment: .leading, spacing: small ? Tokens.Spacing.l : Tokens.Spacing.xl,
                   pinnedViews: [.sectionHeaders]) {
             if runs.isEmpty {
-                tiles(albums.indices)
+                tiles(albums.indices, runs: [])
             } else {
-                ForEach(runs, id: \.range.lowerBound) { run in
+                // Keyed by server offset, so a run keeps its identity when albums are read above it.
+                ForEach(runs.map { (offset: base + $0.range.lowerBound, run: $0) }, id: \.offset) { item in
                     Section {
-                        tiles(run.range)
+                        tiles(item.run.range, runs: runs)
                     } header: {
                         // The grid sits on the page's margins; its header bar runs edge to edge.
-                        LetterSectionHeader(run: run, pinned: true)
+                        LetterSectionHeader(run: item.run, pinned: true, base: base)
                             .padding(.horizontal, -Tokens.Spacing.largeTitleMargin)
                     }
                 }
@@ -317,30 +287,35 @@ struct AlbumLetterGrid: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .padding(.horizontal, Tokens.Spacing.largeTitleMargin)
-        .onChange(of: scrollRequest) { _, request in
-            guard let request, let proxy else { return }
-            guard let index = albums.firstIndex(where: { $0.id == request.id }) else {
-                return proxy.scrollTo(request.id, anchor: .top)
-            }
-            let jump = { [albums, sections, barShown, columns] in
-                proxy.scrollToLetter(index: index, sections: sections, itemCount: albums.count, barShown: barShown,
-                                     rowLength: columns) { albums[$0].id }
-            }
-            jump()
-            // Round 30 F fix round 1 (D425): a long jump through rows not laid out yet lands on the grid's estimate of
-            // where they are; once they are laid out (the next turn of the main loop), the same jump lands exactly.
-            DispatchQueue.main.async { jump() }
+        .onChange(of: landing) { _, landed in
+            guard let landed else { return }
+            land(on: landed.id, runs: runs)
+        }
+        .onChange(of: prepended) { _, prepended in
+            guard let prepended, prepended.count > 0 else { return }
+            land(on: prepended.anchorId, runs: runs)
         }
     }
 
-    private func tiles(_ indices: Range<Int>) -> some View {
+    /// Round 47 A2 (D722, D728): puts the album `id` at the top: its header when the tile starts its run, else the row
+    /// before it (the header pins over it); checked until it lands.
+    private func land(on id: String, runs: [LetterIndex.Section]) {
+        guard let proxy, let index = albums.firstIndex(where: { $0.id == id }) else { return }
+        switch LetterSectionHeader.scrollTarget(index: index, runs: runs, rowLength: columns, base: base) {
+        case .header(let header): landingCheck?.land(on: header, header: header, via: id, proxy: proxy)
+        case .item(let i): landingCheck?.land(on: albums[i].id, header: nil, proxy: proxy)
+        }
+    }
+
+    private func tiles(_ indices: Range<Int>, runs: [LetterIndex.Section]) -> some View {
         ForEach(Array(zip(indices, albums[indices])), id: \.1.id) { index, album in
             NavigationLink(value: Route.album(id: album.id)) {
                 AlbumGridTile(album: album, subtitle: album.artist, width: tileWidth, small: small)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("album-\(index)")
-            .onAppear { if index == albums.count - 1 { onAppearLast?() } }
+            .id(album.id)
+            .letterRunFirstRow(LetterSectionHeader.firstRowHeader(index: index, runs: runs, base: base))
         }
     }
 }
@@ -365,23 +340,16 @@ struct PlaylistsListView: View {
     @State private var loadedRevision: String?
     /// Round 28 O3 fix round 1 (design H3): offline, nothing at all is on the phone (the empty list says so).
     @State private var phoneEmpty = false
-    /// Round 44 L1 (D696): the letter the list shows alone; nil is the whole list.
-    @State private var letter: String?
     private let themed = Themed()
 
     var body: some View {
         let everyShown = playlists.value.map(listed) ?? []
-        let shownLetter = playlists.value.map { _ in LetterFilteredList.shown(everyShown, letter: letter, sections: sections) } ?? []
         List {
                 LoadableView(state: playlists, retry: load) { playlists in
-                    let shown = shownLetter
-                    if let letter, shown.isEmpty, !everyShown.isEmpty {
-                        LetterFilterPlaceholder(kind: .empty, letter: letter, noun: "playlists") { self.letter = nil }
-                            .listRowBackground(Color.clear).listRowSeparator(.hidden)
-                    }
-                    LetterSectionedRows(items: shown, sections: letter == nil ? sections : [], id: \.id) { playlist in row(playlist) }
+                    let shown = everyShown
+                    LetterSectionedRows(items: shown, sections: sections, id: \.id) { playlist in row(playlist) }
                     // Round 24 (D223): what All is: everything this account may see (Navidrome's own rule).
-                    if let footer = show.footer(offline: model.isOffline), !shown.isEmpty, letter == nil {   // round 28 O3 fix round 1
+                    if let footer = show.footer(offline: model.isOffline), !shown.isEmpty {   // round 28 O3 fix round 1
                         Section {
                             Text(footer)
                                 .font(.footnote)
@@ -396,9 +364,8 @@ struct PlaylistsListView: View {
                 .listRowSeparatorTint(themed.palette.sepColor)
         }
         .listStyle(.plain)
-        .id(letter ?? "all")
-        .letterIndex(available: Set(sections.map(\.key)), hidden: sections.isEmpty, selected: letter,
-                     filter: LetterFilterConfig(noun: "playlists", count: { shownLetter.count }, clear: { letter = nil })) { letter = $0 }
+        // Round 47 A2 (D722, D725): a letter jumps to its header in the whole list.
+        .letterIndex(sections: sections) { everyShown[$0].id }
         // Over the list, not a row in it, so no separators frame it (H3 M8). An empty Yours says so (D179).
         // Round 28 O3 (D340; fix round 1, design H3): offline, "Nothing downloaded yet" only with nothing on the phone;
         // otherwise what this list lacks (Yours with only others' playlists here says so too).
@@ -416,7 +383,7 @@ struct PlaylistsListView: View {
         .onAppear { show = model.playlistShow }
         .onChange(of: show) {
             model.playlistShow = show
-            if let all = playlists.value { sections = LetterIndex.sections(listed(all), name: \.name) }
+            if let all = playlists.value { sections = LetterIndex.sections(listed(all), splitPastZ: true, name: \.name) }
         }
         .navigationTitle("Playlists")
         .navigationBarTitleDisplayMode(.inline)   // as with rows; an empty list would otherwise show a large title
@@ -516,7 +483,7 @@ struct PlaylistsListView: View {
             } else {
                 sorted = try await model.libraryPlaylists()
             }
-            sections = LetterIndex.sections(listed(sorted), name: \.name)
+            sections = LetterIndex.sections(listed(sorted), splitPastZ: true, name: \.name)
             playlists = .loaded(sorted)
         } catch {
             if playlists.value == nil { playlists = .failed(BrowseErrorCopy.message(for: error)) }
@@ -571,23 +538,17 @@ struct OfflineAlbumsList: View {
     @State private var albums: [Album]?
     @State private var search: SearchModel?
     @State private var sections: [LetterIndex.Section] = []
-    /// Round 44 L1 (D696): the letter the grid shows alone; nil is every album.
-    @State private var letter: String?
 
     var body: some View {
-        let shown = albums.map { LetterFilteredList.shown($0, letter: letter, sections: sections) } ?? []
+        let list = albums ?? []
         ScrollView {
-            if let albums, !albums.isEmpty {
-                if let letter, shown.isEmpty {
-                    LetterFilterPlaceholder(kind: .empty, letter: letter, noun: "albums") { self.letter = nil }
-                }
-                AlbumLetterGrid(albums: shown, sections: letter == nil ? sections : [])
+            if !list.isEmpty {
+                AlbumLetterGrid(albums: list, sections: sections)
                     .padding(.vertical, Tokens.Spacing.l)
             }
         }
-        .id(letter ?? "all")
-        .letterIndex(available: Set(sections.map(\.key)), hidden: sections.isEmpty, selected: letter,
-                     filter: LetterFilterConfig(noun: "albums", count: { shown.count }, clear: { letter = nil })) { letter = $0 }
+        // Round 47 A2 (D722, D725): a letter jumps to its header in the whole grid.
+        .letterIndex(sections: sections) { list[$0].id }
         .overlay {
             if albums == nil { ProgressView() } else if albums?.isEmpty == true { NothingDownloadedView() }
         }
@@ -599,7 +560,7 @@ struct OfflineAlbumsList: View {
         .task { if search == nil { search = model.kindSearchModel(.albums) } }
         .task(id: model.offlinePageKey) {
             let read = await OfflineLists.albums(model)
-            sections = LetterIndex.sections(read, name: \.name)
+            sections = LetterIndex.sections(read, splitPastZ: true, name: \.name)
             albums = read
         }
     }
@@ -613,31 +574,23 @@ struct OfflineSongsList: View {
     @State private var sections: [LetterIndex.Section] = []
     @State private var removing: Song?
     @State private var search: SearchModel?
-    /// Round 44 L1 (D696): the letter the list shows alone; nil is every song.
-    @State private var letter: String?
     private let themed = Themed()
 
     var body: some View {
-        // The songs keep their place in the whole list: a row plays the list from that song.
+        // A row plays the list from that song.
         let numbered = songs.map { Array($0.enumerated()) } ?? []
-        let shown = LetterFilteredList.shown(numbered, letter: letter, sections: sections)
         ScrollView {
             if let songs, !songs.isEmpty {
                 LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
-                    if let letter, shown.isEmpty {
-                        LetterFilterPlaceholder(kind: .empty, letter: letter, noun: "songs") { self.letter = nil }
-                    }
-                    LetterSectionedRows(items: shown, sections: letter == nil ? sections : [], id: \.element.id,
-                                        pinned: true) { index, song in
+                    LetterSectionedRows(items: numbered, sections: sections, id: \.element.id, pinned: true) { index, song in
                         row(song, index: index, in: songs).id(song.id)
                         Divider().overlay(themed.palette.sepColor).padding(.leading, 76)
                     }
                 }
             }
         }
-        .id(letter ?? "all")
-        .letterIndex(available: Set(sections.map(\.key)), hidden: sections.isEmpty, selected: letter,
-                     filter: LetterFilterConfig(noun: "songs", count: { shown.count }, clear: { letter = nil })) { letter = $0 }
+        // Round 47 A2 (D722, D725): a letter jumps to its header in the whole list.
+        .letterIndex(sections: sections) { numbered[$0].element.id }
         .overlay {
             if songs == nil { ProgressView() } else if songs?.isEmpty == true { NothingDownloadedView() }
         }
@@ -650,7 +603,7 @@ struct OfflineSongsList: View {
         .songRemovalDialog($removing)
         .task(id: model.offlinePageKey) {
             let read = await OfflineLists.songs(model)
-            sections = LetterIndex.sections(read, name: \.title)
+            sections = LetterIndex.sections(read, splitPastZ: true, name: \.title)
             songs = read
         }
     }

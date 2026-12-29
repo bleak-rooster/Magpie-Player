@@ -14,9 +14,6 @@ struct DownloadsView: View {
     @State private var removing: Song?
     /// Round 30 C (D412): "Only complete albums", read from this phone's setting when the screen opens.
     @State private var completeOnly = false
-    /// Round 44 L1 (owner, 2026-12-21; D696): the letter the shown list is filtered to; nil is the whole list. Genres
-    /// (grouped in its own order) keeps the scroll jump.
-    @State private var letter: String?
     private let themed = Themed()
 
     enum Kind: String, CaseIterable, Identifiable {
@@ -28,7 +25,6 @@ struct DownloadsView: View {
         // Fix round 1 (M3): the albums shown, filtered once per update (the index and the grid share them).
         let albums = kind == .albums ? catalog.map { model.downloadedAlbums(in: $0, completeOnly: completeOnly) } : nil
         let index = index(albums: albums)   // once per update (the catalog lists are rebuilt and folded)
-        ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: Tokens.Spacing.l) {
                 OfflineNoticeRow()   // round 28 O3 fix round 1 (design H5): at accessibility sizes, it scrolls away
@@ -49,26 +45,11 @@ struct DownloadsView: View {
                 }
             }
             .padding(.vertical, Tokens.Spacing.l)
-            .id("downloads-top")
         }
-        // Round 44 L1 (D696): a filter, and Show all, start at the top.
-        .onChange(of: letter) { proxy.scrollTo("downloads-top", anchor: .top) }
-        .onChange(of: kind) { letter = nil }
-        // P2: offline too, the index runs over what's on the phone.
-        .letterIndex(available: Set(index.sections.map(\.key)), hidden: index.sections.isEmpty,
-                     selected: kind == .genres ? nil : letter,
-                     filter: kind == .genres ? nil : LetterFilterConfig(noun: filterNoun, count: { shownCount }, clear: { letter = nil })) { picked in
-            if kind != .genres { letter = picked; return }
-            let letter = picked
-            guard let target = LetterIndex.target(letter, in: index.sections),
-                  index.ids.indices.contains(target.range.lowerBound) else { return }
-            // Round 24 (D225): onto the letter's header (Genres, grouped in its own order, has none).
-            let headed = kind == .genres ? [] : index.sections
-            proxy.scrollToLetter(index: target.range.lowerBound, sections: headed, itemCount: index.ids.count) {
-                index.ids[$0]
-            }
-        }
-        }
+        // P2: offline too, the index runs over what's on the phone. Round 24 (D225): a letter lands on its header
+        // (Genres, grouped in its own order, has none). Round 47 A2 (D722, D725): it jumps in the whole list and checks
+        // it landed; nothing is filtered.
+        .letterIndex(sections: index.sections, headed: kind != .genres) { index.ids[$0] }
         // Round 28 O3 (O1's design M4, D329): the offline notice above the scroll view, never a row in it; pull to refresh
         // offline tries the library again (D326), online reads the phone again.
         .safeAreaInset(edge: .top, spacing: 0) { OfflineNoticeInset() }
@@ -100,55 +81,32 @@ struct DownloadsView: View {
             } else {
                 completeOnlyToggle
                 if albums.isEmpty { noneComplete } else {
-                    let shown = LetterFilteredList.shown(albums, letter: letter, sections: sections)
-                    filteredEmpty(shown.isEmpty)
-                    AlbumLetterGrid(albums: shown, sections: letter == nil ? sections : [])
+                    AlbumLetterGrid(albums: albums, sections: sections)
                 }
             }
         case .artists:
             let artists = catalog.artists()
             if artists.isEmpty { empty } else {
-                let shown = LetterFilteredList.shown(artists, letter: letter, sections: sections)
-                filteredEmpty(shown.isEmpty)
-                rows(shown, id: \.id, sections: letter == nil ? sections : []) { artistRow($0) }
+                rows(artists, id: \.id, sections: sections) { artistRow($0) }
             }
         case .playlists:
             let playlists = catalog.playlists()
             if playlists.isEmpty { empty } else {
-                let shown = LetterFilteredList.shown(playlists, letter: letter, sections: sections)
-                filteredEmpty(shown.isEmpty)
-                rows(shown, id: \.id, sections: letter == nil ? sections : []) { playlistRow($0) }
+                rows(playlists, id: \.id, sections: sections) { playlistRow($0) }
             }
         case .songs:
             let songs = catalog.songs()
             if songs.isEmpty {
                 empty
             } else {
-                // The songs keep their place in the whole list: a row plays the list from that song.
-                let shown = LetterFilteredList.shown(Array(songs.enumerated()), letter: letter, sections: sections)
-                filteredEmpty(shown.isEmpty)
-                rows(shown, id: \.element.id, sections: letter == nil ? sections : []) { index, song in
+                // A row plays the list from that song.
+                rows(Array(songs.enumerated()), id: \.element.id, sections: sections) { index, song in
                     songRow(song, index: index, in: songs)
                 }
             }
         case .genres:
             let sections = GenreGroups.grouped(catalog.genres(), preferences: model.preferences.genres)
             if sections.isEmpty { empty } else { GenreGroupRows(sections: sections) }
-        }
-    }
-
-    /// The noun for the shown kind's filter ("albums") and how many of it the letter shows (D696).
-    private var filterNoun: String { kind.rawValue.lowercased() }
-    private var shownCount: Int? {
-        guard let catalog, let letter else { return nil }
-        let sections = index(albums: kind == .albums ? model.downloadedAlbums(in: catalog, completeOnly: completeOnly) : nil).sections
-        return sections.filter { $0.key == letter }.reduce(0) { $0 + $1.range.count }
-    }
-
-    /// A letter with nothing under it says so, with Show all (D696).
-    @ViewBuilder private func filteredEmpty(_ none: Bool) -> some View {
-        if let letter, none {
-            LetterFilterPlaceholder(kind: .empty, letter: letter, noun: filterNoun) { self.letter = nil }
         }
     }
 
@@ -162,7 +120,9 @@ struct DownloadsView: View {
         case .songs: catalog.songs().map { ($0.title, $0.id) }
         case .genres: GenreGroups.grouped(catalog.genres(), preferences: model.preferences.genres).map { ($0.group.name, $0.group.id) }
         }
-        return (LetterIndex.sections(rows) { $0.name }, rows.map(\.id))
+        // Round 47 A2 (D723): the bottom run of names in other alphabets is its own mark ("~"); Genres keeps its groups'
+        // order, so it isn't split.
+        return (LetterIndex.sections(rows, splitPastZ: kind != .genres) { $0.name }, rows.map(\.id))
     }
 
     private var empty: some View {

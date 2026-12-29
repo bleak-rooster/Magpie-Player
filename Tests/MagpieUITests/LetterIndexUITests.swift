@@ -58,129 +58,108 @@ final class LetterIndexUITests: XCTestCase {
         return app
     }
 
-    /// The bar: "#" then A to Z, a slot a letter below 8 pt of padding (`LetterIndexBar`). The slot is read from the bar's
-    /// own height (27 slots and the padding): 13 pt on every iPhone (D424), bigger in a tall regular-width iPad window
-    /// (D446; R32 I1 fix round 3b).
-    @MainActor private func tap(_ letter: String, in app: XCUIApplication) {
+    /// The bar: "#", A to Z, then the globe ("~", Round 47 A2: other alphabets), a slot a mark below 8 pt of padding
+    /// (`LetterIndexBar`). The slot is read from the bar's own height (28 slots and the padding): 13 pt on every iPhone
+    /// (D424), bigger in a tall regular-width iPad window (D446; R32 I1 fix round 3b).
+    @MainActor private func at(_ letter: String, in app: XCUIApplication) -> XCUICoordinate? {
         let index = app.descendants(matching: .any)["letter-index"]
         XCTAssertTrue(index.waitForExistence(timeout: 5), "the letter index")
-        let letters = ["#"] + (UInt8(ascii: "A")...UInt8(ascii: "Z")).map { String(UnicodeScalar($0)) }
-        guard let i = letters.firstIndex(of: letter) else { return XCTFail("no letter \(letter)") }
-        let slot = CGFloat(i)
+        let letters = ["#"] + (UInt8(ascii: "A")...UInt8(ascii: "Z")).map { String(UnicodeScalar($0)) } + ["~"]
+        guard let i = letters.firstIndex(of: letter) else { XCTFail("no letter \(letter)"); return nil }
         let height = (index.frame.height - 16) / CGFloat(letters.count)
-        index.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: 8 + (slot + 0.5) * height))
-            .tap()
+        return index.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
+            .withOffset(CGVector(dx: 0, dy: 8 + (CGFloat(i) + 0.5) * height))
     }
 
-    /// Round 44 L1 (owner, 2026-12-21; D696): `letter`'s rows (named "<L>ane NN", or "NN Days" for "#") are on screen and no
-    /// other letter's is anywhere (a lazy list builds only what is near, so a row of another letter existing at all
-    /// means it was in the list).
-    @MainActor private func expectOnly(_ letter: String, in app: XCUIApplication, _ what: String,
-                                       file: StaticString = #filePath, line: UInt = #line) {
-        let own: (String) -> Bool = { letter == "#" ? $0.contains(" Days") : $0.hasPrefix("\(letter)ane ") }
-        let mine = NSPredicate { _, _ in
-            let rows = Self.rowNames(in: app)
-            return rows.count >= 3 && rows.allSatisfy(own)
-        }
-        let result = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: mine, object: nil)], timeout: 20)
-        XCTAssertEqual(result, .completed, "\(what): only \(letter) rows, saw \(Self.rowNames(in: app))", file: file, line: line)
-    }
+    @MainActor private func tap(_ letter: String, in app: XCUIApplication) { at(letter, in: app)?.tap() }
 
-    /// The names of the rows or tiles on screen (their label up to the first comma).
-    @MainActor private static func rowNames(in app: XCUIApplication) -> [String] {
+    /// The names of the rows or tiles on screen (their label up to the first comma), top to bottom; `below`: only those
+    /// starting at or below that y (rows scrolled under the navigation bar are still in the window).
+    @MainActor private static func rowNames(in app: XCUIApplication, below: CGFloat = 0) -> [String] {
         let pattern = NSPredicate(format: "label MATCHES %@", #"^([A-Z]ane \d\d|\d\d Days)\b.*"#)
-        return app.descendants(matching: .any).matching(pattern).allElementsBoundByIndex.compactMap { element in
+        let window = app.windows.firstMatch.frame
+        return app.descendants(matching: .any).matching(pattern).allElementsBoundByIndex.compactMap { element -> (CGFloat, String)? in
             guard element.exists, element.elementType == .button || element.elementType == .cell else { return nil }
-            return element.label.components(separatedBy: ",").first
+            let frame = element.frame
+            guard !frame.isEmpty, frame.minY >= below, window.contains(CGPoint(x: frame.midX, y: frame.midY)) else { return nil }
+            return (frame.minY, element.label.components(separatedBy: ",").first ?? "")
+        }.sorted { $0.0 < $1.0 }.map(\.1)
+    }
+
+    /// Round 47 A2 (owner, 2026-12-29; D721, D722): `letter`'s header ("letter-header-<L>-…") sits near the top of the
+    /// list, and the first row on screen below it is the letter's (named "<L>ane NN", or "NN Days" for "#").
+    @MainActor private func expectLanded(_ letter: String, in app: XCUIApplication, within share: CGFloat = 1 / 3,
+                                         _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+        let own: (String) -> Bool = { letter == "#" ? $0.contains(" Days") : $0.hasPrefix("\(letter)ane ") }
+        let header = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "letter-header-\(letter)-"))
+        let landed = NSPredicate { _, _ in
+            let top = app.windows.firstMatch.frame.height * share
+            guard let h = header.allElementsBoundByIndex.first(where: { $0.exists && $0.frame.minY > 0 && $0.frame.minY < top }),
+                  let first = Self.rowNames(in: app, below: h.frame.maxY - 1).first else { return false }
+            return own(first)
         }
+        let result = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: landed, object: nil)], timeout: 20)
+        XCTAssertEqual(result, .completed, "\(what): \(letter) isn't at the top; rows \(Self.rowNames(in: app))", file: file, line: line)
     }
 
-    @MainActor private func expectShowing(_ letter: String, in app: XCUIApplication, file: StaticString = #filePath,
-                                          line: UInt = #line) {
-        let text = letter == "#" ? "starting with a number or symbol" : "starting with \(letter)"
-        let bar = app.descendants(matching: .any).matching(identifier: "letter-filter-showing").firstMatch
-        XCTAssertTrue(bar.waitForExistence(timeout: 10), "the \"Showing \(letter)\" bar", file: file, line: line)
-        XCTAssertTrue(bar.label.contains("Showing") && bar.label.contains(text), "its words: \(bar.label)", file: file, line: line)
-        XCTAssertTrue(app.buttons["letter-filter-show-all"].exists, "Show all", file: file, line: line)
-    }
-
-    /// Owner (2026-12-21): a letter shows only that letter, over a library far bigger than a page (letters far ahead, before
-    /// the window, "#"), with the "Showing" bar; Show all and the same letter again bring everything back at the top.
-    @MainActor func testTapShowsOnlyThatLetter() throws {
+    /// Owner (2026-12-29): a letter moves to the position that has that letter, and the list scrolls on up and down from
+    /// there, over a library far bigger than a page (letters far ahead, before the window, "#"). No Show all, no
+    /// "Showing" bar.
+    @MainActor func testTapJumpsToThatLetterAndScrollsOn() throws {
         let app = try openAlbums()
         tap("M", in: app)
-        expectOnly("M", in: app, "M, far past the first page")
-        expectShowing("M", in: app)
-        attachShot(app, "albums-M-only")
+        expectLanded("M", in: app, "M, far past the first page")
+        attachShot(app, "albums-M")
+        XCTAssertFalse(app.buttons["Show all"].exists, "no Show all")
+        XCTAssertFalse(app.descendants(matching: .any)["letter-filter-bar"].exists, "no Showing bar")
+        // Up from M: L's albums come in above it (read as the list scrolls up).
+        for _ in 0..<4 { app.swipeDown(velocity: .fast) }
+        let lane = NSPredicate { _, _ in Self.rowNames(in: app).contains { $0.hasPrefix("Lane ") } }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: lane, object: nil)], timeout: 20), .completed,
+                       "scrolling up from M shows L: \(Self.rowNames(in: app))")
         tap("X", in: app)
-        expectOnly("X", in: app, "X, far ahead")
+        expectLanded("X", in: app, "X, far ahead")
         tap("C", in: app)
-        expectOnly("C", in: app, "C, before X")
+        expectLanded("C", in: app, "C, before X")
         tap("#", in: app)
-        expectOnly("#", in: app, "# itself")
-        expectShowing("#", in: app)
-        // Show all: the whole list, at its top.
-        app.buttons["letter-filter-show-all"].tap()
-        XCTAssertTrue(app.buttons["album-0"].waitForExistence(timeout: 10), "the whole list again, at its top")
-        XCTAssertFalse(app.buttons["letter-filter-show-all"].exists, "the bar is gone")
-        // The same letter again.
-        tap("B", in: app)
-        expectOnly("B", in: app, "B")
-        tap("B", in: app)
-        XCTAssertTrue(app.buttons["album-0"].waitForExistence(timeout: 10), "the same letter again shows all")
-        // A letter with nothing: none in this library start with a digit-free "Q"? (Q has 12.) Use a search typed and cleared.
-        let field = app.textFields["kind-search-albums"]
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
-        tap("D", in: app)
-        expectOnly("D", in: app, "D before a search")
-        field.tap()
-        field.typeText("lane")
-        XCTAssertFalse(app.buttons["letter-filter-show-all"].waitForExistence(timeout: 3), "a search ends the letter filter")
-        let clear = app.buttons["kind-search-clear"]
-        XCTAssertTrue(clear.waitForExistence(timeout: 5))
-        clear.tap()
-        XCTAssertTrue(app.buttons["album-0"].waitForExistence(timeout: 10), "the whole list after the search")
-        // Into an album and back: the filter is kept.
+        expectLanded("#", in: app, "# itself")
+        // Into an album and back: the place is kept.
         tap("Q", in: app)
-        expectOnly("Q", in: app, "Q")
+        expectLanded("Q", in: app, "Q")
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Qane 02,'")).firstMatch.tap()
         let back = app.navigationBars.buttons.firstMatch
         XCTAssertTrue(back.waitForExistence(timeout: 5))
         back.tap()
-        expectOnly("Q", in: app, "Q kept after opening an album and coming back")
-        expectShowing("Q", in: app)
+        expectLanded("Q", in: app, "Q kept after opening an album and coming back")
     }
 
-    /// Round 44 L1 fix round 1 (I1; D696): leaving for another tab ends the filter (every tab's stack stays alive).
-    @MainActor func testLeavingForAnotherTabEndsTheFilter() throws {
+    /// A search covers the list (D224) and clearing it finds the list where it was.
+    @MainActor func testSearchCoversTheListAndClearingKeepsThePlace() throws {
         let app = try openAlbums()
-        tap("M", in: app)
-        expectOnly("M", in: app, "M")
-        let home = app.tabBars.buttons["Home"].exists ? app.tabBars.buttons["Home"] : app.buttons.matching(identifier: "Home").firstMatch
-        let library = app.tabBars.buttons["Library"].exists ? app.tabBars.buttons["Library"] : app.buttons.matching(identifier: "Library").firstMatch
-        home.tap()
-        library.tap()
-        XCTAssertTrue(app.buttons["album-0"].waitForExistence(timeout: 10), "the whole list after another tab")
-        XCTAssertFalse(app.buttons["letter-filter-show-all"].exists, "no filter bar")
+        tap("D", in: app)
+        expectLanded("D", in: app, "D before a search")
+        let field = app.textFields["kind-search-albums"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("lane")
+        XCTAssertTrue(app.descendants(matching: .any)["letter-index"].waitForNonExistence(timeout: 5), "the bar goes")
+        let clear = app.buttons["kind-search-clear"]
+        XCTAssertTrue(clear.waitForExistence(timeout: 5))
+        clear.tap()
+        // The keyboard may still be up, which moves the list a little: near the top, D's first row under its header.
+        expectLanded("D", in: app, within: 1 / 2, "D after the search")
     }
 
-    /// The finger dragged along the bar changes the letter live: the list is the last letter's when it lifts.
-    @MainActor func testDragAlongTheBarFiltersLive() throws {
+    /// The finger dragged along the bar changes the letter live: the list is at the last letter when it lifts.
+    @MainActor func testDragAlongTheBarJumpsLive() throws {
         let app = try openAlbums()
-        let index = app.descendants(matching: .any)["letter-index"]
-        XCTAssertTrue(index.waitForExistence(timeout: 5))
-        func at(_ letter: String) -> XCUICoordinate {
-            let letters = ["#"] + (UInt8(ascii: "A")...UInt8(ascii: "Z")).map { String(UnicodeScalar($0)) }
-            let slot = CGFloat(letters.firstIndex(of: letter) ?? 0)
-            let height = (index.frame.height - 16) / CGFloat(letters.count)
-            return index.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: 8 + (slot + 0.5) * height))
-        }
-        at("E").press(forDuration: 0.1, thenDragTo: at("H"))
-        expectOnly("H", in: app, "the drag ended on H")
+        guard let from = at("E", in: app), let to = at("H", in: app) else { return }
+        from.press(forDuration: 0.1, thenDragTo: to)
+        expectLanded("H", in: app, "the drag ended on H")
     }
 
     /// The same over a slow library (each answer 150 ms late, as a server across the internet): a second letter chosen
-    /// while the first still loads wins, and nothing of the first ever shows.
+    /// while the first still loads wins.
     @MainActor func testSlowLibraryLatestLetterWins() async throws {
         library.stop()
         library = try await FakeLibrary.start(delay: .milliseconds(150))
@@ -189,44 +168,45 @@ final class LetterIndexUITests: XCTestCase {
         tap("B", in: app)
         tap("F", in: app)
         tap("N", in: app)
-        expectOnly("N", in: app, "slow library, N chosen last")
-        expectShowing("N", in: app)
+        expectLanded("N", in: app, "slow library, N chosen last")
     }
 
     /// The same with small covers (three or more a row).
-    @MainActor func testSmallCoversShowOnlyThatLetter() throws {
+    @MainActor func testSmallCoversJump() throws {
         let app = try openAlbums()
         let toggle = app.buttons["albums-cover-size"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         toggle.tap()   // Large → Small
         tap("R", in: app)
-        expectOnly("R", in: app, "small covers, R")
+        expectLanded("R", in: app, "small covers, R")
         tap("E", in: app)
-        expectOnly("E", in: app, "small covers, E")
+        expectLanded("E", in: app, "small covers, E")
     }
 
-    /// Artists (every one in memory): a letter shows only that letter at once, with Show all.
-    @MainActor func testArtistsShowOnlyThatLetter() throws {
+    /// Artists (every one in memory): a letter jumps to its header in the whole list; the globe is read "Other alphabets".
+    @MainActor func testArtistsJumpToThatLetter() throws {
         let app = try openList("library-artists", firstItem: "letter-index")
+        let index = app.descendants(matching: .any)["letter-index"]
+        XCTAssertEqual(index.label, "Letter index")
         tap("M", in: app)
-        expectOnly("M", in: app, "Artists, M")
-        expectShowing("M", in: app)
-        tap("M", in: app)
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH '01 Days'")).firstMatch.waitForExistence(timeout: 10),
-                      "the same letter again shows every artist")
+        expectLanded("M", in: app, "Artists, M")
+        tap("W", in: app)
+        expectLanded("W", in: app, "Artists, W")
+        XCTAssertFalse(app.buttons["Show all"].exists, "no Show all")
     }
 
-    /// Songs (server-paged): a letter shows only that letter; once the letters' starts are found a letter is one page read.
-    @MainActor func testSongsShowOnlyThatLetterInOnePageRead() throws {
+    /// Songs (server-paged): once the letters' starts are found a letter is one page read, and lands on the letter.
+    @MainActor func testSongsJumpInOnePageRead() throws {
         let app = try openList("library-songs", firstItem: "song-0")
-        // Wait for the background finder to have looked for every letter (27 seeks of eight-name block reads, then quiet).
+        // Wait for the background finder to have looked for every letter (eight-name block reads, then quiet).
         let quiet = NSPredicate { [library] _, _ in library!.songSeekReads > 10 && library!.secondsSinceSongRead > 1.5 }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: quiet, object: nil)], timeout: 60), .completed,
                        "the letters' starts are found")
         let before = library.songPageReads
         tap("M", in: app)
-        expectOnly("M", in: app, "Songs, M")
-        XCTAssertEqual(library.songPageReads - before, 1, "one page read for a known start")
+        expectLanded("M", in: app, "Songs, M")
+        // M's page, and (its first row on screen) the page before it, read for scrolling up.
+        XCTAssertLessThanOrEqual(library.songPageReads - before, 2, "a known start: M's page (and the one before it)")
     }
 
     /// D427: the list's own scroll indicator (iOS's: press and hold its knob and it thickens, then drag it to scroll

@@ -13,7 +13,10 @@ extension LetterIndexBarTests {
             #expect(LetterIndexBar.slot(width: width, height: height) == LetterIndexBar.minSlot, "\(width) × \(height)")
         }
         // A regular-width window: bigger slots on a taller list, never more than the cap, never less than 13.
-        let landscape = LetterIndexBar.slot(width: 1376, height: 900)
+        // Round 47 A2 (D724): 28 slots under the same 45% rule, so a 900 pt list now keeps 13 pt ((405 − 16) / 28 is
+        // 13.9) and the slots start to grow from about 920 pt.
+        #expect(LetterIndexBar.slot(width: 1376, height: 900) == LetterIndexBar.minSlot)
+        let landscape = LetterIndexBar.slot(width: 1376, height: 1000)
         let portrait = LetterIndexBar.slot(width: 1032, height: 1240)
         #expect(landscape > LetterIndexBar.minSlot)
         #expect(portrait > landscape)

@@ -10,7 +10,7 @@ import Testing
 @MainActor @Suite struct LetterIndexBarTests {
     /// The middle of `letter`'s slot, in the bar's frame (padding included), as a drag reports it.
     static func middle(of letter: String) -> CGFloat {
-        let i = CGFloat(LetterIndexBar.letters.firstIndex(of: letter) ?? 0)
+        let i = CGFloat(LetterIndex.barLetters.firstIndex(of: letter) ?? 0)
         return LetterIndexBar.padding + (i + 0.5) * LetterIndexBar.minSlot
     }
 
@@ -19,7 +19,7 @@ import Testing
         for letter in LetterIndexBar.letters {
             #expect(LetterIndexBar.letter(atBarY: Self.middle(of: letter)) == letter, "\(letter)")
         }
-        #expect(LetterIndexBar.barHeight == LetterIndexBar.minSlot * 27 + 2 * LetterIndexBar.padding)
+        #expect(LetterIndexBar.barHeight == LetterIndexBar.minSlot * 28 + 2 * LetterIndexBar.padding)
         #expect(LetterIndexBar.neededHeight == LetterIndexBar.barHeight)
     }
 
@@ -34,13 +34,46 @@ import Testing
         }
     }
 
-    /// The ends clamp: above the first slot is "#", below the last is "Z"; a location that isn't a number picks nothing.
+    /// The ends clamp: above the first slot is "#", below the last is "~" (Round 47: Other alphabets, after Z); a location
+    /// that isn't a number picks nothing.
     @Test func endsClamp() {
         #expect(LetterIndexBar.letter(atBarY: -40) == "#")
         #expect(LetterIndexBar.letter(atBarY: 2) == "#")
-        #expect(LetterIndexBar.letter(atBarY: LetterIndexBar.barHeight + 40) == "Z")
+        #expect(LetterIndexBar.letter(atBarY: LetterIndexBar.barHeight + 40) == "~")
         #expect(LetterIndexBar.letter(atBarY: -.greatestFiniteMagnitude) == "#")
         #expect(LetterIndexBar.letter(atBarY: .nan) == nil)
         #expect(LetterIndexBar.letter(atBarY: .infinity) == nil)
+    }
+
+    // MARK: - Round 47 A2 (owner, 2026-12-29; D724)
+
+    /// 28 fixed slots: "#", A to Z, then the globe for names in other alphabets; every slot's middle picks its own mark
+    /// and the bar is exactly 28 slots and its padding (D424's mapping, one slot more).
+    @Test func twentyEightSlotsMapByFixedSlot() {
+        #expect(LetterIndexBar.letters == LetterIndex.barLetters)
+        #expect(LetterIndexBar.letters.count == 28 && LetterIndexBar.letters.last == LetterIndex.otherAlphabets)
+        for (i, mark) in LetterIndexBar.letters.enumerated() {
+            let y = LetterIndexBar.padding + (CGFloat(i) + 0.5) * LetterIndexBar.minSlot
+            #expect(LetterIndexBar.letter(atBarY: y) == mark, "\(mark)")
+        }
+        #expect(LetterIndexBar.letter(atBarY: LetterIndexBar.padding + 27.5 * LetterIndexBar.minSlot) == "~")
+        #expect(LetterIndexBar.letter(atBarY: LetterIndexBar.padding + 26.5 * LetterIndexBar.minSlot) == "Z")
+        #expect(LetterIndexBar.letter(atBarY: .greatestFiniteMagnitude) == "~")
+    }
+
+    /// The globe is read "Other alphabets" (header and bar), "#" "Numbers and symbols"; letters as themselves.
+    @Test func otherAlphabetsIsReadAsOtherAlphabets() {
+        #expect(LetterSectionHeader.accessibilityLabel("~") == "Other alphabets")
+        #expect(LetterSectionHeader.accessibilityLabel("#") == "Numbers and symbols")
+        #expect(LetterSectionHeader.accessibilityLabel("Q") == "Q")
+        #expect(LetterSectionHeader.label("~") == "Other alphabets")
+    }
+
+    /// The bar steps aside one slot sooner (D15): it needs 28 slots' height and its padding.
+    @Test func barStepsAsideBelowTwentyEightSlots() {
+        let needed = LetterIndexBar.minSlot * 28 + 2 * LetterIndexBar.padding
+        #expect(LetterIndexBar.neededHeight == needed)
+        #expect(LetterIndexBar.barHeight(slot: LetterIndexBar.minSlot) == needed)
+        #expect(LetterIndexBar.barHeight(slot: 20) == 20 * 28 + 2 * LetterIndexBar.padding)
     }
 }

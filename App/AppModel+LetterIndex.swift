@@ -3,9 +3,21 @@ import MagpieCore
 import NavidromeKit
 import Search
 
+/// One read of a server-paged list: the items from `offset`, where the next read starts, and whether that was the end.
+struct PagedRead<Item> {
+    var items: [Item]
+    var next: Int
+    var end: Bool
+    /// Round 44 L1 (D697): how many items the whole list has, when the read says (songs do).
+    var total: Int?
+}
+
+extension PagedRead: Sendable where Item: Sendable {}
+
 /// The A–Z index over the server-paged lists (priority round P2): Library › Songs and Albums read a window from any
-/// offset, and a letter's first offset is found by binary search over the server's own sort, one row per read
-/// (`LetterIndex.seek`), so a jump never pages through everything before it.
+/// offset, and a letter's first offset is found by binary search over the server's own sort
+/// (`LetterIndex.seek`), so a jump never pages through everything before it. Round 47 A2 (D725): the window is a
+/// `LetterWindow` (`AppModel+LetterJump.swift`).
 ///
 /// Verified on the dev Navidrome (0.64): `/api/song?_sort=title` orders by the folded title (case and diacritics off,
 /// "œ" as "oe", digits and most symbols first, other scripts after "z") and keeps leading articles; `order_title=d`
