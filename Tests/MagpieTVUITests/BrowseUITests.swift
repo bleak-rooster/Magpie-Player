@@ -102,6 +102,40 @@ final class BrowseUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Weekly Flow"].waitForExistence(timeout: 10), "Menu goes back to the playlist")
     }
 
+    /// Round 47 A3 (D729–D731): a letter on the Songs rail opens the list at that letter's first song with focus on it,
+    /// and focus moving up from there reaches the letter before (the page above is read, nothing is filtered).
+    @MainActor
+    func testTVSongsLetterThenUpReachesTheLetterBefore() throws {
+        let (app, remote) = signedIn()
+        focusTab(app.tabBars.buttons["Library"], remote)
+        remote.press(.down)
+        let songs = app.buttons["tv-library-songs"]
+        XCTAssertTrue(songs.waitForExistence(timeout: 10))
+        for _ in 0..<6 where !app.buttons["tv-library-artists"].hasFocus { remote.press(.left) }   // Artists comes first
+        for _ in 0..<6 where !songs.hasFocus { remote.press(.right) }
+        XCTAssertTrue(songs.hasFocus, "Songs has focus in Library")
+        remote.press(.select)
+
+        let rail = app.buttons["tv-rail-C"]
+        XCTAssertTrue(rail.waitForExistence(timeout: 15), "the Songs page with its letter rail")
+        XCTAssertFalse(app.buttons["tv-rail-all"].exists, "no Show all")
+        XCTAssertTrue(app.buttons["tv-rail-other"].exists, "the globe after Z")
+        for _ in 0..<12 where !rail.hasFocus { remote.press(.left) }
+        for _ in 0..<30 where !rail.hasFocus { remote.press(.down) }
+        XCTAssertTrue(rail.hasFocus, "the rail's C has focus")
+        remote.press(.select)
+
+        let first = app.buttons["tv-song-c00"]
+        XCTAssertTrue(first.waitForExistence(timeout: 15), "the list opens at C")
+        let deadline = Date().addingTimeInterval(15)
+        while Date() < deadline, !first.hasFocus { _ = first.waitForExistence(timeout: 0.3) }
+        XCTAssertTrue(first.hasFocus, "the letter's first song has focus")
+        let before = app.buttons["tv-song-b39"]
+        XCTAssertTrue(before.waitForExistence(timeout: 15), "the page above is read as focus reaches the first row")
+        remote.press(.up)
+        XCTAssertTrue(before.hasFocus, "up reaches the last song of the letter before")
+    }
+
     // MARK: - Helpers
 
     /// Launches signed out, signs in to the fake by typing, and waits for Home.
@@ -207,8 +241,9 @@ final class TVBrowseLibrary: @unchecked Sendable {
             var buffer = buffer
             if let data { buffer.append(data) }
             if let request = Self.request(buffer) {
-                let body = self.answer(request.method, request.path)
-                let head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
+                let body = self.answer(request.method, request.path, request.query)
+                let total = request.path == "/api/song" ? "X-Total-Count: \(Self.songTitles.count)\r\n" : ""
+                let head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: \(body.count)\r\n\(total)Connection: close\r\n\r\n"
                 connection.send(content: Data(head.utf8) + body, completion: .contentProcessed { _ in connection.cancel() })
             } else if complete || error != nil {
                 connection.cancel()
@@ -218,7 +253,7 @@ final class TVBrowseLibrary: @unchecked Sendable {
         }
     }
 
-    private static func request(_ buffer: Data) -> (method: String, path: String)? {
+    private static func request(_ buffer: Data) -> (method: String, path: String, query: [URLQueryItem])? {
         guard let end = buffer.range(of: Data("\r\n\r\n".utf8)),
               let head = String(data: buffer[..<end.lowerBound], encoding: .utf8) else { return nil }
         let lines = head.components(separatedBy: "\r\n")
@@ -231,7 +266,8 @@ final class TVBrowseLibrary: @unchecked Sendable {
         let first = lines[0].split(separator: " ")
         guard first.count >= 2 else { return nil }
         let target = String(first[1])
-        return (String(first[0]), URLComponents(string: target)?.path ?? target)
+        let parts = URLComponents(string: target)
+        return (String(first[0]), parts?.path ?? target, parts?.queryItems ?? [])
     }
 
     private static func ok(_ body: String) -> Data {
@@ -240,10 +276,25 @@ final class TVBrowseLibrary: @unchecked Sendable {
 
     private static let songs = #"[{"id":"s1","title":"One","artist":"Sam","artistId":"ar1","album":"North","albumId":"al1","duration":200},{"id":"s2","title":"Two","artist":"Sam","artistId":"ar1","album":"North","albumId":"al1","duration":200}]"#
 
-    private func answer(_ method: String, _ path: String) -> Data {
+    /// Round 47 A3: 120 songs by title, 40 each under A, B and C ("Apple 00"…, ids "a00"…), for the Songs rail's jump.
+    private static let songTitles: [(id: String, title: String)] = ["a": "Apple", "b": "Berry", "c": "Cherry"].sorted { $0.key < $1.key }
+        .flatMap { letter, word in (0..<40).map { (id: "\(letter)\(String(format: "%02d", $0))", title: "\(word) \(String(format: "%02d", $0))") } }
+
+    /// The native song list's page for `_start`/`_end`.
+    private static func songPage(_ query: [URLQueryItem]) -> Data {
+        let start = Int(query.first { $0.name == "_start" }?.value ?? "0") ?? 0
+        let end = Int(query.first { $0.name == "_end" }?.value ?? "0") ?? 0
+        let rows = songTitles.indices.filter { $0 >= start && $0 < end }.map {
+            #"{"id":"\#(songTitles[$0].id)","title":"\#(songTitles[$0].title)","artist":"Sam","album":"North","albumId":"al1","artistId":"ar1","duration":200}"#
+        }
+        return Data("[\(rows.joined(separator: ","))]".utf8)
+    }
+
+    private func answer(_ method: String, _ path: String, _ query: [URLQueryItem] = []) -> Data {
         if method == "POST", path.hasSuffix("/auth/login") {
             return Data(#"{"id":"u1","isAdmin":false,"name":"Jordan","subsonicSalt":"salt","subsonicToken":"tok","token":"jwt","username":"jordan"}"#.utf8)
         }
+        if path == "/api/song" { return Self.songPage(query) }
         if path.hasPrefix("/api/") { return Data("[]".utf8) }
         let name = path.split(separator: "/").last.map(String.init)?.replacingOccurrences(of: ".view", with: "") ?? ""
         switch name {
