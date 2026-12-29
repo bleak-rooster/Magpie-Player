@@ -59,9 +59,12 @@ struct LetterJumpStatus: View {
         .background(.bar, in: Capsule())
         .padding(.top, Tokens.Spacing.s)
         .padding(.horizontal, Tokens.Spacing.largeTitleMargin)
-        .opacity(jumping == nil && (failure == nil || failedLetter == nil) ? 0 : 1)
-        .allowsHitTesting(jumping != nil || (failure != nil && failedLetter != nil))
+        .opacity(shown ? 1 : 0)
+        .allowsHitTesting(shown)
+        .accessibilityHidden(!shown)
     }
+
+    private var shown: Bool { jumping != nil || (failure != nil && failedLetter != nil) }
 }
 
 /// Round 47 A2 (D721, controller ruling): a read above or below a paged window that failed: the usual error line with

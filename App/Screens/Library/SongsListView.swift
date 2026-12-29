@@ -4,7 +4,7 @@ import Search
 import SwiftUI
 
 /// Library › Songs (spec §3, Task 21): every song, A–Z by title, `AppModel.songsPageSize` at a time; the next page is
-/// read when the last row appears. A row plays the songs read so far, from that song. Round 24 (owner, 2026-11-08): a
+/// read as the list nears its end. A row plays the songs read so far, from that song. Round 24 (owner, 2026-11-08): a
 /// "Search songs" field at the top (D224), and a header per letter run past 25 songs (D225).
 ///
 /// Round 47 A2 (owner, 2026-12-29: "you move to the position that has that letter then you can scroll up or down in the

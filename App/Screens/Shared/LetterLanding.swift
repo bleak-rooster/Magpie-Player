@@ -153,13 +153,15 @@ private struct LetterWindowEdges: ViewModifier {
             .onChange(of: atEnd) { read() }
     }
 
-    /// On the next turn of the main actor: a window that started again moves its edges in the same update that starts
-    /// its landing, and the geometry can be told first.
+    /// The top at once; the bottom on the next turn of the main actor: a window that started again is first drawn at the
+    /// old offset (often its bottom) in the same update that starts its landing, and the geometry can be told first.
     private func read() {
+        guard landing?.isLanding != true else { return }
+        if edges.top, !atStart { Task { await earlier() } }
+        guard edges.bottom, !atEnd else { return }
         Task { @MainActor in
-            guard landing?.isLanding != true else { return }
-            if edges.top, !atStart { await earlier() }
-            if edges.bottom, !atEnd { await later() }
+            guard landing?.isLanding != true, edges.bottom else { return }
+            await later()
         }
     }
 }
