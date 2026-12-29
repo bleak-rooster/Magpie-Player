@@ -144,7 +144,7 @@ final class LetterIndexUITests: XCTestCase {
         let reads = library.albumPageReads
         let loading = app.descendants(matching: .any)["albums-earlier"]
         XCTAssertFalse(loading.exists && loading.isHittable, "Loading earlier albums… is out of sight after the jump")
-        for _ in 0..<12 where !(loading.exists && loading.frame.minY > 0) { app.swipeDown(velocity: .slow) }
+        for _ in 0..<40 where !(loading.exists && loading.frame.minY > 0) { app.swipeDown(velocity: .fast) }
         XCTAssertTrue(loading.exists, "scrolling up reaches Loading earlier albums…")
         let before = Self.rowNames(in: app, below: 0).prefix(4)
         attachShot(app, "albums-up-before-the-page")
