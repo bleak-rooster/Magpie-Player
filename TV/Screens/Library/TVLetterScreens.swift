@@ -100,8 +100,12 @@ private struct TVLetterPaged<Item: Sendable, Rows: View>: View {
                 }
             }
         }
-        // Focus reaching the window's first row reads the page above.
-        .onChange(of: focused.wrappedValue) { _, id in jump.focusMoved(to: id) }
+        // Focus reaching the window's first row reads the page above. Round 47 A4 (m1): focus landing in the list uses up
+        // the letter's focus request, so a row laid out again never pulls focus back.
+        .onChange(of: focused.wrappedValue) { _, id in
+            jump.focusSettled(on: id)
+            jump.focusMoved(to: id)
+        }
     }
 }
 

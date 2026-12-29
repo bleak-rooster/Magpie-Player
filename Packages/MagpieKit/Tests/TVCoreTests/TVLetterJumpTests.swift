@@ -179,6 +179,24 @@ private final class Flag: @unchecked Sendable { nonisolated(unsafe) var on = fal
         #expect(jump.focus?.id == "G row 0")
     }
 
+    /// Round 47 A4 (A3 re-review m1, D731): the focus request is used up once focus lands in the list, on its row or on
+    /// another the listener chose, so a row laid out again later never pulls focus back from the rail. Focus leaving the
+    /// list (nil) leaves a request still waiting; a new pick asks again.
+    @Test func theFocusRequestIsUsedUpWhenFocusLands() async {
+        let jump = Self.make(Self.list())
+        await jump.window.load()
+        await jump.pick("E")
+        #expect(jump.focus?.id == "E row 0")
+        jump.focusSettled(on: nil)                   // still on the rail: the row isn't laid out yet
+        #expect(jump.focus?.id == "E row 0", "a request not yet met still waits")
+        jump.focusSettled(on: "E row 0")             // focus landed on it
+        #expect(jump.focus == nil, "used up")
+        await jump.pick("E")
+        #expect(jump.focus?.id == "E row 0", "the same letter again asks again")
+        jump.focusSettled(on: "E row 4")             // the listener moved into the list elsewhere first
+        #expect(jump.focus == nil, "never pulled back to the letter's row")
+    }
+
     @Test func noShowAllAnywhere() throws {
         var url = URL(fileURLWithPath: #filePath)
         for _ in 0..<5 { url.deleteLastPathComponent() }
