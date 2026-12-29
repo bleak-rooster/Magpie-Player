@@ -68,6 +68,13 @@ public protocol CarPlayCustomisationLibrary: AnyObject {
     /// Round 27 H (owner, 2026-11-14): a play started from the playlist's page in the car; the app keeps it when the
     /// playlist is a flow, for the car's Home order (D297). Nothing by default.
     func notePlaylistPlayed(id: String)
+    /// Round 47 C2 (owner item 4, 2026-12-29; D737): what the car's next play starts from (an album or a playlist, as
+    /// played), for the phone's played lately; nil for a play that keeps nothing (an artist, a genre, a search song).
+    /// Told just before the play starts. Nothing by default.
+    func notePlayContext(_ context: CPPlayContext?)
+    /// Round 47 C2 (D740): played lately's entries (ids), newest noted first; a change reloads Home. Observable. None by
+    /// default.
+    var playedLately: [String] { get }
     /// Round 27 H (D299): whose a Discover playlist is ("sam"), for another user's only while everyone's show; nil
     /// otherwise (and by default).
     func discoverOwnerCaption(playlistId: String) -> String?
@@ -89,6 +96,8 @@ extension CarPlayCustomisationLibrary {
     public var isOfflineByChoice: Bool { false }
     public func artistSongsOnPhone(id: String) async -> [Song] { [] }
     public func notePlaylistPlayed(id: String) {}
+    public func notePlayContext(_ context: CPPlayContext?) {}
+    public var playedLately: [String] { [] }
     public func discoverOwnerCaption(playlistId: String) -> String? { nil }
 }
 
@@ -104,7 +113,8 @@ extension CarPlayController {
         let (maxItems, maxSections) = listLimits()   // R24F: the same limits the pages use
         let offline = library.isOffline
         load(home) {
-            let shelves = try await library.homeShelves(sections, size: CarPlayRows.homeShelfMaxSize)
+            // Round 47 C2 (D740): enough for Jump back in's 6; `CarPlayRows.home` sizes each shelf.
+            let shelves = try await library.homeShelves(sections, size: CarPlayRows.homeShelfReadSize)
             // Round 28 O4 fix round 1 (design M2): offline Home opens with "Offline · music on this iPhone", one row
             // and section of the car's limits.
             guard offline else { return { _ in CarPlayRows.home(shelves, maxItems: maxItems, maxSections: maxSections) } }
@@ -281,7 +291,8 @@ extension CarPlayController {
 
     private static func layout(of library: any CarPlayLibrary) -> CPLayout {
         CPLayout(home: library.homeSections, library: library.libraryRows, offline: library.isOffline, tab: library.carPlayTab,
-                 flowsWithPlaylists: library.flowsWithPlaylists, aurralPlaylistPlacement: library.aurralPlaylistPlacement)
+                 flowsWithPlaylists: library.flowsWithPlaylists, aurralPlaylistPlacement: library.aurralPlaylistPlacement,
+                 playedLately: library.playedLately)   // Round 47 C2 (D740)
     }
 
     /// The screens of the destinations added with the layout. Each reads through the library, which offline reads the
@@ -361,9 +372,11 @@ extension CarPlayController {
 
     /// Round 27 H (owner, 2026-11-14; D297): a play tapped on a playlist's page (the list on top, or a page of it) is
     /// told to the library, which keeps it when the playlist is a flow. Called by `perform` before the play starts.
-    func notePlaylistPlay() {
-        guard let top = interface.topTemplate, let destination = bindings[ObjectIdentifier(top)]?.destination,
-              let id = Self.playlistId(of: destination) else { return }
+    /// Round 47 C2 (D737): and every play's context (or none), for the phone's played lately.
+    func notePlaylistPlay(_ request: CPPlayRequest) {
+        let destination = interface.topTemplate.flatMap { bindings[ObjectIdentifier($0)]?.destination }
+        library.notePlayContext(CarPlayRows.playContext(top: destination, request: request))
+        guard let destination, let id = Self.playlistId(of: destination) else { return }
         library.notePlaylistPlayed(id: id)
     }
 
