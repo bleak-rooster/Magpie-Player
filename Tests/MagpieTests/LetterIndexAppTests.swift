@@ -41,4 +41,71 @@ import Testing
         #expect(LetterIndexBar.spoken("K") == "K")
         #expect(LetterIndexBar.otherAlphabetsSymbol == "globe")
     }
+
+    // MARK: - Try again at the window's top (controller ruling, round 47)
+
+    /// A paged list whose names can change between reads, and whose reads at chosen offsets can fail.
+    final class ShrinkingList: @unchecked Sendable {
+        private let lock = NSLock()
+        private var names: [String]
+        private var failing: Set<Int> = []
+        private(set) var reads: [Int] = []
+        init(_ names: [String]) { self.names = names }
+        func shrink(to list: [String]) { lock.withLock { names = list } }
+        func fail(_ offsets: Set<Int>) { lock.withLock { failing = offsets } }
+        func start(of rank: Int) -> Int {
+            lock.withLock { names.firstIndex { LetterIndex.rank($0) >= rank } ?? names.count }
+        }
+        func read(_ offset: Int, _ size: Int) throws -> LetterPage<String> {
+            try lock.withLock {
+                reads.append(offset)
+                if failing.contains(offset) { throw URLError(.notConnectedToInternet) }
+                let end = min(names.count, max(offset, 0) + size)
+                return LetterPage(items: Array(names[min(max(offset, 0), names.count)..<end]), next: end,
+                                  end: end >= names.count, total: names.count)
+            }
+        }
+    }
+
+    private func window(_ list: ShrinkingList) -> LetterWindow<String> {
+        let cache = LetterPositionCache(key: .init(kind: "t-\(UUID().uuidString)", account: "a", scope: "", total: nil)) { rank in
+            list.start(of: rank)
+        }
+        return LetterWindow(pageSize: 20, articles: [], cache: cache, name: { $0 }, id: { $0 }) { try list.read($0, 20) }
+    }
+
+    /// The window's top read came back short (the list shrank under it): Try again finds the first row's letter afresh and
+    /// opens the window there, so the error goes and the listener can scroll up again, never stuck on a Try again that
+    /// reads the same short range.
+    @Test func earlierTryAgainAfterAShortReadStartsTheWindowAgain() async {
+        let names = (0..<26).flatMap { l in (0..<10).map { "\(String(UnicodeScalar(UInt8(ascii: "A") + UInt8(l)))) \($0)" } }
+        let list = ShrinkingList(names)
+        let window = window(list)
+        await window.load()
+        await window.jump(to: "E").value
+        #expect(window.windowStart == 40)
+        list.shrink(to: ["A 0"] + (0..<10).map { "E \($0)" })
+        await window.loadEarlier()
+        #expect(window.earlierFailure is LetterWindow<String>.ShortRead)
+        window.retryEarlier(letterOf: { $0 })
+        #expect(await eventually(5) { window.earlierFailure == nil && window.jumping == nil && window.windowStart == 1 })
+        #expect(window.items.first == "E 0" && window.landing?.id == "E 0")
+    }
+
+    /// Any other failure at the top: Try again reads the same page again (it can work now).
+    @Test func earlierTryAgainAfterAFailedReadReadsAgain() async {
+        let names = (0..<26).flatMap { l in (0..<10).map { "\(String(UnicodeScalar(UInt8(ascii: "A") + UInt8(l)))) \($0)" } }
+        let list = ShrinkingList(names)
+        let window = window(list)
+        await window.load()
+        await window.jump(to: "E").value
+        list.fail([20])
+        await window.loadEarlier()
+        #expect(window.earlierFailure is URLError)
+        #expect(BrowseErrorCopy.message(for: window.earlierFailure ?? URLError(.unknown)) == "Your music server isn't answering right now.")
+        list.fail([])
+        window.retryEarlier(letterOf: { $0 })
+        #expect(await eventually(5) { window.earlierFailure == nil && window.windowStart == 20 })
+        #expect(window.items.first == "C 0" && !window.atStart)
+    }
 }

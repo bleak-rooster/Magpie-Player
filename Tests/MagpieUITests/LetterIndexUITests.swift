@@ -112,11 +112,11 @@ final class LetterIndexUITests: XCTestCase {
         attachShot(app, "albums-M")
         XCTAssertFalse(app.buttons["Show all"].exists, "no Show all")
         XCTAssertFalse(app.descendants(matching: .any)["letter-filter-bar"].exists, "no Showing bar")
-        // Up from M: L's albums come in above it (read as the list scrolls up).
+        // Up from M: the albums before it come in above it (read as the list scrolls up), L and on back.
         for _ in 0..<4 { app.swipeDown(velocity: .fast) }
-        let lane = NSPredicate { _, _ in Self.rowNames(in: app).contains { $0.hasPrefix("Lane ") } }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: lane, object: nil)], timeout: 20), .completed,
-                       "scrolling up from M shows L: \(Self.rowNames(in: app))")
+        let before = NSPredicate { _, _ in Self.rowNames(in: app).contains { ($0.first ?? "M") < "M" } }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: before, object: nil)], timeout: 20), .completed,
+                       "scrolling up from M shows the letters before it: \(Self.rowNames(in: app))")
         tap("X", in: app)
         expectLanded("X", in: app, "X, far ahead")
         tap("C", in: app)

@@ -342,14 +342,15 @@ private func ok(_ body: String = "") -> Data {
 
     // MARK: - Scrolling up from a jump (D721)
 
-    /// Polls until `read` gives the same answer ten times running (the layout has settled), or 3 seconds pass.
+    /// Polls until `read` gives the same answer forty times running (the layout has settled, and a landing check's
+    /// repeats, about 64 ms, are over), or 5 seconds pass.
     private func settled(_ read: @escaping () -> String) async {
         var last = read(), same = 0
-        _ = await eventually(3) {
+        _ = await eventually(5) {
             let now = read()
             same = now == last ? same + 1 : 0
             last = now
-            return same >= 10
+            return same >= 40
         }
     }
 
@@ -377,7 +378,8 @@ private func ok(_ body: String = "") -> Data {
             // is held, so the page before is read.
             #expect(await eventually(10) { self.songPageReads().contains(m - 100 * step) },
                     "page \(m - 100 * step) after \(songPageReads().suffix(4))")
-            #expect(await eventually(10) { (self.scrollView(in: window)?.contentSize.height ?? 0) > height + 3_000 },
+            // (The first, read as M landed, may be in already.)
+            #expect(await eventually(10) { step == 1 || (self.scrollView(in: window)?.contentSize.height ?? 0) > height + 3_000 },
                     "page \(m - 100 * step) is in")
             await settled { "\(self.scrollView(in: window)?.contentOffset.y ?? 0)" }
             let scroll = try #require(scrollView(in: window))
