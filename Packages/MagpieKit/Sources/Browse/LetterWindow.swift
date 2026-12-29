@@ -76,20 +76,23 @@ import Observation
 
     /// The window from the top of the list. When the first page shows, every letter's start is looked for in the
     /// background (D697), so a pressed letter is usually known before the finger lands.
+    ///
+    /// A jump pressed meanwhile doesn't drop this page: only a window that started again does (the jump's own page), so
+    /// a jump that fails still leaves the first page showing, never "loading" for ever.
     public func load() async {
         token += 1; generation += 1
-        let mine = token, gen = generation
+        let gen = generation
         task?.cancel(); task = nil
         jumping = nil
         phase = .loading; failure = nil
         do {
             let page = try await read(0)
-            guard mine == token, gen == generation else { return }
+            guard gen == generation else { return }
             apply(page, at: 0)
             phase = .loaded
-            cache.scanAll()
+            if !suspended { cache.scanAll() }
         } catch {
-            guard mine == token, gen == generation else { return }
+            guard gen == generation else { return }
             failure = error; phase = .failed
         }
     }

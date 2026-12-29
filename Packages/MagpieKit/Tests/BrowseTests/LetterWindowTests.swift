@@ -159,6 +159,23 @@ import Testing
         #expect(blind.jumpFailure != nil && blind.windowStart == 0 && blind.items.first == "A 0")
     }
 
+    /// A letter pressed while the first page is still read, whose own read fails: the first page still shows.
+    @Test func aJumpWhileTheFirstPageIsReadNeverLeavesItLoading() async {
+        let names = Library.lettered(perLetter: 30)
+        let server = Server(names: names, failing: [360])
+        let window = Library.window(server, cache: await Library.scannedCache(names), pageSize: 20)
+        await server.hold()
+        let load = Task { await window.load() }
+        #expect(await eventually { await server.waiting == 1 })
+        let jump = window.jump(to: "M")
+        #expect(await eventually { await server.waiting == 2 })
+        await server.releaseAll()
+        await jump.value
+        await load.value
+        #expect(window.jumpFailure != nil)
+        #expect(window.phase == .loaded && window.items.first == "A 0", "phase \(window.phase)")
+    }
+
     /// D722: positions kept from before a rescan point at an earlier letter's row. The letter's starts are found again
     /// once; when even that lands before the letter, the jump moves on to the letter's first row in what it read.
     @Test func staleStartIsFoundAgainOnce_neverLandsBeforeTheLetter() async {
