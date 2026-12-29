@@ -342,7 +342,9 @@ private let search3 = ok(#"""
     /// Hosts `content` in an iPhone-sized window and reports header frames (the views' probe) and row frames.
     private func hostJump(_ content: some View, model: AppModel, driver: LetterIndexDriver) async throws -> (UIWindow, LayoutLog) {
         let log = LayoutLog()
-        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        // Round 47 A2 fix round 1: the scene on screen (another test may leave a second window's scene in the background).
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let scene = try #require(scenes.first { $0.activationState == .foregroundActive } ?? scenes.first)
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
         let root = NavigationStack { content }
