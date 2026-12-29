@@ -11,6 +11,15 @@ public enum LetterIndex {
     /// "#", then A to Z: the index as shown.
     public static let letters: [String] = ["#"] + (UInt8(ascii: "A")...UInt8(ascii: "Z")).map { String(UnicodeScalar($0)) }
 
+    /// Round 47 A1 (owner, 2026-12-29; D718, D723): the bar's marks on iPhone, iPad, Apple TV (and the web's alike):
+    /// "#", A to Z, then "~" for names in other alphabets (Cyrillic, Chinese, Japanese, Korean, Greek, emoji), which
+    /// sort after Z in the server's order and had no mark of their own. The bar draws "~" as a globe, read "Other
+    /// alphabets". The car keeps `letters` (D64, D65).
+    public static let barLetters: [String] = letters + [otherAlphabets]
+
+    /// The bar's mark for what sorts after Z (`rank` 27).
+    public static let otherAlphabets = "~"
+
     /// Navidrome's default `IgnoredArticles`, dropped from artist and album names when it sorts them.
     public static let navidromeArticles = ["The", "El", "La", "Los", "Las", "Le", "Les", "Os", "As", "O", "A"]
 
@@ -18,6 +27,12 @@ public enum LetterIndex {
     public static func key(_ name: String, ignoringArticles articles: [String] = []) -> String {
         guard let scalar = firstFolded(name, articles), let i = letterIndex(scalar) else { return "#" }
         return letters[i]
+    }
+
+    /// Round 47 A1 (D718): the bar's mark `name` files under: "#" (digits, symbols before A), "A"…"Z", or "~" (what sorts
+    /// after Z: other alphabets, emoji). `key` is unchanged for the car (D723).
+    public static func barKey(_ name: String, ignoringArticles articles: [String] = []) -> String {
+        barLetters[rank(name, articles)]
     }
 
     /// `name` without a leading article from `articles` (a whole word followed by a space, never the whole name).
@@ -43,12 +58,21 @@ public enum LetterIndex {
     }
 
     /// The list's runs of one letter, in list order. Linear; one fold per item.
-    public static func sections<Item>(_ items: [Item], ignoringArticles articles: [String] = [],
+    ///
+    /// Round 47 A1 (D718, D723): `splitPastZ` (the bar's lists) files the list's bottom run of names that sort after Z
+    /// under "~", with its own label, so "Other alphabets" has a target and a header. Only the bottom run: a name of rank
+    /// 27 with a letter's name after it is one of the server's sort-tag stragglers ("¡Viva!" among the V's, D425) and
+    /// stays an unlabelled "#" row, as before. `false` (the car) is exactly the sections before round 47.
+    public static func sections<Item>(_ items: [Item], ignoringArticles articles: [String] = [], splitPastZ: Bool = false,
                                       name: (Item) -> String) -> [Section] {
         var out: [Section] = []
         var seen = Set<String>()
-        for (i, item) in items.enumerated() {
-            let k = key(name(item), ignoringArticles: articles)
+        var ranks = items.map { rank(name($0), articles) }
+        if splitPastZ, let lastLetter = ranks.lastIndex(where: { (1...26).contains($0) }) {
+            for i in ranks.indices where i < lastLetter && ranks[i] == 27 { ranks[i] = 0 }
+        }
+        for (i, r) in ranks.enumerated() {
+            let k = splitPastZ ? barLetters[r] : letters[r == 27 ? 0 : r]
             if let last = out.last, last.key == k {
                 out[out.count - 1].range = last.range.lowerBound..<(i + 1)
             } else {
@@ -59,12 +83,13 @@ public enum LetterIndex {
     }
 
     /// Where tapping `letter` goes: the first run of that letter; else the first run of the nearest letter after it;
-    /// else the nearest before it. Works on unsorted lists too (the curated genre groups).
+    /// else the nearest before it. Works on unsorted lists too (the curated genre groups). Round 47 A1 (D720): over
+    /// `barLetters`, so "~" (after Z) is a target, and a letter after Z with nothing goes to "~" when the list has it.
     public static func target(_ letter: String, in sections: [Section]) -> Section? {
-        guard let wanted = letters.firstIndex(of: letter) else { return nil }
+        guard let wanted = barLetters.firstIndex(of: letter) else { return nil }
         let firsts = sections.filter(\.isFirstOfKey)
         if let exact = firsts.first(where: { $0.key == letter }) { return exact }
-        let rank = { (s: Section) in letters.firstIndex(of: s.key) ?? 0 }
+        let rank = { (s: Section) in barLetters.firstIndex(of: s.key) ?? 0 }
         if let after = firsts.filter({ rank($0) > wanted }).min(by: { rank($0) < rank($1) }) { return after }
         return firsts.filter { rank($0) < wanted }.max { rank($0) < rank($1) }
     }
