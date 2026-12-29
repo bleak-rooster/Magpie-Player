@@ -70,7 +70,7 @@ public final class CarPlayController: NSObject {
     let player: Player
     private var sessionConfiguration: CPSessionConfiguration?
     var keyboardLimited = false
-    /// Round 47 (D732): the car limits lists now (`CPLimitableUserInterface.lists`); see +Limits.swift.
+    /// Round 47 (D735): the car limits lists now (`CPLimitableUserInterface.lists`); only logged, the ceiling is ten either way.
     var listsLimited = false
 
     private var availability: CarPlayAvailability?
@@ -521,14 +521,15 @@ public final class CarPlayController: NSObject {
 
     func apply(_ sections: [CPSectionModel], to binding: ListBinding, placeholder: Bool) {
         let fitted = fitPage(sections, for: binding)   // R24F (D231): pages within the car's limits (+Paging.swift)
+        // Round 47 (D733; fix round 1 M1): a list the car's new ceiling would cut is laid out again at once
+        // (+Limits.swift). The flag is used up by the first real rows, whether or not the shape changed.
+        let reshape = binding.reshapeAtOnce && !placeholder
+        if !placeholder { binding.reshapeAtOnce = false }
         if !binding.shown.isEmpty, !needsRebuild(old: binding.shown, new: fitted) {
             updateInPlace(binding, fitted)
             binding.isPlaceholder = placeholder
             return
         }
-        // Round 47 (D733): a list the car's new ceiling would cut is laid out again at once (+Limits.swift).
-        let reshape = binding.reshapeAtOnce && !placeholder
-        if !placeholder { binding.reshapeAtOnce = false }
         if !binding.isPlaceholder, isVisible(binding.template), !reshape {
             binding.pending = (fitted, placeholder)   // never reshape a list being browsed
             return

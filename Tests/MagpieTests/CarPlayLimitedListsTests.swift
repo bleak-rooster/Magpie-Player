@@ -163,9 +163,13 @@ private func subsonic(_ body: String) -> Data {
 
         reported = (items: 8, sections: 12)
         changed(controller)
-        car.finishPops()
-        #expect(await eventually { car.pendingPops == 0 && rows(car.topList).first == "Previous\u{2026}" })
-        #expect(await eventually { rows(car.topList).count <= 8 })
+        // The page is shown, then opened again under its new title (a second replacement): the car answers each pop.
+        let settled = await eventually {
+            car.finishPops()
+            return car.pendingPops == 0 && rows(car.topList).first == "Previous\u{2026}" && car.templates.count == 3
+        }
+        #expect(settled, "top \(car.topList?.title ?? "nil") \(rows(car.topList)), depth \(car.templates.count)")
+        #expect(rows(car.topList).count <= 8)
         #expect(rows(car.topList).last == "More\u{2026}" || rows(car.topList).last == "A30")
     }
 
@@ -277,7 +281,7 @@ private func subsonic(_ body: String) -> Data {
         for _ in 0..<40 where rows(car.topList).last == "More\u{2026}" {
             let before = rows(car.topList)
             car.tap("More\u{2026}", in: car.topList)
-            #expect(await eventually { rows(car.topList) != before })
+            #expect(await eventually { rows(car.topList).first == "Previous\u{2026}" }, "page after \(before)")
             seen.formUnion(rows(car.topList).filter { $0.hasPrefix("Drive") })
         }
         #expect(seen.count == 30, "every result reachable")
