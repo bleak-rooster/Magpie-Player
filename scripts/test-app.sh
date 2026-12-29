@@ -140,5 +140,8 @@ if [ "$dry_run" = 1 ]; then
 fi
 
 xcodegen generate
+# Round 47 R1: the simulator has finished booting before the tests start (test-sim.sh waits too; this is the guard
+# right before xcodebuild, in case it was shut down meanwhile).
+xcrun simctl bootstatus "$sim" -b >/dev/null
 xcodebuild test -project Magpie.xcodeproj -scheme Magpie -destination "platform=iOS Simulator,id=$sim" -quiet \
   ${release[@]+"${release[@]}"} ${selection[@]+"${selection[@]}"} ${passthrough[@]+"${passthrough[@]}"}

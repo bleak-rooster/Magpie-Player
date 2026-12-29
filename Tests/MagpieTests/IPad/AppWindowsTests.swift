@@ -63,9 +63,9 @@ import UIKit
     /// Fix round 3 (m3): a window whose UIKit window was freed without any close signal is pruned: its requests go to
     /// another window, and its close runs once.
     @Test func aWindowWhoseUIKitWindowIsGoneIsPruned() async throws {
-        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let scene = try await hostedScene()
         let previousKey = scene.keyWindow
-        defer { previousKey?.makeKey() }
+        defer { restoreKeyWindow(previousKey, in: scene) }
         let windows = AppWindows()
         let a = UUID(), b = UUID()
         var closes = 0
@@ -100,7 +100,7 @@ import UIKit
         var announced: [String] = []
         model.windows.announce = { announced.append($0) }
 
-        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let scene = try await hostedScene()
         let previousKey = scene.keyWindow
         let ids = [UUID(), UUID()]
         var windows: [UIWindow] = []
@@ -117,7 +117,7 @@ import UIKit
         defer {
             for host in hosts { host.presentedViewController?.dismiss(animated: false) }
             for window in windows { window.isHidden = true }
-            previousKey?.makeKey()
+            restoreKeyWindow(previousKey, in: scene)
         }
         // The first window is the one the user is in.
         windows[1].makeKey()
@@ -164,7 +164,7 @@ import UIKit
         var closes = 0
         let id = UUID()
 
-        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let scene = try await hostedScene()
         let previousKey = scene.keyWindow
         let window = UIWindow(windowScene: scene)
         window.frame = scene.screen.bounds
@@ -180,7 +180,7 @@ import UIKit
         window.isHidden = false
         defer {
             window.isHidden = true
-            previousKey?.makeKey()
+            restoreKeyWindow(previousKey, in: scene)
         }
         window.makeKey()
         #expect(await eventually { model.windows.active == id })
@@ -231,7 +231,7 @@ import UIKit
         let model = AppModel(store: store, matchIndexDirectory: nil, dataDirectory: nil, engine: FakeEngine(),
                              defaults: defaults, systemNowPlaying: false, notifications: false)
 
-        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let scene = try await hostedScene()
         let previousKey = scene.keyWindow
         var windows: [UIWindow] = []
         for index in 0..<2 {
@@ -243,7 +243,7 @@ import UIKit
         }
         defer {
             for window in windows { window.isHidden = true }
-            previousKey?.makeKey()
+            restoreKeyWindow(previousKey, in: scene)
         }
         windows[1].makeKey()
         windows[0].makeKey()
