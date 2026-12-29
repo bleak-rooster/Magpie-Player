@@ -79,6 +79,7 @@ enum Mapping {
                      coverArtId: d.coverArt, releaseGroupMBID: nil, songs: songs, starred: d.starred != nil,
                      created: date(d.created), playCount: d.playCount,
                      originalYear: d.originalReleaseDate?.year.flatMap { $0 > 0 ? $0 : nil })
+            .playedAt(date(d.played))   // Round 47 C2 (D739)
     }
 
     /// A native `/api/album` row (round 15 C4): the same album getAlbumList2 gives, with its release group and plays.
@@ -128,5 +129,14 @@ enum Mapping {
             LyricLine(start: synced ? l.start.map { $0 / 1000 } : nil, text: l.value ?? "")
         }
         return Lyrics(synced: synced, lines: lines)
+    }
+}
+
+extension Album {
+    /// Round 47 C2 (D739): the album with the server's last played time.
+    func playedAt(_ date: Date?) -> Album {
+        var album = self
+        album.played = date
+        return album
     }
 }
