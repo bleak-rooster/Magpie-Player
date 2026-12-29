@@ -13,6 +13,9 @@ public struct TVLetterList<Item: Sendable>: Sendable {
         public var next: Int
         /// No more after this page.
         public var end: Bool
+        /// Round 47 A3 (D721): how long the whole list is, when the read says (songs do), so a jump past the end reads
+        /// the last page at once.
+        public var total: Int? = nil
     }
 
     public let pageSize: Int
@@ -68,7 +71,7 @@ extension TVLetterList where Item == Song {
         var list = TVLetterList(pageSize: pageSize, read: { start, size in
             guard let next = after(start, size) else { return ended(at: start) }
             let page = try await client.songsPage(start: start, end: next, sort: "title")
-            return Page(items: page.songs, next: next, end: next >= page.total)
+            return Page(items: page.songs, next: next, end: next >= page.total, total: page.total)
         }, seek: { letter in
             try await names.offset(forRank: LetterIndex.letters.firstIndex(of: letter) ?? 0, usesTotal: true)
         }, seekPastZ: {
@@ -105,7 +108,7 @@ extension TVLetterList {
     /// A list the server gives whole (Artists): the index of `letter`'s first run, else the nearest letter after it,
     /// else before (`LetterIndex.target`), with Navidrome's articles ignored as it files artists.
     public static func index(of letter: String, in names: [String]) -> Int? {
-        let sections = LetterIndex.sections(names, ignoringArticles: LetterIndex.navidromeArticles) { $0 }
+        let sections = LetterIndex.sections(names, ignoringArticles: LetterIndex.navidromeArticles, splitPastZ: true) { $0 }
         return LetterIndex.target(letter, in: sections)?.range.lowerBound
     }
 }
