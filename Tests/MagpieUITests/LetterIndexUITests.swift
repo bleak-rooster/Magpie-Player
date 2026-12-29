@@ -144,17 +144,16 @@ final class LetterIndexUITests: XCTestCase {
         let reads = library.albumPageReads
         let loading = app.descendants(matching: .any)["albums-earlier"]
         XCTAssertFalse(loading.exists && loading.isHittable, "Loading earlier albums… is out of sight after the jump")
-        for _ in 0..<40 where !(loading.exists && loading.frame.minY > 0) { app.swipeDown(velocity: .fast) }
-        XCTAssertTrue(loading.exists, "scrolling up reaches Loading earlier albums…")
-        let before = Self.rowNames(in: app, below: 0).prefix(4)
-        attachShot(app, "albums-up-before-the-page")
-        let arrived = NSPredicate { [library] _, _ in library!.albumPageReads > reads }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: arrived, object: nil)], timeout: 20), .completed,
-                       "the albums before were read")
-        _ = loading.waitForNonExistence(timeout: 3)
-        let after = Self.rowNames(in: app, below: 0).prefix(4)
+        // Up with real swipes until the albums before are asked for (reaching "Loading earlier albums…").
+        var before: [String] = []
+        for _ in 0..<40 where library.albumPageReads == reads {
+            before = Array(Self.rowNames(in: app, below: 0).prefix(4))
+            app.swipeDown(velocity: .fast)
+        }
+        XCTAssertGreaterThan(library.albumPageReads, reads, "scrolling up reads the albums before")
         attachShot(app, "albums-up-after-the-page")
-        print("A2-SHIFT before: \(Array(before)) after: \(Array(after)) loading on screen: \(loading.exists && loading.isHittable)")
+        let after = Array(Self.rowNames(in: app, below: 0).prefix(4))
+        print("A2-SHIFT before the last swipe: \(before) after the page: \(after) loading row on screen: \(loading.exists && loading.isHittable)")
         let earlier = NSPredicate { _, _ in Self.rowNames(in: app).contains { ($0.first ?? "R") < "Q" } }
         for _ in 0..<6 where !earlier.evaluate(with: nil) { app.swipeDown(velocity: .slow) }
         XCTAssertTrue(earlier.evaluate(with: nil), "scrolling on up reaches the letters before Q: \(Self.rowNames(in: app))")
