@@ -133,6 +133,33 @@ final class LetterIndexUITests: XCTestCase {
         expectLanded("Q", in: app, "Q kept after opening an album and coming back")
     }
 
+    /// Round 47 A2 fix round 1 (I1, D728): after a jump nothing is read above the rows (the window opens a page before the
+    /// letter); scrolling up with real swipes reaches "Loading earlier albums…", and the albums before arrive. What the
+    /// top of the screen showed just before and after they arrived is written to the log and kept as screenshots (the
+    /// controller reports to the owner whether a shift is visible on a genuine scroll-up past a page).
+    @MainActor func testScrollingUpPastAPageReadsOnAndRecordsWhatShows() throws {
+        let app = try openAlbums()
+        tap("R", in: app)
+        expectLanded("R", in: app, "R")
+        let reads = library.albumPageReads
+        let loading = app.descendants(matching: .any)["albums-earlier"]
+        XCTAssertFalse(loading.exists && loading.isHittable, "Loading earlier albums… is out of sight after the jump")
+        for _ in 0..<12 where !(loading.exists && loading.frame.minY > 0) { app.swipeDown(velocity: .slow) }
+        XCTAssertTrue(loading.exists, "scrolling up reaches Loading earlier albums…")
+        let before = Self.rowNames(in: app, below: 0).prefix(4)
+        attachShot(app, "albums-up-before-the-page")
+        let arrived = NSPredicate { [library] _, _ in library!.albumPageReads > reads }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: arrived, object: nil)], timeout: 20), .completed,
+                       "the albums before were read")
+        _ = loading.waitForNonExistence(timeout: 3)
+        let after = Self.rowNames(in: app, below: 0).prefix(4)
+        attachShot(app, "albums-up-after-the-page")
+        print("A2-SHIFT before: \(Array(before)) after: \(Array(after)) loading on screen: \(loading.exists && loading.isHittable)")
+        let earlier = NSPredicate { _, _ in Self.rowNames(in: app).contains { ($0.first ?? "R") < "Q" } }
+        for _ in 0..<6 where !earlier.evaluate(with: nil) { app.swipeDown(velocity: .slow) }
+        XCTAssertTrue(earlier.evaluate(with: nil), "scrolling on up reaches the letters before Q: \(Self.rowNames(in: app))")
+    }
+
     /// A search covers the list (D224) and clearing it finds the list where it was.
     @MainActor func testSearchCoversTheListAndClearingKeepsThePlace() throws {
         let app = try openAlbums()
@@ -284,6 +311,10 @@ final class FakeLibrary: @unchecked Sendable {
         return rows.sorted { key($0.0, $0.1) < key($1.0, $1.1) }.map(\.0)
     }()
 
+    /// Round 47 A2 fix round 1: Albums' page reads (a page is 60; a seek reads a block of eight).
+    private var albumPages = 0
+    var albumPageReads: Int { counts.withLock { albumPages } }
+
     /// Round 44 L1: Songs' reads, counted (a page is many rows; a letter seek reads one) and when the last one came.
     private let counts = NSLock()
     private var seekReads = 0, pageReads = 0
@@ -403,6 +434,7 @@ final class FakeLibrary: @unchecked Sendable {
             guard query["type"] == "alphabeticalByName" else { return (200, [], Self.ok(#""albumList2":{"album":[]}"#)) }
             let size = max(0, min(Int(query["size"] ?? "") ?? 10, 500))
             let offset = max(0, Int(query["offset"] ?? "") ?? 0)
+            if size > 8 { counts.withLock { albumPages += 1 } }
             let names = Self.albums
             let slice = offset < names.count ? Array(names.indices[offset..<min(offset + size, names.count)]) : []
             let albums = slice.map { i in

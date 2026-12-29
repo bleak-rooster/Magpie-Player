@@ -36,4 +36,16 @@ extension LetterIndexBarTests {
         #expect(LetterIndexBar.barHeight(slot: LetterIndexBar.minSlot) == LetterIndexBar.barHeight)
         #expect(LetterIndexBar.letter(atBarY: Self.middle(of: "M"), slot: LetterIndexBar.minSlot) == "M")
     }
+
+    /// Round 47 A2 fix round 1 (M8): on a tall iPad window, the globe ("Other alphabets") is the bar's last slot, under Z,
+    /// at the bigger slot the window gives; below the bar clamps to it.
+    @Test func theGlobeIsTheLastSlotAtIPadSize() {
+        let slot = LetterIndexBar.slot(width: 1032, height: 1240)
+        #expect(slot > LetterIndexBar.minSlot)
+        #expect(LetterIndexBar.letters.last == LetterIndex.otherAlphabets && LetterIndexBar.letters.count == 28)
+        #expect(LetterIndexBar.letter(atBarY: LetterIndexBar.padding + 27.5 * slot, slot: slot) == "~")
+        #expect(LetterIndexBar.letter(atBarY: LetterIndexBar.padding + 26.5 * slot, slot: slot) == "Z")
+        #expect(LetterIndexBar.letter(atBarY: LetterIndexBar.barHeight(slot: slot) + 50, slot: slot) == "~")
+        #expect(LetterIndexBar.spoken(LetterIndexBar.letters[27]) == "Other alphabets")
+    }
 }

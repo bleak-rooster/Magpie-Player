@@ -47,8 +47,8 @@ ipad_smoke=(
   # to R lands low on the iPad (R's first row at y 855 of 1210; open, R32I1 report), so that test is iPhone-only.
   MagpieTests/StackSwipeTests
   MagpieTests/LetterIndexBarTests
-  MagpieUITests/LetterIndexUITests/testTapMLandsOnM
-  MagpieUITests/LetterIndexUITests/testSlowLibraryTapLandsOnLetter
+  MagpieUITests/LetterIndexUITests/testTapJumpsToThatLetterAndScrollsOn
+  MagpieUITests/LetterIndexUITests/testSlowLibraryLatestLetterWins
   MagpieUITests/LetterIndexUITests/testScrollIndicatorSitsBesideTheBar
 )
 

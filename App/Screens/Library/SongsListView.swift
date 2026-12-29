@@ -8,13 +8,13 @@ import SwiftUI
 /// "Search songs" field at the top (D224), and a header per letter run past 25 songs (D225).
 ///
 /// Round 47 A2 (owner, 2026-12-29: "you move to the position that has that letter then you can scroll up or down in the
-/// alphabet"; D721, D725, D726): the whole list as one `LetterWindow`. A letter opens the window at its first song (a
-/// known start is one page read, D711) with its header at the top; scrolling up reads the songs before it a page at a
-/// time, and the row that was first (at the top: it is what asked for them) is put back at the top and checked, as a
-/// jump is (the spike, `prependKeepsTheRowOnScreenInPlace`: SwiftUI alone, with or without `.scrollPosition`, let the
-/// new rows push it down; nothing else is inserted or removed above the rows while a page is read, D728); scrolling
-/// down reads on. While a far letter is read, "Loading B…" shows over the rows; a failure says so with
-/// Try again. Nothing is filtered.
+/// alphabet"; D721, D725, D726): the whole list as one `LetterWindow`. A letter opens the window a page before its first
+/// song (fix round 1, D721's fallback: the letter's page and the one before, two reads) and puts its header at the top,
+/// so nothing is read above the rows straight after a jump. Above the window sits "Loading earlier songs…"; scrolling up
+/// to it reads the page before. SwiftUI lets songs read above push the rows down (the spike: iOS 26.2 and 27, with or
+/// without `.scrollPosition`), so the row that was first is put back only when the list is at its top and still; while
+/// a finger moves it or it glides, nothing overrides the listener (D728). Scrolling down reads on. While a far letter is
+/// read, "Loading B…" shows over the rows; a failure says so with Try again. Nothing is filtered.
 struct SongsListView: View {
     @Environment(AppModel.self) private var model
     @State private var window: LetterWindow<Song>?
@@ -25,6 +25,8 @@ struct SongsListView: View {
     @State private var search: SearchModel?
     /// Round 47 A2 (D726): the letter of the last jump, for its Try again.
     @State private var lastLetter: String?
+    /// A2 fix round 1 (I1, M3): at the top, still, and moved by hand.
+    @State private var scroll = LetterScrollState()
 
     var body: some View {
         // Round 28 O3 (owner, 2026-11-15; D340): offline, the downloaded songs (LibraryLists.swift), never the server.
@@ -39,14 +41,14 @@ struct SongsListView: View {
                         ContentUnavailableView("No songs yet", systemImage: "music.note",
                                                description: Text("Songs show up here once your server has some."))
                     } else {
-                        SongLetterRows(window: window, removing: $removing, proxy: proxy)
+                        SongLetterRows(window: window, removing: $removing, proxy: proxy, scroll: scroll)
                     }
                 } else {
                     LoadableView(state: first, retry: loadFirst) { _ in ProgressView().frame(maxWidth: .infinity, minHeight: 200) }
                 }
             }
             // Round 29 E2 (D386): no letter index where the library has no A–Z list (Aurral only).
-            .readsAtItsEdges(window)   // D721, D728: the page before at the top, the page after at the bottom
+            .readsAtItsEdges(window, scroll: scroll)   // D721, D728: the page before at the top, the page after at the bottom
             .letterIndex(available: window?.availableLetters ?? [],
                          hidden: window?.items.isEmpty != false || !model.libraryOffersLetterIndex) { letter in
                 lastLetter = letter
@@ -57,6 +59,8 @@ struct SongsListView: View {
                     window?.jump(to: $0)
                 }
             }
+            // A2 fix round 1 (M3): moving the list by hand puts a failed letter's line away.
+            .onChange(of: scroll.handScrolls) { if window?.jumping == nil { lastLetter = nil } }
         }
         // Round 24 (D224): "Search songs" at the top; not over an empty or failed list (fix round 1, M4).
         .kindSearch(.songs, search, available: window?.items.isEmpty == false)
@@ -122,12 +126,14 @@ private struct SongLibraryRow: View {
 /// The songs the window holds, in a `LazyVStack` whose letter headers pin at the top (D225: more than 25 songs and the
 /// A–Z bar on screen; only the held runs, so a header never claims songs not read yet). Round 47 A2 (D721, D722, D728):
 /// the list's edges read the pages before and after (`readsAtItsEdges`); a jump's landing row is scrolled to the top
-/// (its header when it starts a run) and checked (`LetterLanding`), and so is the row that was first when songs arrive
-/// above it. A failed read at either edge says so with Try again.
+/// (its header when it starts a run) and checked (`LetterLanding`). Fix round 1 (D728): "Loading earlier songs…" sits
+/// above the window; when songs arrive above, the row that was first is put back only if the list is at its top and
+/// still. A failed read at either edge says so with Try again.
 private struct SongLetterRows: View {
     let window: LetterWindow<Song>
     @Binding var removing: Song?
     let proxy: ScrollViewProxy
+    let scroll: LetterScrollState
     @Environment(\.letterIndexShown) private var barShown
     @Environment(\.letterLanding) private var landing
     private let themed = Themed()
@@ -142,6 +148,8 @@ private struct SongLetterRows: View {
                 LetterEdgeFailure(failure: failure, identifier: "songs-earlier-error") {
                     window.retryEarlier(letterOf: \.title)
                 }
+            } else if !window.atStart {
+                LetterEarlierRow(noun: "songs", identifier: "songs-earlier")
             }
             if runs.isEmpty {
                 rows(songs.indices, runs: [])
@@ -165,10 +173,10 @@ private struct SongLetterRows: View {
             guard let landed else { return }
             land(on: landed.id, songs: songs, runs: runs, base: base)
         }
-        // D728: songs read above the window: the row that was first (at the top: it is what asked for them) stays where
-        // it is, checked as a jump is.
+        // D728 (fix round 1): songs read above the window push the rows down. Only when the list is at its top and still
+        // is the row that was first put back there; never over a finger or a glide.
         .onChange(of: window.prepended) { _, prepended in
-            guard let prepended, prepended.count > 0 else { return }
+            guard let prepended, prepended.count > 0, scroll.nearTop, scroll.still else { return }
             land(on: prepended.anchorId, songs: songs, runs: runs, base: base)
         }
     }

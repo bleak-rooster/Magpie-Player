@@ -30,6 +30,8 @@ private func ok(_ body: String = "") -> Data {
     let store = SessionStore(keychain: KeychainStore(service: "com.bleak-rooster.magpie.tests.\(UUID().uuidString)"))
     let defaults = UserDefaults(suiteName: "LetterJumpRound47.\(UUID().uuidString)")!
     let transport = HostSwitchTransport()
+    /// Fix round 1 (M5): a Songs page read from this offset answers 500.
+    let failingSongStart = OSAllocatedUnfairLock<Int?>(initialState: nil)
 
     deinit {
         store.clear()
@@ -93,9 +95,13 @@ private func ok(_ body: String = "") -> Data {
             let rows = genres.map { #"{"value":"\#($0)","songCount":3,"albumCount":1}"# }
             return .init(status: 200, body: ok(#""genres":{"genre":[\#(rows.joined(separator: ","))]}"#))
         }
+        let failing = failingSongStart
         transport.inner.stub(pathSuffix: "/api/song") { request in
             let q = LetterJumpRound47AppTests.query(request)
             let start = max(Int(q["_start"] ?? "") ?? 0, 0), end = max(Int(q["_end"] ?? "") ?? 0, start)
+            if failing.withLock({ $0 }) == start, end - start > LetterNameBlocks.blockSize {
+                return .init(status: 500, body: Data("{}".utf8))
+            }
             let rows = (min(start, songs.count)..<min(end, songs.count)).map { i in
                 #"{"id":"s\#(i)","title":"\#(songs[i])","artist":"Corin Hale","album":"Saltwater Hymns","duration":200}"#
             }
@@ -120,8 +126,8 @@ private func ok(_ body: String = "") -> Data {
     }
 
     /// Hosts `content` in an iPhone-sized window; header and first-row frames come back through the views' probe.
-    private func host(_ content: some View, model: AppModel, driver: LetterIndexDriver, path: Path = Path())
-        async throws -> (UIWindow, LetterFrames) {
+    private func host(_ content: some View, model: AppModel, driver: LetterIndexDriver, path: Path = Path(),
+                      announce: @escaping @MainActor (String) -> Void = { _ in }) async throws -> (UIWindow, LetterFrames) {
         let frames = LetterFrames()
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
@@ -130,8 +136,9 @@ private func ok(_ body: String = "") -> Data {
             .environment(model)
             .environment(\.songIsDownloaded, model.songIsDownloaded)
             .magpieTheme(Theme())
-            .environment(\.letterLayoutProbe) { id, frame in frames.frames[id] = frame }
+            .environment(\.letterLayoutProbe) { id, frame in frames.report(id, frame) }
             .environment(\.letterIndexDriver, driver)
+            .environment(\.letterJumpAnnouncer, announce)
         window.rootViewController = UIHostingController(rootView: root)
         window.isHidden = false
         return (window, frames)
@@ -315,8 +322,19 @@ private func ok(_ body: String = "") -> Data {
         }
     }
 
-    /// A known letter is one page read, and so is the next (the request log).
-    @Test func aKnownLetterIsOnePageRead() async throws {
+    /// The page reads of Library › Albums so far (`albumsPageSize` albums; a seek reads a block of eight).
+    private func albumPageReads() -> [Int] {
+        transport.inner.requests.compactMap { request in
+            guard request.url?.path.hasSuffix("/rest/getAlbumList2") == true else { return nil }
+            let q = Self.query(request)
+            guard q["type"] == "alphabeticalByName", Int(q["size"] ?? "") == AppModel.albumsPageSize else { return nil }
+            return Int(q["offset"] ?? "")
+        }
+    }
+
+    /// Fix round 1 (I1; D721's fallback): a known letter is its page and the page before it (two reads), the list lands
+    /// on the letter, and nothing more is read once it has settled (no earlier page straight after a jump).
+    @Test func aKnownLetterIsItsPageAndThePageBefore_andNothingMore() async throws {
         let model = try await signedInModel()
         let driver = LetterIndexDriver()
         let (window, frames) = try await host(SongsListView(), model: model, driver: driver)
@@ -327,17 +345,14 @@ private func ok(_ body: String = "") -> Data {
         let m = Self.start(of: "M", in: Self.songNames), h = Self.start(of: "H", in: Self.songNames)
         let before = songPageReads().count
         await touch("M", driver, frames)
-        #expect(await eventually(10) { self.songPageReads().dropFirst(before).contains(m) }, "M's page")
         await expectLanded(frames, "M", offset: m, "M")
-        // M's page, and (its first row on screen) the page before it for scrolling up; nothing else.
-        #expect(Set(songPageReads().dropFirst(before)).isSubset(of: [m, m - 100]), "one page read from M's start")
-        #expect(songPageReads().dropFirst(before).filter { $0 == m }.count == 1)
+        await settled { "\(self.songPageReads().count) \(self.scrollView(in: window)?.contentOffset.y ?? 0)" }
+        #expect(songPageReads().dropFirst(before).sorted() == [m - 100, m], "M: \(songPageReads().dropFirst(before))")
         let afterM = songPageReads().count
         await touch("H", driver, frames)
         await expectLanded(frames, "H", offset: h, "H")
-        #expect(Set(songPageReads().dropFirst(afterM)).isSubset(of: [h, h - 100, m - 100]),
-                "and one for H: \(songPageReads().dropFirst(afterM))")
-        #expect(songPageReads().dropFirst(afterM).filter { $0 == h }.count == 1)
+        await settled { "\(self.songPageReads().count) \(self.scrollView(in: window)?.contentOffset.y ?? 0)" }
+        #expect(songPageReads().dropFirst(afterM).sorted() == [h - 100, h], "H: \(songPageReads().dropFirst(afterM))")
     }
 
     // MARK: - Scrolling up from a jump (D721)
@@ -351,6 +366,25 @@ private func ok(_ body: String = "") -> Data {
             same = now == last ? same + 1 : 0
             last = now
             return same >= 40
+        }
+    }
+
+    /// Scrolls up to the top of what is held as a finger would, in steps the list sees one by one (a single jump of the
+    /// offset is put back by SwiftUI's own scroll state); stops once a page has been asked for (as a finger lifts at the
+    /// top).
+    private func scrollUpToTheTop(in window: UIWindow) async throws {
+        let scroll = try #require(scrollView(in: window))
+        let top = -scroll.adjustedContentInset.top
+        let reads = songPageReads().count
+        for _ in 0..<400 where scroll.contentOffset.y > top + 1 && songPageReads().count == reads {
+            let target = max(top, scroll.contentOffset.y - 400)
+            scroll.setContentOffset(CGPoint(x: 0, y: target), animated: false)
+            // The list has seen this step (its offset holds there) before the next, as a drag moves.
+            var held = 0
+            _ = await eventually(1) {
+                held = abs(scroll.contentOffset.y - target) < 1 ? held + 1 : 0
+                return held >= 3
+            }
         }
     }
 
@@ -372,28 +406,24 @@ private func ok(_ body: String = "") -> Data {
         let m = Self.start(of: "M", in: Self.songNames)
         await touch("M", driver, frames)
         await expectLanded(frames, "M", offset: m, "M")
-        var height = try #require(scrollView(in: window)).contentSize.height
-        for step in 1...4 {
-            // The page is in (the content grew) and the row that was first is back at the top; then to the top of what
-            // is held, so the page before is read.
-            #expect(await eventually(10) { self.songPageReads().contains(m - 100 * step) },
-                    "page \(m - 100 * step) after \(songPageReads().suffix(4))")
-            // (The first, read as M landed, may be in already.)
-            #expect(await eventually(10) { step == 1 || (self.scrollView(in: window)?.contentSize.height ?? 0) > height + 3_000 },
-                    "page \(m - 100 * step) is in")
+        #expect(songPageReads().contains(m - 100), "the page before M came with M")
+        for step in 1...3 {
+            // To the top of what is held ("Loading earlier songs…"): the page before is read, and it arrives.
             await settled { "\(self.scrollView(in: window)?.contentOffset.y ?? 0)" }
-            let scroll = try #require(scrollView(in: window))
-            height = scroll.contentSize.height
-            guard step < 4 else { break }
-            scroll.setContentOffset(CGPoint(x: 0, y: -scroll.adjustedContentInset.top), animated: false)
+            let height = try #require(scrollView(in: window)).contentSize.height
+            try await scrollUpToTheTop(in: window)
+            let page = m - 100 * (step + 1)
+            #expect(await eventually(10) { self.songPageReads().contains(page) }, "page \(page) after \(songPageReads().suffix(4))")
+            #expect(await eventually(10) { (self.scrollView(in: window)?.contentSize.height ?? 0) > height + 3_000 },
+                    "page \(page) is in")
         }
         let lHeader = frames.frames.keys.contains { $0.hasPrefix("letter-header-L-") }
         #expect(lHeader, "L's songs are on screen above M's")
     }
 
-    /// The spike (plan §2.2, D721): rows read above the window keep the row on screen in place: M's header doesn't move
-    /// when L's last hundred songs arrive above it.
-    @Test func prependKeepsTheRowOnScreenInPlace() async throws {
+    /// Fix round 1 (I1; D721's fallback): after a jump the list stays where it landed and reads no earlier page until it
+    /// is scrolled up: "Loading earlier songs…" is a page above, out of sight.
+    @Test func aJumpReadsNoEarlierPageUntilScrolledUp() async throws {
         let model = try await signedInModel()
         let driver = LetterIndexDriver()
         let (window, frames) = try await host(SongsListView(), model: model, driver: driver)
@@ -402,32 +432,35 @@ private func ok(_ body: String = "") -> Data {
         let cache = model.letterPositionCache(kind: "songs", total: Self.songNames.count)
         #expect(await eventually(60) { cache.starts.count == 27 })
         let m = Self.start(of: "M", in: Self.songNames)
-        let gate = RequestGate()
+        let before = songPageReads().count
+        let asked = OSAllocatedUnfairLock<Date?>(initialState: nil)
         transport.setHook { request in
             guard request.url?.path.hasSuffix("/api/song") == true,
                   LetterJumpRound47AppTests.query(request)["_start"] == "\(m - 100)" else { return }
-            await gate.wait()
+            asked.withLock { $0 = $0 ?? Date() }
         }
         defer { transport.setHook(nil) }
+        frames.firstAtTop = [:]
         await touch("M", driver, frames)
         let header = "letter-header-M-\(m)"
         await expectLanded(frames, "M", offset: m, "M")
-        #expect(await eventually(10) { await gate.waiting > 0 }, "the page before M is asked for")
-        let before = try #require(frames.frames[header])
+        let landed = try #require(frames.frames[header])
         let height = try #require(scrollView(in: window)).contentSize.height
-        await gate.open()
-        #expect(await eventually(10) { (self.scrollView(in: window)?.contentSize.height ?? 0) > height + 3_000 },
-                "a hundred songs added above")
-        await settled { "\(String(describing: frames.frames[header])) \(self.scrollView(in: window)?.contentSize.height ?? 0)" }
-        let after = frames.frames[header]
-        #expect(after.map { !$0.isNull && abs($0.minY - before.minY) <= 1 } == true,
-                "M's header moved: \(before) → \(String(describing: after))")
+        await settled { "\(self.songPageReads().count) \(String(describing: frames.frames[header]))" }
+        #expect(songPageReads().dropFirst(before).sorted() == [m - 100, m], "\(songPageReads().dropFirst(before))")
+        let now = try #require(scrollView(in: window)).contentSize.height
+        #expect(abs(now - height) < 200, "no page arrived above after the jump: \(height) → \(now)")
+        // The page before came with the jump, before M landed, never after it (what pushed the rows down).
+        let askedAt = try #require(asked.withLock { $0 }, "the page before M was read")
+        let landedAt = try #require(frames.firstAtTop[header])
+        #expect(askedAt < landedAt, "the page before M was read after M landed")
+        #expect(frames.frames[header].map { abs($0.minY - landed.minY) <= 1 } == true, "M stayed where it landed")
+        #expect(frames.frames["letter-earlier-row"]?.isNull != false, "the loading row is out of sight")
     }
 
-    /// The same for Library › Albums' grid (large and small covers): R's header stays put when the sixty albums before R
-    /// arrive above it.
+    /// The same for Albums, large and small covers.
     @Test(arguments: [AlbumCoverSize.large, .small])
-    func prependKeepsTheTileOnScreenInPlace_Albums(covers: AlbumCoverSize) async throws {
+    func aJumpReadsNoEarlierPageUntilScrolledUp_Albums(covers: AlbumCoverSize) async throws {
         let model = try await signedInModel()
         model.updatePreferences { $0.layout.albumCovers = covers }
         let driver = LetterIndexDriver()
@@ -436,28 +469,74 @@ private func ok(_ body: String = "") -> Data {
         #expect(await eventually(20) { frames.frames["letter-header-#-0"] != nil }, "the first page")
         let cache = model.letterPositionCache(kind: "albums", total: nil)
         #expect(await eventually(60) { cache.starts.count == 27 })
-        let r = Self.start(of: "R", in: Self.albumNames)
-        let gate = RequestGate()
-        let earlier = "\(r - AppModel.albumsPageSize)"
+        let r = Self.start(of: "R", in: Self.albumNames), size = AppModel.albumsPageSize
+        let before = albumPageReads().count
+        let asked = OSAllocatedUnfairLock<Date?>(initialState: nil)
+        let earlier = "\(r - size)"
         transport.setHook { request in
             guard request.url?.path.hasSuffix("/rest/getAlbumList2") == true,
                   LetterJumpRound47AppTests.query(request)["offset"] == earlier else { return }
-            await gate.wait()
+            asked.withLock { $0 = $0 ?? Date() }
         }
         defer { transport.setHook(nil) }
+        frames.firstAtTop = [:]
         await touch("R", driver, frames)
         let header = "letter-header-R-\(r)"
         await expectLanded(frames, "R", offset: r, gap: 48, "R")
-        #expect(await eventually(10) { await gate.waiting > 0 }, "the page before R is asked for")
-        let before = try #require(frames.frames[header])
+        let landed = try #require(frames.frames[header])
         let height = try #require(scrollView(in: window)).contentSize.height
-        await gate.open()
-        #expect(await eventually(10) { (self.scrollView(in: window)?.contentSize.height ?? 0) > height + 1_000 },
-                "sixty albums added above")
-        await settled { "\(String(describing: frames.frames[header])) \(self.scrollView(in: window)?.contentSize.height ?? 0)" }
-        let after = frames.frames[header]
-        #expect(after.map { !$0.isNull && abs($0.minY - before.minY) <= 1 } == true,
-                "\(covers): R's header moved: \(before) → \(String(describing: after))")
+        await settled { "\(self.albumPageReads().count) \(String(describing: frames.frames[header]))" }
+        let now = try #require(scrollView(in: window)).contentSize.height
+        #expect(abs(now - height) < 200, "\(covers): no page arrived above after the jump: \(height) → \(now)")
+        let askedAt = try #require(asked.withLock { $0 }, "the page before R was read")
+        let landedAt = try #require(frames.firstAtTop[header])
+        #expect(askedAt < landedAt, "\(covers): the page before R was read after R landed")
+        #expect(albumPageReads().dropFirst(before).sorted() == [r - size, r], "\(covers): \(albumPageReads().dropFirst(before))")
+        #expect(frames.frames[header].map { abs($0.minY - landed.minY) <= 1 } == true, "\(covers): R stayed where it landed")
+    }
+
+    /// Fix round 1 (D728): scrolled up to "Loading earlier songs…" and left still, the page before is read once, and the
+    /// row that was first goes back to the top (the loading row out of sight again), so nothing else is read.
+    @Test func atTheTopAndStillTheRowThatWasFirstIsPutBack() async throws {
+        let model = try await signedInModel()
+        let driver = LetterIndexDriver()
+        let (window, frames) = try await host(SongsListView(), model: model, driver: driver)
+        defer { window.isHidden = true }
+        #expect(await eventually(20) { frames.frames["letter-header-#-0"] != nil }, "the first page")
+        let cache = model.letterPositionCache(kind: "songs", total: Self.songNames.count)
+        #expect(await eventually(60) { cache.starts.count == 27 })
+        let m = Self.start(of: "M", in: Self.songNames)
+        await touch("M", driver, frames)
+        await expectLanded(frames, "M", offset: m, "M")
+        await settled { "\(self.scrollView(in: window)?.contentOffset.y ?? 0)" }
+        frames.firstAtTop = [:]
+        try await scrollUpToTheTop(in: window)
+        #expect(await eventually(5) { frames.firstAtTop["letter-earlier-row"] != nil },
+                "Loading earlier songs… is on screen at the top")
+        #expect(await eventually(10) { self.songPageReads().contains(m - 200) }, "the page before is read")
+        await settled { "\(self.songPageReads().count) \(self.scrollView(in: window)?.contentOffset.y ?? 0)" }
+        let row = frames.frames["letter-earlier-row"]
+        #expect(row == nil || row?.isNull == true || (row?.maxY ?? 0) < 0, "put back: the loading row is out of sight")
+        #expect(!songPageReads().contains(m - 300), "one page, no more: \(songPageReads().suffix(4))")
+    }
+
+    /// Fix round 1 (M5): a far letter that can't be read is said to VoiceOver, once, with the usual words.
+    @Test func aFarLetterThatFailsIsAnnounced() async throws {
+        let model = try await signedInModel()
+        let driver = LetterIndexDriver()
+        let said = Said()
+        let (window, frames) = try await host(SongsListView(), model: model, driver: driver, announce: { said.lines.append($0) })
+        defer { window.isHidden = true }
+        #expect(await eventually(20) { frames.frames["letter-header-#-0"] != nil }, "the first page")
+        let cache = model.letterPositionCache(kind: "songs", total: Self.songNames.count)
+        #expect(await eventually(60) { cache.starts.count == 27 })
+        let w = Self.start(of: "W", in: Self.songNames)
+        failingSongStart.withLock { $0 = w }
+        await touch("W", driver, frames)
+        #expect(await eventually(10) { said.lines.count == 1 }, "announced: \(said.lines)")
+        #expect(["Something went wrong. Try again in a moment.", "Your music server isn't answering right now."]
+                    .contains(said.lines.first ?? ""), "the usual words: \(said.lines)")
+        failingSongStart.withLock { $0 = nil }
     }
 
     // MARK: - Back, search, and no filter left
@@ -552,18 +631,6 @@ private struct HostedStack<Content: View>: View {
     }
 }
 
-/// Holds a request until opened.
-private actor RequestGate {
-    private var opened = false
-    private var waiters: [CheckedContinuation<Void, Never>] = []
-    var waiting: Int { waiters.count }
-    func wait() async {
-        if opened { return }
-        await withCheckedContinuation { waiters.append($0) }
-    }
-    func open() { opened = true; waiters.forEach { $0.resume() }; waiters = [] }
-}
-
 /// Round 30 F's server-ordered album names (D425): Navidrome sorts albums by a sort name (sort tag, leading quotes,
 /// brackets and "¡" "¿" dropped, articles dropped, case and accents folded).
 @MainActor enum LetterJumpAppTests47 {
@@ -580,4 +647,9 @@ private actor RequestGate {
                  ("'74 Jailbreak", nil), ("Magical Mystery Tour", "Beatles Magical Mystery Tour")]
         return rows.sorted { key($0.0, $0.1) < key($1.0, $1.1) }.map(\.0)
     }()
+}
+
+/// What VoiceOver was told (M5).
+@MainActor final class Said {
+    var lines: [String] = []
 }

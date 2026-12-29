@@ -127,10 +127,11 @@ struct ArtistsListView: View {
 /// at the top (D224), and a header per held letter run past 25 albums (D225).
 /// Round 28 O3 (owner, 2026-11-15; D340): offline, the albums on the phone (`OfflineAlbumsList`), nothing asked of the
 /// server.
-/// Round 47 A2 (owner, 2026-12-29; D721, D725, D726): the whole list as one `LetterWindow` (Navidrome's order, its
-/// articles dropped): a letter opens the window at its first album with its header at the top, scrolling up reads the
-/// albums before it (the tile on screen stays where it is), scrolling down reads on; "Loading B…" over the grid while a
-/// far letter is read, its failure with Try again. "Show earlier albums" and the letter filter are gone.
+/// Round 47 A2 (owner, 2026-12-29; D721, D725, D726, D728): the whole list as one `LetterWindow` (Navidrome's order, its
+/// articles dropped): a letter opens the window a page before its first album (fix round 1, D721's fallback) with its
+/// header at the top; "Loading earlier albums…" above the grid reads the page before when scrolled to (the tile that was
+/// first is put back at the top only when the grid is at its top and still); scrolling down reads on; "Loading B…" over
+/// the grid while a far letter is read, its failure with Try again. "Show earlier albums" and the letter filter are gone.
 struct AlbumsListView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -139,6 +140,8 @@ struct AlbumsListView: View {
     @State private var search: SearchModel?
     /// Round 47 A2 (D726): the letter of the last jump, for its Try again.
     @State private var lastLetter: String?
+    /// A2 fix round 1 (I1, M3): at the top, still, and moved by hand.
+    @State private var scroll = LetterScrollState()
 
     var body: some View {
         if model.isOffline { OfflineAlbumsList() } else { online }
@@ -160,7 +163,7 @@ struct AlbumsListView: View {
                     }
                 }
             }
-            .readsAtItsEdges(window)   // D721, D728: the page before at the top, the page after at the bottom
+            .readsAtItsEdges(window, scroll: scroll)   // D721, D728: the page before at the top, the page after at the bottom
             .letterIndex(available: window?.availableLetters ?? [], hidden: window?.items.isEmpty != false) { letter in
                 lastLetter = letter
                 window?.jump(to: letter)
@@ -170,6 +173,8 @@ struct AlbumsListView: View {
                     window?.jump(to: $0)
                 }
             }
+            // A2 fix round 1 (M3): moving the grid by hand puts a failed letter's line away.
+            .onChange(of: scroll.handScrolls) { if window?.jumping == nil { lastLetter = nil } }
         }
         .kindSearch(.albums, search, available: window?.items.isEmpty == false)   // fix round 1 (M4)
         .navigationTitle("Albums")
@@ -214,9 +219,11 @@ struct AlbumsListView: View {
         if let failure = window.earlierFailure {
             LetterEdgeFailure(failure: failure, identifier: "albums-earlier-error") { window.retryEarlier(letterOf: \.name) }
                 .padding(.top, Tokens.Spacing.s)
+        } else if !window.atStart {
+            LetterEarlierRow(noun: "albums", identifier: "albums-earlier")   // fix round 1 (D721's fallback)
         }
         AlbumLetterGrid(albums: window.items, sections: window.sections, base: window.windowStart,
-                        landing: window.landing, prepended: window.prepended, proxy: proxy)
+                        landing: window.landing, prepended: window.prepended, scroll: scroll, proxy: proxy)
             .padding(.vertical, Tokens.Spacing.l)
         if let failure = window.moreFailure {
             LetterEdgeFailure(failure: failure, identifier: "albums-more-error") { Task { await window.loadMore() } }
@@ -250,6 +257,8 @@ struct AlbumLetterGrid: View {
     var landing: LetterWindow<Album>.Landing?
     /// Round 47 A2 (D728): albums read above a paged window: the tile that was first stays at the top.
     var prepended: LetterWindow<Album>.Prepend?
+    /// A2 fix round 1 (D728): whether the paged grid is at its top and still (a put-back never overrides the listener).
+    var scroll: LetterScrollState?
     var proxy: ScrollViewProxy?
     @Environment(AppModel.self) private var model
     @Environment(\.letterIndexShown) private var barShown
@@ -292,7 +301,7 @@ struct AlbumLetterGrid: View {
             land(on: landed.id, runs: runs)
         }
         .onChange(of: prepended) { _, prepended in
-            guard let prepended, prepended.count > 0 else { return }
+            guard let prepended, prepended.count > 0, scroll?.nearTop == true, scroll?.still == true else { return }
             land(on: prepended.anchorId, runs: runs)
         }
     }

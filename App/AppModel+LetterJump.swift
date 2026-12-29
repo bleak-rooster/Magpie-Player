@@ -69,7 +69,7 @@ extension AppModel {
         let handed = HandedPage(first)
         return LetterWindow(pageSize: Self.songsPageSize, articles: [],
                             cache: letterPositionCache(kind: "songs", total: first.total),
-                            name: \.title, id: \.id) { [self] offset in
+                            name: \.title, id: \.id, leadPage: true) { [self] offset in
             if offset == 0, let page = handed.take() {
                 return LetterPage(items: page.items, next: page.next, end: page.end, total: page.total)
             }
@@ -83,7 +83,7 @@ extension AppModel {
     func albumsLetterWindow() -> LetterWindow<Album> {
         LetterWindow(pageSize: Self.albumsPageSize, articles: LetterIndex.navidromeArticles,
                      cache: letterPositionCache(kind: "albums", total: nil),
-                     name: \.name, id: \.id) { [self] offset in
+                     name: \.name, id: \.id, leadPage: true) { [self] offset in
             let page = try await albumsWindow(from: offset)
             return LetterPage(items: page.items, next: page.next, end: page.end, total: page.total)
         }

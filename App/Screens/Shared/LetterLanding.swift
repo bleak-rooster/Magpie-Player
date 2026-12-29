@@ -118,10 +118,21 @@ extension View {
     /// a jump or a put-back is settling (a restarted window is first drawn at the old offset, and rows read above push the
     /// list down for a moment: either would ask for a page nobody looked at, and again and again); once it has settled,
     /// the edges are looked at again.
-    func readsAtItsEdges(_ window: LetterWindow<some Sendable>?) -> some View {
+    ///
+    /// A2 fix round 1 (M3, I1): `scroll` hears whether the list is at its top and whether it is still (no finger on it,
+    /// not gliding), and counts the times a finger moves it.
+    func readsAtItsEdges(_ window: LetterWindow<some Sendable>?, scroll: LetterScrollState) -> some View {
         modifier(LetterWindowEdges(earlier: { await window?.loadEarlier() }, later: { await window?.loadMore() },
-                                   atStart: window?.atStart ?? true, atEnd: window?.atEnd ?? true))
+                                   atStart: window?.atStart ?? true, atEnd: window?.atEnd ?? true, scroll: scroll))
     }
+}
+
+/// Round 47 A2 fix round 1 (controller ruling I1, M3): what a paged list's rows need to know about its scroll view: at
+/// (near) the top of what it holds, still (`ScrollPhase.idle`), and how many times a finger has moved it.
+@MainActor @Observable final class LetterScrollState {
+    var nearTop = false
+    var still = true
+    var handScrolls = 0
 }
 
 private struct LetterWindowEdges: ViewModifier {
@@ -134,6 +145,7 @@ private struct LetterWindowEdges: ViewModifier {
     let later: @MainActor () async -> Void
     let atStart: Bool
     let atEnd: Bool
+    let scroll: LetterScrollState
     @Environment(\.letterLanding) private var landing
     @State private var edges = Edges()
 
@@ -146,21 +158,28 @@ private struct LetterWindowEdges: ViewModifier {
                 return Edges(top: top <= reach, bottom: g.contentSize.height > 0 && bottom <= reach)
             } action: { _, now in
                 edges = now
+                scroll.nearTop = now.top
                 read()
+            }
+            .onScrollPhaseChange { _, phase in
+                scroll.still = phase == .idle
+                if phase == .interacting { scroll.handScrolls &+= 1 }
             }
             .onChange(of: landing?.settled) { read() }
             .onChange(of: atStart) { read() }
             .onChange(of: atEnd) { read() }
     }
 
-    /// The top at once; the bottom on the next turn of the main actor: a window that started again is first drawn at the
-    /// old offset (often its bottom) in the same update that starts its landing, and the geometry can be told first.
+    /// On the next turn of the main actor: a window that started again is first drawn at the old offset (its top or its
+    /// bottom) in the same update that starts its landing, and the geometry can be told first.
     private func read() {
         guard landing?.isLanding != true else { return }
-        if edges.top, !atStart { Task { await earlier() } }
-        guard edges.bottom, !atEnd else { return }
         Task { @MainActor in
-            guard landing?.isLanding != true, edges.bottom else { return }
+            guard landing?.isLanding != true, edges.top, !atStart else { return }
+            await earlier()
+        }
+        Task { @MainActor in
+            guard landing?.isLanding != true, edges.bottom, !atEnd else { return }
             await later()
         }
     }
