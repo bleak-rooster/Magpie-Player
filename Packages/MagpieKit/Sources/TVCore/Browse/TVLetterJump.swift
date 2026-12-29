@@ -89,6 +89,20 @@ public final class TVLetterJump<Item: Sendable> {
         focus = Focus(id: landing.id, token: focusTokens)
     }
 
+    /// Round 47 A4 (A3 re-review m1, D731): focus landed on a row of the list (`id`), the asked-for one or another the
+    /// listener chose first: the request is used up, so a row laid out again later never pulls focus back (from the rail,
+    /// say). nil (focus outside the list) leaves a request still waiting for its row to be laid out.
+    public func focusSettled(on id: String?) {
+        guard id != nil, focus != nil else { return }
+        focus = nil
+    }
+
+    /// Round 47 A4 (A3 re-review m2, D731): after rows are read above, the list scrolls back to the row that was first
+    /// only while focus is on that row or nowhere in the list; focus that has moved on stays where it is.
+    public static func keepsInView(anchorId: String, focusedId: String?) -> Bool {
+        focusedId == nil || focusedId == anchorId
+    }
+
     /// Focus moved to `id`: on the window's first row (with rows above still unread) the page above is read, and focus
     /// stays on that row. Answers the read, or nil when nothing is to be read (or a failed read waits for Try again).
     @discardableResult

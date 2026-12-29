@@ -197,7 +197,7 @@ final class AppModel {
     @ObservationIgnored var singlesSwitcher: SinglesSwitcher?
     /// Round 12 Y3: the library Home, Library, Search and the car read (`AppModel+LibraryScope.swift`); nil for all.
     var libraryScope: [Int]?
-    /// Round 44 L1 (D697): where each letter starts in the server-paged lists, kept for the session (`AppModel+LetterFilter.swift`).
+    /// Round 44 L1 (D697): where each letter starts in the server-paged lists, kept for the session (`AppModel+LetterJump.swift`).
     @ObservationIgnored let letterPositions = LetterPositionStore()
     /// Changes each time the server answers again after it didn't: Home reads what failed (P5).
     var serverAnsweredGeneration = 0

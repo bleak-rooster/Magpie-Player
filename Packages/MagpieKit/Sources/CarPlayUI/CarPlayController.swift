@@ -360,7 +360,10 @@ public final class CarPlayController: NSObject {
     /// Round 42 (D632): a tapped song passes its `index`; a Play row passes nil (no chosen song); a Shuffle row is a
     /// one-off shuffled play. The player applies the remembered Shuffle, so the car obeys it and never saves it here.
     func start(_ songs: [Song], at index: Int?, shuffled: Bool) {
-        guard !songs.isEmpty else { return }
+        guard !songs.isEmpty else {
+            library.notePlayContext(nil)   // Round 47 A4 (C2 re-review N1, D743): no queue starts, nothing stays armed
+            return
+        }
         player.play(songs, startAt: index.map { min(max($0, 0), songs.count - 1) }, shuffle: shuffled ? .once : .remembered)
         showNowPlaying()
     }

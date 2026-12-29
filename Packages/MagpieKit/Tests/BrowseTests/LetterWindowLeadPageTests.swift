@@ -131,6 +131,63 @@ import Testing
         await window.jump(to: "F").value
         #expect(await server.reads.count == before && window.landing?.id == "F 0")
     }
+
+    // MARK: - Round 47 A4 (A2 re-review m1, m2; D728)
+
+    /// m2: the letter's page and the page before are asked for together (both offsets are known), so a known letter is
+    /// about one round trip: the letter's page first, then the lead, both in flight before either answers.
+    @Test func aKnownLetterReadsItsPageAndTheLeadTogether() async {
+        let server = LeadServer(names: Self.names)
+        let window = window(server, cache: await scanned(server), leadPage: true)
+        await window.load()
+        let before = await server.reads.count
+        await server.hold()
+        let jump = window.jump(to: "M")                        // M starts at 360
+        let inFlight = await poll { await server.waiting == 2 }
+        let asked = Array(await server.reads.dropFirst(before))
+        #expect(inFlight, "both reads in flight before either answers: \(asked)")
+        #expect(asked == [360, 340], "the letter's page, then the one before")
+        await server.release()
+        await jump.value
+        #expect(Array(await server.reads.dropFirst(before)) == [360, 340], "nothing else")
+        #expect(window.windowStart == 340 && window.items.first == "L 10" && window.landing?.id == "M 0")
+    }
+
+    /// m2: a lead that fails, read alongside, leaves the window at the letter alone, with no failure shown.
+    @Test func aFailedLeadOpensAtTheLetterInOneRoundTrip() async {
+        let server = LeadServer(names: Self.names)
+        let window = window(server, cache: await scanned(server), leadPage: true)
+        await window.load()
+        await server.fail([340])
+        await server.hold()
+        let jump = window.jump(to: "M")
+        #expect(await poll { await server.waiting == 2 })
+        await server.release()
+        await jump.value
+        #expect(window.windowStart == 360 && window.items.first == "M 0" && window.landing?.id == "M 0")
+        #expect(window.jumpFailure == nil && window.jumping == nil)
+    }
+
+    /// m1: a lead that came back short (the list shrank above the letter) opens the window at the letter; tapping the
+    /// same letter again lands on it with no read, rather than reading both pages again.
+    @Test func aShortLeadIsRememberedSoTheSameLetterLandsWithoutReading() async {
+        let server = LeadServer(names: Self.names)
+        let window = window(server, cache: await scanned(server), leadPage: true)
+        await window.load()
+        await server.short([340])
+        await window.jump(to: "M").value
+        #expect(window.windowStart == 360 && window.landing?.id == "M 0")
+        let first = window.landing?.token
+        let before = await server.reads.count
+        await window.jump(to: "M").value
+        let again = Array(await server.reads.dropFirst(before))
+        #expect(again.isEmpty, "landed with no read: \(again)")
+        #expect(window.landing?.id == "M 0" && window.landing?.token != first)
+        // Another letter outside the window still reads (with its lead), and the remembered window is forgotten.
+        await server.short([])
+        await window.jump(to: "T").value
+        #expect(window.windowStart == 19 * 30 - 20 && window.landing?.id == "T 0")
+    }
 }
 
 /// A paged server that can hold or fail reads.
@@ -138,6 +195,8 @@ private actor LeadServer {
     private let names: [String]
     private(set) var reads: [Int] = []
     private var failing: Set<Int> = []
+    /// Round 47 A4: offsets whose read answers only half a page (the list shrank).
+    private var shortening: Set<Int> = []
     private var holding = false
     private var held: [CheckedContinuation<Void, Never>] = []
     var waiting: Int { held.count }
@@ -145,6 +204,7 @@ private actor LeadServer {
     init(names: [String]) { self.names = names }
 
     func fail(_ offsets: Set<Int>) { failing = offsets }
+    func short(_ offsets: Set<Int>) { shortening = offsets }
     func hold() { holding = true }
     func release() { holding = false; let all = held; held = []; all.forEach { $0.resume() } }
     func start(of rank: Int) -> Int { names.firstIndex { LetterIndex.rank($0) >= rank } ?? names.count }
@@ -154,7 +214,7 @@ private actor LeadServer {
         if holding { await withCheckedContinuation { held.append($0) } }
         if failing.contains(offset) { throw URLError(.notConnectedToInternet) }
         let start = min(max(offset, 0), names.count)
-        let end = min(names.count, start + pageSize)
+        let end = min(names.count, start + (shortening.contains(offset) ? pageSize / 2 : pageSize))
         return LetterPage(items: Array(names[start..<end]), next: end, end: end >= names.count, total: names.count)
     }
 }

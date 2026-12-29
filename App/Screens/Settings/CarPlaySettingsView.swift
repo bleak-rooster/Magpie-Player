@@ -68,6 +68,8 @@ enum CarPlayFlowsCopy {
 /// Round 47 C2 (owner item 4, Q3; D740): Jump back in always comes first on the car's Home while it is on, so it is its
 /// own fixed row above the list (its switch, and while on the line saying so). Fix round 1 (I1, M3): the list the editor
 /// reorders holds only the other shelves, so every move it offers is real and none crosses Jump back in.
+/// Round 47 A4 (C2 re-review m1): the row is the list's first section and scrolls with it; as a band pinned over the list
+/// (`.safeAreaInset`) it took about 350 pt of the screen at the largest accessibility size.
 struct CarPlayHomeLayoutView: View {
     @Environment(AppModel.self) private var model
 
@@ -107,6 +109,7 @@ struct CarPlayHomeLayoutView: View {
             defaults: Self.editorList(defaults),
             label: \.title,
             footer: { HomeLayoutView.footer($0.section) },
+            leading: { Section { jumpBackInRow(on: jumpOn) } },
             extra: {
                 Section {
                     Toggle("Same as iPhone", isOn: Binding(
@@ -123,10 +126,9 @@ struct CarPlayHomeLayoutView: View {
             },
             reset: { model.updatePreferences { $0.carPlay.home = Self.saving(defaults, jumpBackIn: defaultOn) } },
             isDefault: Self.saving(full, jumpBackIn: jumpOn) == Self.saving(defaults, jumpBackIn: defaultOn))
-        .safeAreaInset(edge: .top, spacing: 0) { jumpBackInRow(on: jumpOn) }
     }
 
-    /// Jump back in's fixed row: its switch, and while it is on the line saying it is always first. Never moves.
+    /// Jump back in's fixed row: its switch, and while it is on the line saying it is always first. Never reorders.
     private func jumpBackInRow(on: Bool) -> some View {
         Toggle(isOn: Binding(
             get: { on },
@@ -144,9 +146,6 @@ struct CarPlayHomeLayoutView: View {
             }
         }
         .frame(minHeight: 44)
-        .padding(.horizontal, 20)
-        .padding(.vertical, 8)
-        .background(.bar)
         .accessibilityIdentifier("layout-jumpBackIn")
     }
 }

@@ -92,16 +92,22 @@ private struct TVLetterPaged<Item: Sendable, Rows: View>: View {
                             proxy.scrollTo(request.id, anchor: .top)
                             DispatchQueue.main.async { focused.wrappedValue = request.id }
                         }
-                        // A3 fix round 1 (M2): rows read above keep the row focus was on in view.
+                        // A3 fix round 1 (M2): rows read above keep the row focus was on in view. Round 47 A4 (m2): only
+                        // while focus is still on that row or nowhere in the list.
                         .onChange(of: window.prepended) { _, prepend in
-                            guard let prepend else { return }
+                            guard let prepend, TVLetterJump<Item>.keepsInView(anchorId: prepend.anchorId,
+                                                                              focusedId: focused.wrappedValue) else { return }
                             proxy.scrollTo(prepend.anchorId, anchor: .top)
                         }
                 }
             }
         }
-        // Focus reaching the window's first row reads the page above.
-        .onChange(of: focused.wrappedValue) { _, id in jump.focusMoved(to: id) }
+        // Focus reaching the window's first row reads the page above. Round 47 A4 (m1): focus landing in the list uses up
+        // the letter's focus request, so a row laid out again never pulls focus back.
+        .onChange(of: focused.wrappedValue) { _, id in
+            jump.focusSettled(on: id)
+            jump.focusMoved(to: id)
+        }
     }
 }
 
@@ -219,11 +225,12 @@ struct TVArtistsScreen: View {
                             ForEach(artists, id: \.id) { artist in
                                 TVArtistCard(artist: artist).focused($focused, equals: artist.id).id(artist.id)
                                     .onAppear { if wanted == artist.id { focused = artist.id } }
-                                    .onChange(of: focused) { _, now in if now == wanted { wanted = nil } }
                             }
                         }
                         .padding(.vertical, 40)
                     }
+                    // Round 47 A4 (A3 re-review m3): one watcher for the grid, not one per card.
+                    .onChange(of: focused) { _, now in if now == wanted { wanted = nil } }
                     .focusSection()
                 }
                 .padding(.horizontal, 60)

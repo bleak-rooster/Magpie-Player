@@ -14,6 +14,9 @@ struct OrderedVisibilityEditor<Item: CaseIterable & RawRepresentable & Hashable 
     private let footer: (Item) -> String?
     private let keepingOneOf: Set<Item>
     private let extra: AnyView
+    /// Round 47 A4 (C2 re-review m1, D740): a section above the reordered list that scrolls with it (CarPlay Home's fixed
+    /// Jump back in row), so at the accessibility text sizes it never holds a share of the screen over the editor.
+    private let leading: AnyView
     /// Round 14 A6: a row listed greyed (its service is missing; `footer` says which).
     private let greyed: (Item) -> Bool
     /// Round 14 A6: a row's own settings (Home: card size and count), shown after its switch.
@@ -24,7 +27,8 @@ struct OrderedVisibilityEditor<Item: CaseIterable & RawRepresentable & Hashable 
 
     init(title: String, list: Binding<OrderedVisibility<Item>>, defaults: OrderedVisibility<Item>,
          label: @escaping (Item) -> String, footer: @escaping (Item) -> String? = { _ in nil },
-         keepingOneOf: Set<Item> = [], @ViewBuilder extra: () -> some View = { EmptyView() },
+         keepingOneOf: Set<Item> = [], @ViewBuilder leading: () -> some View = { EmptyView() },
+         @ViewBuilder extra: () -> some View = { EmptyView() },
          greyed: @escaping (Item) -> Bool = { _ in false }, accessory: @escaping (Item) -> AnyView? = { _ in nil },
          reset: (() -> Void)? = nil, isDefault: Bool? = nil) {
         self.title = title
@@ -38,6 +42,7 @@ struct OrderedVisibilityEditor<Item: CaseIterable & RawRepresentable & Hashable 
         self.reset = reset
         self.isDefault = isDefault
         self.extra = AnyView(extra())
+        self.leading = AnyView(leading())
     }
 
     /// Whether `item`'s switch can change: showing always can; hiding can unless it would leave none of `keepingOneOf`.
@@ -58,6 +63,7 @@ struct OrderedVisibilityEditor<Item: CaseIterable & RawRepresentable & Hashable 
 
     var body: some View {
         List {
+            leading
             Section {
                 ForEach(list.entries, id: \.item) { entry in
                     row(entry)

@@ -115,7 +115,7 @@ public final class LetterNameBlocks: Sendable {
     public func offset(forRank rank: Int, usesTotal: Bool, ignoringArticles articles: [String] = []) async throws -> Int {
         let total = usesTotal ? try await total() : nil
         let at: @Sendable (Int) async throws -> String? = { try await self.name(at: $0) }
-        if rank >= LetterFilter.pastZ {
+        if rank >= LetterPositions.pastZ {
             return try await LetterIndex.seekPastZ(total: total, ignoringArticles: articles, nameAt: at)
         }
         return try await LetterIndex.seek(LetterIndex.letters[min(max(rank, 0), 26)], total: total,
