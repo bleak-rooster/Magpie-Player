@@ -197,6 +197,14 @@ private final class Flag: @unchecked Sendable { nonisolated(unsafe) var on = fal
         #expect(jump.focus == nil, "never pulled back to the letter's row")
     }
 
+    /// Round 47 A4 (A3 re-review m2, D731): rows read above scroll back to the row that was first only while focus is on
+    /// it or nowhere in the list; focus moved on is never yanked away.
+    @Test func theScrollBackAfterAnEarlierPageFollowsFocus() {
+        #expect(TVLetterJump<String>.keepsInView(anchorId: "E row 0", focusedId: "E row 0"))
+        #expect(TVLetterJump<String>.keepsInView(anchorId: "E row 0", focusedId: nil))
+        #expect(!TVLetterJump<String>.keepsInView(anchorId: "E row 0", focusedId: "E row 7"))
+    }
+
     @Test func noShowAllAnywhere() throws {
         var url = URL(fileURLWithPath: #filePath)
         for _ in 0..<5 { url.deleteLastPathComponent() }
