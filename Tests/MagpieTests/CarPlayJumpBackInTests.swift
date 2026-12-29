@@ -179,4 +179,25 @@ import Testing
         #expect(model.homeFeed.recentPlays.isEmpty)
         #expect(model.quickAccessArm == nil)
     }
+
+    /// Round 47 A4 (C2 re-review N1, D743): a car album play whose album reads with no songs starts no queue, so it too
+    /// leaves nothing armed: a later queue that isn't the car's is never noted as that album.
+    @Test func aCarAlbumThatReadsEmptyLeavesNothingArmed() async throws {
+        let model = try await signedIn()
+        defer { model.signOut() }
+        transport.navidrome.stub(pathSuffix: "/rest/getAlbum", body: Data(
+            #"{"subsonic-response":{"status":"ok","version":"1.16.1","album":{"id":"al-empty","name":"Nothing here","artist":"Low","songCount":0}}}"#.utf8))
+        let car = FakeCarInterface()
+        let adapter = CarPlayLibraryAdapter(model: model)
+        let controller = CarPlayController(interfaceController: car, library: adapter, player: model.player)
+        defer { controller.disconnect() }
+        controller.setAvailability(.ready(account: "a"))
+        controller.open(.artist(id: "ar-low", name: "Low"))
+        controller.perform(.play(.album(id: "al-empty", shuffled: false)))
+        #expect(model.quickAccessArm?.fromCar == true, "armed at the tap, while the album is read")
+        #expect(await eventually { model.quickAccessArm == nil }, "an album with no songs starts nothing: called off")
+        model.player.play(PlayedLatelyAppTests.songs("x", albums: ["al-x"]), startAt: 0)   // a queue not from the car
+        await listen(model, 61)
+        #expect(model.homeFeed.recentPlays.isEmpty)
+    }
 }
