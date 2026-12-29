@@ -101,6 +101,9 @@ public struct Album: Sendable, Hashable, Codable {
     /// The original release's year, when the server says (round 15 C4 fix round, D142): Navidrome orders "by year" by the
     /// original date first.
     public var originalYear: Int?
+    /// Round 47 C2 (D739): when the user last played it, when the server says (OpenSubsonic `played`): Jump back in's
+    /// time order (`PlayedLately`).
+    public var played: Date? = nil
 
     /// The year Navidrome's year order uses: the original release's, else the album's own.
     public var sortYear: Int? { originalYear ?? year }

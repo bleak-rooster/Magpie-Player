@@ -244,7 +244,7 @@ public final class CarPlayController: NSObject {
         case .none: break
         case .open(let destination): open(destination)
         case .play(let request):
-            notePlaylistPlay()   // Round 27 H (D297): a flow played from its page (+Customisation.swift)
+            notePlaylistPlay(request)   // Round 27 H (D297), round 47 C2 (D737): the play's context (+Customisation.swift)
             play(request)
         case .tryNext(let recording): offerTry(recording)
         case .onItsWay: showOnItsWay()
@@ -339,6 +339,7 @@ public final class CarPlayController: NSObject {
                     let album = try await library.album(id: id)
                     start(album.songs ?? [], at: nil, shuffled: shuffled)
                 } catch {
+                    library.notePlayContext(nil)   // Round 47 C2 fix round 1 (M1): no queue starts, nothing stays armed
                     showUnavailable(error)
                 }
             }

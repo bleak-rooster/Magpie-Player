@@ -50,6 +50,19 @@ extension CarPlayLibraryAdapter {
     /// A play started from a playlist's page in the car: kept when it is a flow (`noteFlowPlayed`).
     func notePlaylistPlayed(id: String) { model.noteFlowPlayed(playlistId: id) }
 
+    // MARK: - Round 47 C2: Jump back in, as played (owner item 4, 2026-12-29; D737, D740)
+
+    /// The car's play, armed for the phone's played lately (its first counted song notes it, `noteCarPlay`).
+    func notePlayContext(_ context: CPPlayContext?) {
+        model.noteCarPlay(context.map { context in
+            RecentPlay(kind: context.kind == .album ? .album : .playlist, itemId: context.id, title: context.title ?? "",
+                       subtitle: nil, coverArtId: nil, playedAt: nil)
+        })
+    }
+
+    /// Played lately's entries as the phone keeps them (the car's plays and the phone's), newest noted first.
+    var playedLately: [String] { model.homeFeed.recentPlays.map(\.id) }
+
     /// Another user's flow's Aurral username while everyone's show (D205's caption); nil otherwise.
     func discoverOwnerCaption(playlistId: String) -> String? { model.homeFlowCaption(playlistId: playlistId) }
 

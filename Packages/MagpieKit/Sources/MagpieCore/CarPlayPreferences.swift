@@ -148,7 +148,16 @@ public struct CarPlayPreferences: PreferenceArea {
                 .map(\.item)
             return shown.map(\.section)
         }
-        return homeList(following: phone.home).visibleItems.map(\.section)
+        // Round 47 C2 (Q3; D740, amends D69): Jump back in first while it is switched on.
+        return homeList(following: phone.home).jumpBackInFirst.visibleItems.map(\.section)
             .filter { ($0 != .madeForYou || hasListenBrainzToken) && ($0 != .discover || discoverSetUp) }
+    }
+}
+
+extension OrderedVisibility where Item == CarPlayHomeShelf {
+    /// Round 47 C2 (owner item 4, Q3; D740): the car's list with Jump back in first, its switch kept; the others in
+    /// their order. What the car's Home and Settings › CarPlay › Home use.
+    public var jumpBackInFirst: OrderedVisibility<CarPlayHomeShelf> {
+        OrderedVisibility(entries.filter { $0.item == .jumpBackIn } + entries.filter { $0.item != .jumpBackIn })
     }
 }
