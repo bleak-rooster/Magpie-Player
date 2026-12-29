@@ -93,6 +93,7 @@ import Observation
         jumpTask?.cancel(); jumpTask = nil   // fix round 1 (I1): only a jump, never this load's own task
         jumping = nil
         loadingMore = false; loadingEarlier = false   // fix round 1 (M2): a read for the old window can't block the next
+        moreFailure = nil; earlierFailure = nil   // A3 fix round 1 (I1): starting over leaves no failure nothing can clear
         phase = .loading; failure = nil
         do {
             let page = try await read(0)
