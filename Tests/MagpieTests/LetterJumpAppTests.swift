@@ -91,9 +91,8 @@ private func ok(_ body: String = "") -> Data {
     private func host(_ content: some View, model: AppModel, driver: LetterIndexDriver)
         async throws -> (UIWindow, LetterFrames) {
         let frames = LetterFrames()
-        // Round 47 A2 fix round 1: the scene on screen (another test may leave a second window's scene in the background).
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        let scene = try #require(scenes.first { $0.activationState == .foregroundActive } ?? scenes.first)
+        // The scene on screen, waited for (round 47 A2 fix round 1; R1: just after a boot it may not be active yet).
+        let scene = try await hostedScene()
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
         let root = NavigationStack { content }
