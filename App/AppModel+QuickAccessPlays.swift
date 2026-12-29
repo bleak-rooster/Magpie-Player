@@ -6,7 +6,7 @@ import Playback
 /// page queued has played long enough to count (the scrobble rule, the same moment a scrobble is sent), not on the tap.
 /// A page's Play or Shuffle arms it for the songs it queued; the first counted play of one of them notes it; any other
 /// queue disarms it. Count plays off still counts here (Q3 ruled), a find never does (D29: the player never reports one).
-/// Round 47 C2 (owner item 4, 2026-12-29; D737, D738): the car's plays are armed the same way (`noteCarPlayContext`),
+/// Round 47 C2 (owner item 4, 2026-12-29; D737, D738): the car's plays are armed the same way (`noteCarPlay`),
 /// and every counted song of the queue a noted play started adds its album to the entry (`PlayedLatelyQueue`).
 struct QuickAccessArm {
     var play: RecentPlay
