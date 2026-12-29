@@ -26,7 +26,9 @@ import Testing
         // A roomier car: Jump back in still 6, the others up to 4 each.
         #expect(CarPlayRows.home([jump, added, most], maxItems: 24, maxSections: 12).map(\.rows.count) == [6, 4, 4])
         // A tight one: Jump back in takes what there is first.
-        #expect(CarPlayRows.home([jump, added, most], maxItems: 5, maxSections: 12).map(\.rows.count) == [5])
+        // Round 47 fix round 2 (N1): nothing is dropped; what can't keep a tile is behind a last "More…" row.
+        let tight = CarPlayRows.home([jump, added, most], maxItems: 5, maxSections: 12)
+        #expect(tight.map(\.rows.count) == [4, 1] && tight.last?.rows.last?.id == "home.more")
         #expect(CarPlayRows.jumpBackInMaxSize == 6 && CarPlayRows.homeShelfMaxSize == 4)
     }
 
