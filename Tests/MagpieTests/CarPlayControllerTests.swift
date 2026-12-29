@@ -438,12 +438,22 @@ final class FakeCarInterface: CarPlayInterface {
         defer { controller.disconnect() }
         controller.setAvailability(.ready(account: "one"))
         car.tap("Albums", in: car.tab(1))
-        let limit = Int(CPListTemplate.maximumItemCount)
+        // Round 47 (D732): a page holds ten rows at most. The group screen sizes its pages to fit itself (`bandPageSize`),
+        // so a group page is longer than the car's ceiling and is itself paged with More… (D231) down to the last album.
+        let limit = ListCeiling.effective(reportedItems: Int(CPListTemplate.maximumItemCount), reportedSections: 12).items
         try #require(limit < 1200, "this simulator's limit is \(limit)")
         #expect(await eventually { FakeCarInterface.texts(car.topList).contains { $0.hasPrefix("A\u{2013}E (1 of ") } })
         let pages = FakeCarInterface.texts(car.topList).filter { $0.hasPrefix("A\u{2013}E (") }
-        #expect(pages.count == (1200 + limit - 1) / limit)
+        let total = try #require(pages.first.flatMap { $0.components(separatedBy: " of ").last?.dropLast() }.flatMap { Int($0) })
+        #expect(pages.count == total && total >= 1200 / 500, "\(pages.count) entries, \(total) pages")
         car.tap(try #require(pages.last), in: car.topList)
+        #expect(await eventually { FakeCarInterface.texts(car.topList).last == "More\u{2026}" }, "the group's first page")
+        for _ in 0..<400 where FakeCarInterface.texts(car.topList).last == "More\u{2026}" {
+            let before = FakeCarInterface.texts(car.topList)
+            car.tap("More\u{2026}", in: car.topList)
+            #expect(await eventually { FakeCarInterface.texts(car.topList).first == "Previous\u{2026}"
+                && FakeCarInterface.texts(car.topList) != before })
+        }
         #expect(await eventually { FakeCarInterface.texts(car.topList).last == "Album 1199" })
     }
 
