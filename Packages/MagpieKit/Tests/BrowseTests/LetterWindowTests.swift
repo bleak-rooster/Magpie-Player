@@ -358,6 +358,21 @@ import Testing
         #expect(window.atStart && window.windowStart == 0 && window.items == Array(names[0..<60]))
     }
 
+    /// A3 fix round 1 (I1): loading the list again clears an earlier or later page's failure, so a Try again that starts
+    /// over from the top never leaves a failure standing that nothing can clear.
+    @Test func loadingAgainClearsEarlierAndMoreFailures() async {
+        let names = Library.lettered(perLetter: 10)
+        let server = Server(names: names, shortOnce: [20: 5])
+        let window = Library.window(server, cache: await Library.scannedCache(names), pageSize: 20)
+        await window.load()
+        await window.jump(to: "E").value
+        await window.loadEarlier()
+        #expect(window.earlierFailure != nil)
+        await window.load()
+        #expect(window.earlierFailure == nil && window.moreFailure == nil)
+        #expect(window.windowStart == 0 && window.atStart)
+    }
+
     /// M2: loading the list again drops a page read still in flight, and the next page can then be read.
     @Test func loadingAgainFreesTheNextRead() async {
         let names = Library.lettered(perLetter: 30)

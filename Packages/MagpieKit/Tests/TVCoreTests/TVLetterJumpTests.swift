@@ -139,6 +139,32 @@ private final class Flag: @unchecked Sendable { nonisolated(unsafe) var on = fal
         #expect(jump.focus?.id == "E row 0")
     }
 
+    /// A3 fix round 1 (I1): focus on a row of an early letter (its start inside page 0), the page above comes back short:
+    /// Try again ends with no problem, and nothing is left for a dead button.
+    @Test func aShortEarlierReadOnAnEarlyLetterEndsWithNoProblem() async {
+        // 10 rows a letter, pages of 20: B starts at 10, so after starting over from the top B is inside page 0.
+        let rows = (0..<100).map { "\(String(UnicodeScalar(UInt8(ascii: "A") + UInt8($0 / 10)))) row \($0 % 10)" }
+        let short = Flag()
+        let list = TVLetterList<String>(pageSize: 20, read: { start, size in
+            let end = min(rows.count, start + size)
+            let items = Array(rows[start..<end])
+            if short.on, start == 0 { return .init(items: Array(items.prefix(5)), next: 5, end: false, total: rows.count) }
+            return .init(items: items, next: end, end: end >= rows.count, total: rows.count)
+        }, seek: { letter in min(rows.count, max(0, ((LetterIndex.letters.firstIndex(of: letter) ?? 1) - 1) * 10)) },
+        seekPastZ: { rows.count })
+        let jump = Self.make(list)
+        await jump.window.load()
+        await jump.pick("E")
+        await jump.pick("B")                     // the window restarts at 10
+        short.on = true
+        await jump.focusMoved(to: "B row 0")?.value
+        #expect(jump.problem == .earlier)
+        short.on = false
+        await jump.tryAgain(focusedId: "B row 0")
+        #expect(jump.problem == nil, "no failure left standing, no dead button")
+        #expect(jump.window.earlierFailure == nil)
+    }
+
     @Test func aFailedJumpShowsTryAgainAndRunsItAgain() async {
         let reads = Reads()
         let jump = Self.make(Self.list(reads))

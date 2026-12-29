@@ -92,6 +92,11 @@ private struct TVLetterPaged<Item: Sendable, Rows: View>: View {
                             proxy.scrollTo(request.id, anchor: .top)
                             DispatchQueue.main.async { focused.wrappedValue = request.id }
                         }
+                        // A3 fix round 1 (M2): rows read above keep the row focus was on in view.
+                        .onChange(of: window.prepended) { _, prepend in
+                            guard let prepend else { return }
+                            proxy.scrollTo(prepend.anchorId, anchor: .top)
+                        }
                 }
             }
         }
@@ -118,7 +123,10 @@ struct TVSongsScreen: View {
                             ForEach(Array(songs.enumerated()), id: \.element.id) { i, song in
                                 TVSongRow(songs: songs, index: i)
                                     .focused($focused, equals: song.id)
-                                    .onAppear { if i == songs.count - 1 { Task { await jump.window.loadMore() } } }
+                                    .onAppear {
+                                        if focused == nil, jump.focus?.id == song.id { focused = song.id }   // M1: focus once laid out
+                                        if i == songs.count - 1 { Task { await jump.window.loadMore() } }
+                                    }
                             }
                         }
                     }
@@ -161,7 +169,10 @@ struct TVAlbumsScreen: View {
                             ForEach(Array(albums.enumerated()), id: \.element.id) { i, album in
                                 TVAlbumCard(album: album, size: 240)
                                     .focused($focused, equals: album.id)
-                                    .onAppear { if i == albums.count - 1 { Task { await jump.window.loadMore() } } }
+                                    .onAppear {
+                                        if focused == nil, jump.focus?.id == album.id { focused = album.id }   // M1: focus once laid out
+                                        if i == albums.count - 1 { Task { await jump.window.loadMore() } }
+                                    }
                             }
                         }
                     }
@@ -188,6 +199,8 @@ struct TVAlbumsScreen: View {
 struct TVArtistsScreen: View {
     @Environment(TVModel.self) private var model
     @FocusState private var focused: String?
+    /// A3 fix round 1 (M1): the artist a letter asked for; it takes focus when its card appears (and at once if it's there).
+    @State private var wanted: String?
 
     var body: some View {
         TVLoaded(load: { try await model.library.artists().uniqued(by: \.id) }) { artists in
@@ -196,8 +209,8 @@ struct TVArtistsScreen: View {
                 HStack(alignment: .top, spacing: 24) {
                     TVLetterRail { letter in
                         guard let id = TVLetterRule.artistFocus(letter, in: artists, name: { $0.name })?.id else { return }
+                        wanted = id
                         proxy.scrollTo(id, anchor: .top)
-                        // The card is laid out by the scroll; focus follows on the next turn of the run loop.
                         DispatchQueue.main.async { focused = id }
                     }
                     ScrollView {
@@ -205,6 +218,8 @@ struct TVArtistsScreen: View {
                                   alignment: .leading, spacing: 48) {
                             ForEach(artists, id: \.id) { artist in
                                 TVArtistCard(artist: artist).focused($focused, equals: artist.id).id(artist.id)
+                                    .onAppear { if wanted == artist.id { focused = artist.id } }
+                                    .onChange(of: focused) { _, now in if now == wanted { wanted = nil } }
                             }
                         }
                         .padding(.vertical, 40)
