@@ -4,41 +4,33 @@ import SwiftUI
 import TVCore
 
 /// Round 32 T2 (owner, 2026-12-06): Artists, Albums and Songs with a letter rail (plan §5.6; D469). The rail is its own
-/// focus section on the left (swipe left reaches it); Select on a letter jumps there. Songs and Albums are paged by
-/// the server and jump with the phone's server-order seek (`TVLetterList`); Artists come whole and jump within the list.
-/// Round 44 L1 (owner, 2026-12-21; D699): choosing a letter shows only that letter in the list; "Show all" at the top
-/// of the rail (only while a letter is shown) and choosing the same letter again bring the whole list back. The chosen
-/// letter is bold with a checkmark (never colour alone) and read as selected.
+/// focus section on the left (swipe left reaches it); Select on a letter jumps there.
+/// Round 47 A3 (owner, 2026-12-29; D729–D731, supersedes D699): a letter **jumps into the whole list** and the list reads on
+/// up and down from there; nothing is filtered, so there is no clear button, no chosen-letter mark and no filter line. The
+/// rail ends with a globe, "Other alphabets" (names after Z). The chosen letter's first item takes focus. Songs and Albums
+/// are a `LetterWindow` (the window opens at the letter; focus moving up off its first row reads the page above); Artists
+/// come whole and scroll to the letter's first artist.
 struct TVLetterRail: View {
-    var selected: String?
-    var clear: (() -> Void)?
     let pick: (String) -> Void
-    @FocusState private var focused: String?
 
     var body: some View {
         ScrollView {
             VStack(spacing: 2) {
-                if selected != nil, let clear {
-                    // Round 44 L1 fix round 1 (M4): after Show all, focus is on the rail's first letter, not lost.
-                    Button { clear(); focused = "#" } label: {
-                        Text(TVLetterRule.showAll).font(.caption.weight(.semibold)).frame(width: 80, height: 36)
-                    }
-                    .buttonStyle(.borderless)
-                    .accessibilityIdentifier("tv-rail-all")
-                }
-                ForEach(LetterIndex.letters, id: \.self) { letter in
+                ForEach(TVLetterRule.marks, id: \.self) { letter in
                     Button { pick(letter) } label: {
-                        HStack(spacing: 2) {
-                            if letter == selected { Image(systemName: "checkmark").font(.caption2.weight(.bold)) }
-                            Text(letter).font(.caption.weight(letter == selected ? .black : .semibold))
+                        Group {
+                            if letter == LetterIndex.otherAlphabets {
+                                Image(systemName: "globe")
+                            } else {
+                                Text(letter)
+                            }
                         }
+                        .font(.caption.weight(.semibold))
                         .frame(width: 60, height: 36)
                     }
                     .buttonStyle(.borderless)
                     .accessibilityLabel(TVLetterRule.label(letter))
-                    .accessibilityAddTraits(letter == selected ? .isSelected : [])
-                    .focused($focused, equals: letter)
-                    .accessibilityIdentifier("tv-rail-\(letter)")
+                    .accessibilityIdentifier("tv-rail-\(letter == LetterIndex.otherAlphabets ? "other" : letter)")
                 }
             }
         }
@@ -47,70 +39,87 @@ struct TVLetterRail: View {
     }
 }
 
-/// Round 44 L1 (D699): the line above a filtered list ("Showing B"), or "No songs starting with Q" when it has nothing.
-private struct TVShowing: View {
-    let letter: String
+/// A far letter being read ("Loading B…" with a progress mark), or what failed with Try Again: a jump, the page above, a
+/// later page. Never a silent stop (D731). It sits above the list; the rows stay.
+private struct TVLetterStatus<Item: Sendable>: View {
+    let jump: TVLetterJump<Item>
+    let focusedId: String?
+
     var body: some View {
-        Label(TVLetterRule.showing(letter), systemImage: "line.3.horizontal.decrease")
-            .font(.headline)
-            .accessibilityIdentifier("tv-letter-showing")
+        if let letter = jump.window.jumping {
+            HStack(spacing: 12) {
+                ProgressView()
+                Text(TVLetterRule.loading(letter)).font(.headline)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("tv-letter-loading")
+        } else if let problem = jump.problem, problem != .first {
+            HStack(spacing: 16) {
+                Label(TVBrowseCopy.unreachableTitle, systemImage: "wifi.exclamationmark").font(.headline)
+                Button(TVBrowseCopy.tryAgain) { Task { await jump.tryAgain(focusedId: focusedId) } }
+                    .accessibilityIdentifier("tv-more-try-again")
+            }
+        }
+    }
+}
+
+/// The paged body shared by Songs and Albums: the status line, then the rows from the window.
+private struct TVLetterPaged<Item: Sendable, Rows: View>: View {
+    let jump: TVLetterJump<Item>
+    let emptySymbol: String
+    var focused: FocusState<String?>.Binding
+    @ViewBuilder let rows: ([Item]) -> Rows
+
+    var body: some View {
+        let window = jump.window
+        VStack(alignment: .leading, spacing: 16) {
+            TVLetterStatus(jump: jump, focusedId: focused.wrappedValue)
+            if window.phase == .failed {
+                TVUnreachableView { await window.load() }
+            } else if window.items.isEmpty {
+                if window.phase == .loaded {
+                    TVEmptyView(title: TVBrowseCopy.nothingHere, line: nil, symbol: emptySymbol)
+                } else {
+                    TVLoadingView()
+                }
+            } else {
+                // A letter's first row can be inside the window already (no read), far down a lazy list: scroll to it first,
+                // then give it focus once it is laid out.
+                ScrollViewReader { proxy in
+                    ScrollView { rows(window.items).padding(.vertical, 40) }
+                        .onChange(of: jump.focus) { _, request in
+                            guard let request else { return }
+                            proxy.scrollTo(request.id, anchor: .top)
+                            DispatchQueue.main.async { focused.wrappedValue = request.id }
+                        }
+                }
+            }
+        }
+        // Focus reaching the window's first row reads the page above.
+        .onChange(of: focused.wrappedValue) { _, id in jump.focusMoved(to: id) }
     }
 }
 
 struct TVSongsScreen: View {
     @Environment(TVModel.self) private var model
-    @State private var window: TVPagedWindow<Song>?
-    @State private var letters: TVLetterFilter<Song>?
+    @State private var jump: TVLetterJump<Song>?
+    @State private var hasRail = false
     @FocusState private var focused: String?
 
     var body: some View {
         HStack(alignment: .top, spacing: 24) {
-            if window?.list.hasRail ?? false {   // Songs in Aurral only have no seek, so no rail (D386)
-                TVLetterRail(selected: letters?.letter, clear: { letters?.showAll() }) { letter in
-                    Task { await letters?.pick(letter)?.value; focused = letters?.items.first?.id }
-                }
+            if hasRail {   // Songs in Aurral only have no seek, so no rail (D386)
+                TVLetterRail { letter in Task { await jump?.pick(letter) } }
             }
             Group {
-                if let letters, let letter = letters.letter {
-                    VStack(alignment: .leading, spacing: 16) {
-                        TVShowing(letter: letter)
-                        if letters.failed {
-                            TVUnreachableView { await letters.pick(letter)?.value }
-                        } else if letters.isLoading {
-                            TVLoadingView()
-                        } else if letters.items.isEmpty {
-                            TVEmptyView(title: LetterFilterCopy.empty(noun: "songs", letter: letter), line: nil, symbol: "music.note")
-                        } else {
-                            ScrollView {
-                                LazyVStack(spacing: 12) {
-                                    let songs = letters.items
-                                    ForEach(songs.indices, id: \.self) { i in
-                                        TVSongRow(songs: songs, index: i)
-                                            .focused($focused, equals: songs[i].id)
-                                            .onAppear { if i == songs.count - 1 { Task { await letters.loadMore() } } }
-                                    }
-                                }
-                                .padding(.vertical, 40)
+                if let jump {
+                    TVLetterPaged(jump: jump, emptySymbol: "music.note", focused: $focused) { songs in
+                        LazyVStack(spacing: 12) {
+                            ForEach(Array(songs.enumerated()), id: \.element.id) { i, song in
+                                TVSongRow(songs: songs, index: i)
+                                    .focused($focused, equals: song.id)
+                                    .onAppear { if i == songs.count - 1 { Task { await jump.window.loadMore() } } }
                             }
-                        }
-                    }
-                } else if let window {
-                    if window.failed {
-                        TVUnreachableView { await window.start() }
-                    } else if window.items.isEmpty {
-                        if window.loading { TVLoadingView() } else { TVEmptyView(title: TVBrowseCopy.nothingHere, line: nil, symbol: "music.note") }
-                    } else {
-                        ScrollView {
-                            LazyVStack(spacing: 12) {
-                                let songs = window.items
-                                ForEach(songs.indices, id: \.self) { i in
-                                    TVSongRow(songs: songs, index: i)
-                                        .focused($focused, equals: songs[i].id)
-                                        .onAppear { if i == songs.count - 1 { Task { await window.more() } } }
-                                }
-                                TVMoreFailed(window: window)
-                            }
-                            .padding(.vertical, 40)
                         }
                     }
                 } else {
@@ -123,75 +132,37 @@ struct TVSongsScreen: View {
         .navigationTitle(TVBrowseCopy.songs)
         .accessibilityIdentifier("tv-songs")
         .task {
-            guard window == nil, let list = try? model.library.songsList() else { return }
-            let w = TVPagedWindow(list)
-            window = w
-            if list.hasRail {
-                let l = TVLetterFilter(list: list, kind: "songs", articles: [], name: \.title, id: \.id)
-                letters = l
-            }
-            await w.start()
-            letters?.startScanning()
+            guard jump == nil, let list = try? model.library.songsList() else { return }
+            let j = TVLetterJump(list: list, kind: "songs", articles: [], name: \.title, id: \.id)
+            jump = j
+            hasRail = list.hasRail
+            await j.window.load()
         }
+        .onAppear { jump?.window.resume() }
+        .onDisappear { jump?.window.suspend() }
     }
 }
 
 struct TVAlbumsScreen: View {
     @Environment(TVModel.self) private var model
-    @State private var window: TVPagedWindow<Album>?
-    @State private var letters: TVLetterFilter<Album>?
+    @State private var jump: TVLetterJump<Album>?
     @FocusState private var focused: String?
 
     var body: some View {
         HStack(alignment: .top, spacing: 24) {
-            if window?.list.hasRail ?? false {
-                TVLetterRail(selected: letters?.letter, clear: { letters?.showAll() }) { letter in
-                    Task { await letters?.pick(letter)?.value; focused = letters?.items.first?.id }
-                }
+            if jump != nil {
+                TVLetterRail { letter in Task { await jump?.pick(letter) } }
             }
             Group {
-                if let letters, let letter = letters.letter {
-                    VStack(alignment: .leading, spacing: 16) {
-                        TVShowing(letter: letter)
-                        if letters.failed {
-                            TVUnreachableView { await letters.pick(letter)?.value }
-                        } else if letters.isLoading {
-                            TVLoadingView()
-                        } else if letters.items.isEmpty {
-                            TVEmptyView(title: LetterFilterCopy.empty(noun: "albums", letter: letter), line: nil, symbol: "square.stack")
-                        } else {
-                            ScrollView {
-                                LazyVGrid(columns: Array(repeating: GridItem(.fixed(240), spacing: 40), count: 6),
-                                          alignment: .leading, spacing: 48) {
-                                    let albums = letters.items
-                                    ForEach(albums.indices, id: \.self) { i in
-                                        TVAlbumCard(album: albums[i], size: 240)
-                                            .focused($focused, equals: albums[i].id)
-                                            .onAppear { if i == albums.count - 1 { Task { await letters.loadMore() } } }
-                                    }
-                                }
-                                .padding(.vertical, 40)
+                if let jump {
+                    TVLetterPaged(jump: jump, emptySymbol: "square.stack", focused: $focused) { albums in
+                        LazyVGrid(columns: Array(repeating: GridItem(.fixed(240), spacing: 40), count: 6),
+                                  alignment: .leading, spacing: 48) {
+                            ForEach(Array(albums.enumerated()), id: \.element.id) { i, album in
+                                TVAlbumCard(album: album, size: 240)
+                                    .focused($focused, equals: album.id)
+                                    .onAppear { if i == albums.count - 1 { Task { await jump.window.loadMore() } } }
                             }
-                        }
-                    }
-                } else if let window {
-                    if window.failed {
-                        TVUnreachableView { await window.start() }
-                    } else if window.items.isEmpty {
-                        if window.loading { TVLoadingView() } else { TVEmptyView(title: TVBrowseCopy.nothingHere, line: nil, symbol: "square.stack") }
-                    } else {
-                        ScrollView {
-                            LazyVGrid(columns: Array(repeating: GridItem(.fixed(240), spacing: 40), count: 6),
-                                      alignment: .leading, spacing: 48) {
-                                let albums = window.items
-                                ForEach(albums.indices, id: \.self) { i in
-                                    TVAlbumCard(album: albums[i], size: 240)
-                                        .focused($focused, equals: albums[i].id)
-                                        .onAppear { if i == albums.count - 1 { Task { await window.more() } } }
-                                }
-                            }
-                            TVMoreFailed(window: window)
-                            .padding(.vertical, 40)
                         }
                     }
                 } else {
@@ -204,67 +175,46 @@ struct TVAlbumsScreen: View {
         .navigationTitle(TVBrowseCopy.albums)
         .accessibilityIdentifier("tv-albums")
         .task {
-            guard window == nil, let list = try? model.library.albumsList() else { return }
-            let w = TVPagedWindow(list)
-            window = w
-            letters = TVLetterFilter(list: list, kind: "albums", articles: LetterIndex.navidromeArticles, name: \.name, id: \.id)
-            await w.start()
-            letters?.startScanning()
+            guard jump == nil, let list = try? model.library.albumsList() else { return }
+            let j = TVLetterJump(list: list, kind: "albums", articles: LetterIndex.navidromeArticles, name: \.name, id: \.id)
+            jump = j
+            await j.window.load()
         }
+        .onAppear { jump?.window.resume() }
+        .onDisappear { jump?.window.suspend() }
     }
 }
 
 struct TVArtistsScreen: View {
     @Environment(TVModel.self) private var model
-    @State private var letter: String?
     @FocusState private var focused: String?
 
     var body: some View {
         TVLoaded(load: { try await model.library.artists().uniqued(by: \.id) }) { artists in
-            // Round 44 L1 (D699): the chosen letter's artists alone; focus goes to the first.
-            let shown = TVLetterRule.artists(artists, letter: letter) { $0.name }
-            HStack(alignment: .top, spacing: 24) {
-                TVLetterRail(selected: letter, clear: { letter = nil }) { picked in
-                    letter = TVLetterRule.choice(current: letter, picked: picked)
-                    focused = TVLetterRule.artists(artists, letter: letter) { $0.name }.first?.id
-                }
-                VStack(alignment: .leading, spacing: 16) {
-                    if let letter { TVShowing(letter: letter) }
-                    if let letter, shown.isEmpty {
-                        TVEmptyView(title: LetterFilterCopy.empty(noun: "artists", letter: letter), line: nil, symbol: "person.2")
+            // Round 47 A3 (D730): the grid stays whole; a letter scrolls to its first artist and gives it focus.
+            ScrollViewReader { proxy in
+                HStack(alignment: .top, spacing: 24) {
+                    TVLetterRail { letter in
+                        guard let id = TVLetterRule.artistFocus(letter, in: artists, name: { $0.name })?.id else { return }
+                        proxy.scrollTo(id, anchor: .top)
+                        // The card is laid out by the scroll; focus follows on the next turn of the run loop.
+                        DispatchQueue.main.async { focused = id }
                     }
                     ScrollView {
                         LazyVGrid(columns: Array(repeating: GridItem(.fixed(220), spacing: 40), count: 7),
                                   alignment: .leading, spacing: 48) {
-                            ForEach(shown, id: \.id) { artist in
-                                TVArtistCard(artist: artist).focused($focused, equals: artist.id)
+                            ForEach(artists, id: \.id) { artist in
+                                TVArtistCard(artist: artist).focused($focused, equals: artist.id).id(artist.id)
                             }
                         }
                         .padding(.vertical, 40)
                     }
+                    .focusSection()
                 }
-                .focusSection()
+                .padding(.horizontal, 60)
             }
-            .padding(.horizontal, 60)
         }
         .navigationTitle(TVBrowseCopy.artists)
         .accessibilityIdentifier("tv-artists")
-    }
-}
-
-/// Fix round 1 (M3): a later page that couldn't be read says so at the end of the list, with Try Again.
-private struct TVMoreFailed<Item: Sendable>: View {
-    let window: TVPagedWindow<Item>
-
-    var body: some View {
-        if window.moreFailed {
-            VStack(spacing: 16) {
-                Label(TVBrowseCopy.unreachableTitle, systemImage: "wifi.exclamationmark")
-                Button(TVBrowseCopy.tryAgain) { Task { await window.more() } }
-                    .accessibilityIdentifier("tv-more-try-again")
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 24)
-        }
     }
 }
