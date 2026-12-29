@@ -84,7 +84,8 @@ import Testing
         #expect(list.entries.map(\.item) == [.discover, .jumpBackIn, .recentlyAdded, .mostPlayed, .favourites,
                                              .downloaded, .randomAlbums, .madeForYou, .playlists, .genres])
         #expect(car.visibleHomeSections(phone: phone, offline: false, hasListenBrainzToken: true, discoverSetUp: true)
-                == [.discover, .jumpBackIn, .recentlyAdded, .mostPlayed, .favourites, .randomAlbums, .madeForYou, .playlists])
+                == [.jumpBackIn, .discover, .recentlyAdded, .mostPlayed, .favourites, .randomAlbums, .madeForYou, .playlists],
+                "round 47 C2 (D740): Jump back in first while it's on")
     }
 
     /// Once changed, the car keeps its own list: the phone's changes don't move it.
@@ -122,6 +123,41 @@ import Testing
         #expect(partial.home?.entries.first == .init(item: .playlists, visible: true))
         #expect(partial.home?.entries.count == CarPlayHomeShelf.allCases.count, "an unknown shelf is dropped; missing shelves come back, hidden")
         #expect(partial.home?.entries.dropFirst().allSatisfy { !$0.visible } == true)
+    }
+
+    /// Round 47 C2 (owner item 4, Q3; D740): Jump back in always comes first on the car's Home while it is switched on,
+    /// whatever its place in the car's list or the phone's; the rest keep their order. Switched off, it isn't there;
+    /// offline it never is (D347). Settings shows it first too (`jumpBackInFirst`).
+    @Test func jumpBackInAlwaysFirstWhenOn() {
+        var car = CarPlayPreferences.defaultValue
+        var list = car.homeList(following: LayoutPreferences.defaultValue.home)
+        list.moveDown(.jumpBackIn)
+        list.moveDown(.jumpBackIn)
+        list.moveDown(.jumpBackIn)
+        car.home = list
+        #expect(car.home?.entries.first?.item != .jumpBackIn)
+        #expect(car.visibleHomeSections(phone: .defaultValue, offline: false, hasListenBrainzToken: true, discoverSetUp: true)
+                == [.jumpBackIn, .madeForYou, .recentlyAdded, .mostPlayed, .discover])
+        #expect(list.jumpBackInFirst.entries.map(\.item) == [.jumpBackIn] + list.entries.map(\.item).filter { $0 != .jumpBackIn })
+        #expect(list.jumpBackInFirst.jumpBackInFirst == list.jumpBackInFirst)
+        // Following the phone, with the phone's Jump back in further down.
+        var phone = LayoutPreferences.defaultValue
+        phone.home.moveDown(.jumpBackIn)
+        phone.home.moveDown(.jumpBackIn)
+        phone.home.moveDown(.jumpBackIn)
+        let following = CarPlayPreferences.defaultValue
+        #expect(following.visibleHomeSections(phone: phone, offline: false, hasListenBrainzToken: true, discoverSetUp: true)
+                    .first == .jumpBackIn)
+        // Off: not there.
+        list.set(.jumpBackIn, visible: false, keepingOneOf: [])
+        car.home = list
+        #expect(!car.visibleHomeSections(phone: .defaultValue, offline: false, hasListenBrainzToken: true, discoverSetUp: true)
+                    .contains(.jumpBackIn))
+        // Offline: not there either.
+        list.set(.jumpBackIn, visible: true, keepingOneOf: [])
+        car.home = list
+        #expect(!car.visibleHomeSections(phone: .defaultValue, offline: true, hasListenBrainzToken: true, discoverSetUp: true)
+                    .contains(.jumpBackIn))
     }
 
     /// Discover is a choice only while Aurral is set up; a saved Discover without it shows Playlists.

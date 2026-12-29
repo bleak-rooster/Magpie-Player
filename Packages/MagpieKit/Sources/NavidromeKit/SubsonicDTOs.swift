@@ -117,6 +117,8 @@ struct SubsonicAlbum: Decodable {
     /// OpenSubsonic: the original release's date (round 15 C4 fix, the phone's year order).
     struct ItemDate: Decodable { let year: Int? }
     let originalReleaseDate: ItemDate?
+    /// Round 47 C2 (D739): OpenSubsonic: when the user last played it (Jump back in's time order).
+    let played: String?
 }
 
 struct SubsonicArtist: Decodable {

@@ -686,7 +686,8 @@ final class FakeCarInterface: CarPlayInterface {
         #expect(model.preferences.layout == saved.layout)
         controller.setAvailability(CarPlaySceneDelegate.availability(model))
         #expect(await eventually {
-            FakeCarInterface.headers(self.shown(car, controller, tab: 0)) == ["Most played", "Jump back in", "Recently added"]
+            // Round 47 C2 (Q3; D740): Jump back in first while it's on; Most played still ahead of Recently added.
+            FakeCarInterface.headers(self.shown(car, controller, tab: 0)) == ["Jump back in", "Most played", "Recently added"]
         })
         #expect(FakeCarInterface.texts(car.tab(1)).first == "Downloads")
     }
