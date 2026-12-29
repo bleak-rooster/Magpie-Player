@@ -74,6 +74,10 @@ import Observation
     @ObservationIgnored private var suspended = false
     /// Round 47 A2: `recover` asked for a fresh read: the old window's rows don't count as holding any offset.
     @ObservationIgnored private var mustRead = false
+    /// Round 47 A4 (A2 re-review m1; D728): the window's start when it opened at a letter alone because the page before
+    /// came back short (the list shrank above it). Reading it again would come back short again, so a jump to a row of
+    /// this window's first page lands with no read (`tooNearTheTop`). Any new window forgets it.
+    @ObservationIgnored private var shortLeadStart: Int?
 
     /// A read before the window answered fewer rows than lie between it and the window (fix round 1, M1).
     public struct ShortRead: Error, Equatable, Sendable {}
@@ -98,6 +102,7 @@ import Observation
         jumping = nil
         loadingMore = false; loadingEarlier = false   // fix round 1 (M2): a read for the old window can't block the next
         moreFailure = nil; earlierFailure = nil   // A3 fix round 1 (I1): starting over leaves no failure nothing can clear
+        shortLeadStart = nil
         phase = .loading; failure = nil
         do {
             let page = try await read(0)
@@ -119,10 +124,12 @@ import Observation
     @discardableResult
     public func jump(to letter: String) -> Task<Void, Never> {
         mustRead = false   // A2 fix round 1 (M1): a newer jump replaces a recover's forced read
-        return jump(to: letter, forced: false)
+        return begin(letter)
     }
 
-    private func jump(to letter: String, forced: Bool) -> Task<Void, Never> {
+    /// The jump itself, for `jump(to:)` and `recover(at:)` (which differ only in `mustRead`). Round 47 A4 (A2 re-review
+    /// m3): the unused `forced` parameter is gone.
+    private func begin(_ letter: String) -> Task<Void, Never> {
         token += 1
         let mine = token
         jumpTask?.cancel(); jumpTask = nil
@@ -153,7 +160,7 @@ import Observation
     public func recover(at letter: String) -> Task<Void, Never> {
         cache.forgetStarts(for: letter)
         mustRead = true
-        return jump(to: letter, forced: true)
+        return begin(letter)
     }
 
     /// The next page forwards, when the last row appears. Not at the end, during a jump, or while one is reading.
@@ -272,22 +279,28 @@ import Observation
         if !mustRead, atEnd, phase == .loaded, offset >= windowEnd, !items.isEmpty, total == nil || windowEnd >= (total ?? 0) {
             return items.count - 1
         }
+        // A2 fix round 1 (D721's fallback): the page before the letter too, so the window opens a page above it. Round 47
+        // A4 (A2 re-review m2): both offsets are known, so the page before is asked for alongside the letter's (asked
+        // first), making a known letter about one round trip. A newer jump, a failed letter page or an empty one drops it.
+        let leadStart = max(0, offset - pageSize)
+        let leadRead: Task<LetterPage<Item>?, Never>? = leadPage && offset > 0
+            ? Task { try? await self.read(leadStart) } : nil
+        defer { leadRead?.cancel() }
         let page = try await read(offset)
         guard mine == token, !Task.isCancelled else { return nil }
         if page.items.isEmpty, offset > 0 {
             return try await reachLast(total: page.total ?? max(offset, 1), mine)
         }
-        guard leadPage, offset > 0, let first = page.items.first else {
+        guard let leadRead, let first = page.items.first else {
             restart(with: page, at: offset)
             return items.isEmpty ? nil : 0
         }
-        // A2 fix round 1 (D721's fallback): the page before the letter too, so the window opens a page above it.
-        let leadStart = max(0, offset - pageSize)
-        let lead = try? await read(leadStart)
+        let lead = await leadRead.value
         guard mine == token, !Task.isCancelled else { return nil }
         let gap = offset - leadStart
         guard let lead, lead.items.count >= gap else {   // it failed, or the list shrank: the letter's page alone
             restart(with: page, at: offset)
+            if lead != nil { shortLeadStart = offset }   // A4 (m1): short; a second tap of the letter lands, no read
             return items.isEmpty ? nil : 0
         }
         restart(with: LetterPage(items: Array(lead.items.prefix(gap)) + page.items, next: page.next, end: page.end,
@@ -297,8 +310,9 @@ import Observation
 
     /// With the lead page, a held row in the window's first page (and the window not at the list's top) has too little
     /// above it: the jump opens a fresh window a page above it instead, so nothing is read above the rows on screen.
+    /// Round 47 A4 (m1): not in a window that opened at its letter because the page before came back short.
     private func tooNearTheTop(_ index: Int) -> Bool {
-        leadPage && !atStart && index < pageSize
+        leadPage && !atStart && index < pageSize && windowStart != shortLeadStart
     }
 
     /// The last page (the window already holds it when it reaches the end).
@@ -340,6 +354,7 @@ import Observation
     private func restart(with page: LetterPage<Item>, at offset: Int) {
         generation += 1
         mustRead = false
+        shortLeadStart = nil
         loadingMore = false; loadingEarlier = false
         moreFailure = nil; earlierFailure = nil
         prepended = nil
