@@ -56,6 +56,16 @@ What the TV build carries (`scripts/check-release.sh` archives it unsigned and c
 
 Not certain: whether Xcode's automatic signing needs a registered Apple TV for the archive-time profile (it does for the phone's CarPlay build); `--sign-at-export` is the way round it. The TV app has no privacy manifest of its own yet (the phone's is `App/PrivacyInfo.xcprivacy`); if App Store Connect emails about required-reason APIs after the upload, it is that.
 
+## Build 46, and Apple TV build 11: what to try
+
+Round 47 (owner, 2026-12-29). iPhone, iPad, CarPlay and Apple TV.
+- **Letters jump and you can scroll on**: tap or drag along the A–Z bar in Artists, Albums, Songs, Playlists, Genres › All genres or Downloads. The list moves to that letter with its header at the top, and you can scroll up into the letters before it and down into the ones after; there's no Show all any more.
+- **Other alphabets**: names in Cyrillic, Chinese and other scripts sit after Z under a globe; the globe at the bottom of the bar takes you there.
+- **Scrolling up in Songs and Albums**: from a letter, swipe up quickly past "Loading earlier…". The list jumps back by one page as the earlier items arrive (if you stop at the top first, it keeps your place). Please tell us if that bothers you.
+- **Apple TV**: the letter rail ends with the same globe; a letter takes you to its first item with focus on it, and you can move up or down from there. Show all is gone.
+- **CarPlay lists reach their end**: open a long list in the car (Albums, Artists, a big playlist, Search). Every page shows at most ten rows and ends with More…, even in a car that used to stop scrolling at ten.
+- **Jump back in in the car**: play a playlist, a flow or an album (on the phone or in the car), then look at the car's Home. Jump back in comes first with up to 6 items, each as you played it: the playlist itself, not its albums. Settings › CarPlay has the switch at the top. If Home has more shelves than fit, its last row is More….
+
 ## Build 45: what to try
 
 Round 46 (owner, 2026-12-28). iPhone and iPad only; the Apple TV stays on build 10.

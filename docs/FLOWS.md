@@ -259,7 +259,7 @@ Round 24: a recent search's whole row is the button, and the Recent list refresh
 (D226). Library › Artists, Albums and Songs each have their own search field that searches only that kind with
 `search3` (no new route; offline, the offline catalogue's filter); while it holds a query the A–Z bar goes, and
 clearing returns to the same place (D224). Long A–Z lists (over 25, bar shown) have a header per letter run, and a
-letter jump lands on its header (D225). **Round 44 (D696–D701): a letter on the A–Z bar no longer scrolls; it filters.** Library ›
+letter jump lands on its header (D225). **Round 44 (D696–D701, replaced by round 47 below): a letter on the A–Z bar no longer scrolls; it filters.** Library ›
 Artists, Albums (both cover sizes), Songs, Playlists and Genres › All genres, Downloads › Albums, Artists, Playlists and
 Songs (also offline), and the Apple TV rail show only the items filed under the chosen letter ("#": numbers and symbols,
 both runs), with the filing rule the headers already use; the bar marks the letter (bold, a capsule, selected for
@@ -275,6 +275,23 @@ and never reaches a Magpie server's 1,200 a minute**), so a known letter is one 
 scroll, stopping at the letter's end, with "Loading B…" meanwhile, never the previous letter's rows. A letter with nothing
 says "No artists starting with Q" with Show all. Letter headers are not drawn inside a filtered list. Grouped genres, the
 car (letter groups, D64) and Songs in Aurral only (no bar) are unchanged. Before round 44 a letter jump follows the server's own A–Z order, so albums it files out of ours (a leading "¡" or bracket, a sort tag) never send the jump to "#" or an earlier letter (D425; one case after a past-Z "#" name is open); the filter keeps that order for a letter's range. The bar maps a touch from its fixed slots (D424). The list's scroll indicator runs just left of the bar and can be held and dragged to scroll fast (D427). Playlists › All shows who made someone else's playlist (D223).
+
+Round 47 (owner, 2026-12-29; D718–D731): **a letter on the A–Z bar jumps into the whole list again; nothing is filtered**,
+on the phone and the Apple TV. The bar is "#", A–Z and a globe after Z for names in other alphabets (Cyrillic, Chinese,
+Japanese, Korean, Greek…), read "Other alphabets"; the bottom run of such names has its own header, the globe and "Other
+alphabets" (only the trailing run of past-Z names goes there, D719). In Artists, Playlists, All genres, Downloads and the
+offline lists, a letter scrolls its header to the top and checks it landed (at most three tries, D727). In Songs and
+Albums a letter opens the list at that letter's first item, with the page before it already there, so the list stays
+still once it lands (the letter's page and the page before are asked for together, about one round trip for a known
+letter, D728); a small "Loading B…" line shows over the list while a far letter is read, and if it can't be read the list
+stays put and the line offers Try again (VoiceOver hears the failure once). Scrolling up reaches "Loading earlier
+songs…" (or albums) and the items before arrive above: if you stopped at the top the list keeps your place; if you were
+still swiping it shows the start of the page that arrived, one page back (SwiftUI moves the rows when rows arrive above,
+and a put-back would cut off your swipe). Scrolling down reads on; a read that fails at either end says so with Try
+again. Show all, the "Showing B" bar and tapping a letter again to clear are gone. Opening an item and coming back keeps
+the list where it was; a search typed at the top still covers the list. On the Apple TV the rail ends with the same
+globe; a letter opens the list at its first item with focus on it, moving focus up reads the earlier pages and down reads
+on (D729–D731).
 Round 26 (D256–D269): Settings' **In your library only, for artists in Lidarr** is gone (round 25 reverted). For an
 artist Lidarr has (monitored or not, or a find you kept; not a find still on trial), both artist pages show **Top
 songs**: up to five songs you already have, picked from Aurral's list, then ListenBrainz's, then the library's
@@ -572,6 +589,16 @@ never your own or one with no known owner. The car opens a flow from Discover's 
 
 Round 30 (D399): the car's Now Playing buttons, left to right: shuffle, Favourite (Keep, for a find), repeat. Seeks
 from the car's scrubber hold until they land, as on the phone (§3c).
+
+Round 47 (owner, 2026-12-29; D732–D743, D740a): **every car list reaches its end.** A page holds at most ten rows,
+whatever the car reports (some cars report more and then won't scroll past ten), and ends with "More…"; a list already
+on screen is laid out again when the car's limits change. Search ends with "More results…" when its results don't fit.
+**Jump back in comes first on the car's Home** while switched on (Settings › CarPlay, a row at the top of the list that
+scrolls with it), up to 6 items, each shown as it was played: a playlist, a flow or an Aurral playlist played from a
+playlist shows as that playlist, not the albums in it; an album played as an album shows as the album. The phone's Jump
+back in shelf and the quick grid use the same played lately (one list for phone and car, read from the server's played
+albums and the plays made here). Home never drops a shelf: when the others don't each fit a tile within ten rows, Home's
+last row is "More…" ("N more shelves") opening the rest as "More on Home".
 
 ### j. Safety layers
 - **Allow-changes switch.** Off by default and stored per Lidarr instance in UserDefaults (`magpie.lidarr.writesEnabled.<scope>`, where scope is a hash of the address and API key). It is reset on connect, disconnect and sign-out, so a new Lidarr always starts off.
