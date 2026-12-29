@@ -20,17 +20,11 @@ struct GenresView: View {
     @State private var creatingGroup = false
     /// Round 30 D fix round 1 (I1): the made group Edit's Delete asks about.
     @State private var deleting: GenreGroup?
-    /// Round 44 L1 (owner, 2026-12-21; D696): All genres shows one letter alone; nil is every genre.
-    @State private var letter: String?
     @Environment(\.dynamicTypeSize) private var typeSize
     private let themed = Themed()
 
     var body: some View {
         let indexSections = indexSections, indexIds = indexIds   // once per update
-        let filtering = model.preferences.genres.mode == .all && !editing
-        let activeLetter = filtering ? letter : nil
-        let shownGenres = (genres.value ?? []).isEmpty ? [] : LetterFilteredList.shown(genres.value ?? [], letter: activeLetter, sections: indexSections)
-        ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: Tokens.Spacing.l) {
                 Picker("Show", selection: mode) {
@@ -51,35 +45,16 @@ struct GenresView: View {
                     }
                 } else {
                     LoadableView(state: genres, retry: load) { genres in
-                        if genres.isEmpty { empty } else {
-                            if let activeLetter, shownGenres.isEmpty {
-                                LetterFilterPlaceholder(kind: .empty, letter: activeLetter, noun: "genres") { letter = nil }
-                            }
-                            allList(shownGenres, sections: activeLetter == nil ? indexSections : [])
-                        }
+                        if genres.isEmpty { empty } else { allList(genres, sections: indexSections) }
                     }
                 }
             }
             .padding(.vertical, Tokens.Spacing.l)
         }
-        // P2: over All genres, or the groups list; not while editing.
-        .id(activeLetter ?? "all")
-        .letterIndex(available: Set(indexSections.map(\.key)), hidden: editing || indexSections.isEmpty,
-                     selected: activeLetter,
-                     filter: filtering ? LetterFilterConfig(noun: "genres", count: { shownGenres.count }, clear: { letter = nil }) : nil) { letter in
-            if filtering { self.letter = letter; return }   // D696: All genres filters; Grouped keeps its own order
-            guard let target = LetterIndex.target(letter, in: indexSections),
-                  indexIds.indices.contains(target.range.lowerBound) else { return }
-            // Round 24 (D225): All genres has letter headers; a jump lands on the header (grouped has none: the
-            // groups keep their own order, not A–Z).
-            let headed = model.preferences.genres.mode == .all ? indexSections : []
-            withAnimation(nil) {
-                proxy.scrollToLetter(index: target.range.lowerBound, sections: headed, itemCount: indexIds.count) {
-                    indexIds[$0]
-                }
-            }
-        }
-        }
+        // P2: over All genres, or the groups list; not while editing. Round 24 (D225): All genres has letter headers; a
+        // jump lands on the header (grouped has none: the groups keep their own order, not A–Z). Round 47 A2 (D722,
+        // D725): All genres jumps in the whole list again (D696's filter is gone) and checks it landed.
+        .letterIndex(sections: indexSections, hidden: editing, headed: model.preferences.genres.mode == .all) { indexIds[$0] }
         .refreshable {
             await RefreshSafety.run {   // Round 13 Z2
                 if model.isOffline { await model.checkReachability() }
@@ -132,7 +107,11 @@ struct GenresView: View {
     private var indexIds: [String] {
         model.preferences.genres.mode == .grouped ? (sections.value ?? []).map(\.group.id) : (genres.value ?? []).map(\.name)
     }
-    private var indexSections: [LetterIndex.Section] { LetterIndex.sections(indexNames) { $0 } }
+    /// Round 47 A2 (D723): All genres' bottom run of names in other alphabets is its own mark ("~"); the groups keep
+    /// their own order, so they aren't split.
+    private var indexSections: [LetterIndex.Section] {
+        LetterIndex.sections(indexNames, splitPastZ: model.preferences.genres.mode == .all) { $0 }
+    }
 
     private struct LoadKey: Hashable {
         let page: String
@@ -143,7 +122,6 @@ struct GenresView: View {
         Binding(get: { model.preferences.genres.mode },
                 set: { new in
                     editing = false
-                    letter = nil
                     model.updatePreferences { $0.genres.mode = new }
                 })
     }

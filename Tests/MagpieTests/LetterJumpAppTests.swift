@@ -91,7 +91,9 @@ private func ok(_ body: String = "") -> Data {
     private func host(_ content: some View, model: AppModel, driver: LetterIndexDriver)
         async throws -> (UIWindow, LetterFrames) {
         let frames = LetterFrames()
-        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        // Round 47 A2 fix round 1: the scene on screen (another test may leave a second window's scene in the background).
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let scene = try #require(scenes.first { $0.activationState == .foregroundActive } ?? scenes.first)
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
         let root = NavigationStack { content }
@@ -126,9 +128,11 @@ private func ok(_ body: String = "") -> Data {
         #expect(cache.starts[13] == 13 + 12 * 12, "M starts after 13 numbers and A to L: \(cache.starts[13] ?? -1)")
         let before = pageReads()
         await touch("M", driver)
-        #expect(await eventually(10) { self.pageReads() - before == 1 }, "one page read for a known start")
+        // Round 47 A2 fix round 1 (D721's fallback): the letter's page and the one before it (the window opens a page above
+        // the letter, so nothing is read above the rows once it has landed).
+        #expect(await eventually(10) { self.pageReads() - before == 2 }, "two page reads for a known start")
         await touch("H", driver)
-        #expect(await eventually(10) { self.pageReads() - before == 2 }, "and one more for the next letter")
+        #expect(await eventually(10) { self.pageReads() - before == 4 }, "and two more for the next letter")
     }
 
     /// The page reads of Songs so far (a page is 100 rows; a seek reads one).
@@ -144,4 +148,11 @@ private func ok(_ body: String = "") -> Data {
 /// Header frames on screen, by id.
 @MainActor final class LetterFrames {
     var frames: [String: CGRect] = [:]
+    /// Round 47 A2 fix round 1: when each id was first reported on screen in the top quarter of the window.
+    var firstAtTop: [String: Date] = [:]
+
+    func report(_ id: String, _ frame: CGRect) {
+        frames[id] = frame
+        if !frame.isNull, frame.minY > 0, frame.minY < 874 / 4, firstAtTop[id] == nil { firstAtTop[id] = Date() }
+    }
 }

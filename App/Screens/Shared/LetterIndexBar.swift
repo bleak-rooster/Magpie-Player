@@ -8,7 +8,12 @@ import SwiftUI
 /// Touch or drag picks the letter under the finger, with a selection tick on each change, and shows it large in the
 /// middle of the screen until shortly after the finger lifts (round 11 R2, `LetterBubble`). VoiceOver reads it as one
 /// adjustable "Letter index" (swipe up or down moves through the letters that have items). It steps aside at
-/// accessibility text sizes, and when the screen is too short for 27 letters (D15); the list stays usable.
+/// accessibility text sizes, and when the screen is too short for its 28 marks (D15); the list stays usable.
+///
+/// Round 47 A2 (owner, 2026-12-29: "the albums and artists that are spelt with cyrillic or chinese characters appear
+/// below Z but do not have an emblem to click"; D724): after Z a globe ("~", `LetterIndex.otherAlphabets`), read "Other
+/// alphabets", goes to the names in other alphabets at the bottom of the list. A letter jumps again (D719): nothing is
+/// selected, nothing to clear (D696's capsule, tap-again-to-clear and settle announcement are gone, D720).
 ///
 /// Round 30 F (owner, 2026-11-30; D424, hardening): a touch picks the letter from where it is in the bar's own frame,
 /// the frame the drag reports in. The slots are fixed (`padding`, then `minSlot` a letter), so nothing is measured. The
@@ -23,15 +28,9 @@ struct LetterIndexBar: View {
     var bubble: LetterBubbleState?
     /// Round 32 I1 (D446): each letter's slot, 13 pt but on a tall regular-width window (`slot(width:height:)`).
     var slot: CGFloat = LetterIndexBar.minSlot
-    /// Round 44 L1 (owner, 2026-12-21; D696): the letter the list is filtered to: bold, in a capsule and read as
-    /// selected (never colour alone). A touch that starts on it and lifts there clears the filter (`onClear`); a drag
-    /// that moves on to another letter filters to that one instead.
-    var selected: String?
-    var onClear: (() -> Void)?
-    /// The letter the finger settled on (lifted, or a VoiceOver swipe): announced once (D696).
-    var onSettle: ((String) -> Void)?
     @State private var current: String?
-    @State private var pendingClear = false
+    /// The last mark VoiceOver's adjusting moved to (its value), kept after the move so the next swipe goes on from it.
+    @State private var adjusted: String?
     #if DEBUG
     @Environment(\.letterIndexDriver) private var driver
     #endif
@@ -41,9 +40,23 @@ struct LetterIndexBar: View {
     nonisolated static let minSlot: CGFloat = 13
     /// The bar's padding above the first letter and below the last (part of its touch area).
     nonisolated static let padding: CGFloat = 8
-    nonisolated static let letters = LetterIndex.letters
+    /// Round 47 A2 (D724): "#", A–Z and the globe ("~").
+    nonisolated static let letters = LetterIndex.barLetters
 
-    /// D424: the bar's height, 27 fixed slots and the padding: the frame its drag reports in.
+    /// What VoiceOver says for a mark: "Numbers and symbols", "Other alphabets", or the letter itself.
+    nonisolated static func spoken(_ mark: String) -> String {
+        switch mark {
+        case "#": "Numbers and symbols"
+        case LetterIndex.otherAlphabets: "Other alphabets"
+        default: mark
+        }
+    }
+
+    /// The globe's SF Symbol (Round 47, per the owner's Q1).
+    nonisolated static let otherAlphabetsSymbol = "globe"
+
+    /// D424: the bar's height, 28 fixed slots (Round 47: 27 before the globe) and the padding: the frame its drag
+    /// reports in.
     nonisolated static let barHeight = minSlot * CGFloat(letters.count) + 2 * padding
 
     /// Round 32 I1 (owner, 2026-12-06; §6, D446): the largest slot a tall regular-width window gives a letter.
@@ -61,10 +74,10 @@ struct LetterIndexBar: View {
         return min(maxSlot, max(minSlot, grown))
     }
 
-    /// The bar's height at `slot`: 27 slots and the padding (D424's `barHeight` at 13 pt).
+    /// The bar's height at `slot`: 28 slots and the padding (D424's `barHeight` at 13 pt).
     nonisolated static func barHeight(slot: CGFloat) -> CGFloat { slot * CGFloat(letters.count) + 2 * padding }
 
-    /// The height 27 letters need, with the bar's padding.
+    /// The height the 28 marks need, with the bar's padding.
     static let neededHeight = barHeight
 
     var body: some View {
@@ -75,11 +88,16 @@ struct LetterIndexBar: View {
         let p = themed.palette
         return VStack(spacing: 0) {
             ForEach(Self.letters, id: \.self) { letter in
-                Text(letter)
-                    .font(.system(size: Self.fontSize(slot: slot), weight: letter == selected ? .black : .semibold))
-                    .foregroundStyle(available.contains(letter) ? p.accentInkColor : p.ink2Color.opacity(0.5))
-                    .frame(width: 24, height: slot)
-                    .background { if letter == selected { Capsule().fill(p.accentInkColor.opacity(0.18)) } }
+                Group {
+                    if letter == LetterIndex.otherAlphabets {
+                        Image(systemName: Self.otherAlphabetsSymbol)
+                    } else {
+                        Text(letter)
+                    }
+                }
+                .font(.system(size: Self.fontSize(slot: slot), weight: .semibold))
+                .foregroundStyle(available.contains(letter) ? p.accentInkColor : p.ink2Color.opacity(0.5))
+                .frame(width: 24, height: slot)
             }
         }
         .padding(.vertical, Self.padding)
@@ -88,24 +106,24 @@ struct LetterIndexBar: View {
         // D424: the location is in this frame (padding included), the one `letter(atBarY:)` maps.
         .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .local)
             .onChanged { touch(atBarY: $0.location.y) }
-            // Round 44 L1 (D696): the letter under the finger where it lifts is the one the list settles on.
             .onEnded { touch(atBarY: $0.location.y); lift() })
         // A tick per letter, not when the finger lifts (`current` back to nil).
         .sensoryFeedback(.selection, trigger: current) { _, new in new != nil }
         .accessibilityElement()
         .accessibilityLabel("Letter index")
-        .accessibilityValue(current ?? selected ?? "")
-        .accessibilityAddTraits(selected == nil ? [] : .isSelected)
+        .accessibilityValue((current ?? adjusted).map(Self.spoken) ?? "")
         .accessibilityAdjustableAction { direction in
             let letters = Self.letters.filter(available.contains)
             guard !letters.isEmpty else { return }
-            let i = current.flatMap(letters.firstIndex(of:))
+            let i = (current ?? adjusted).flatMap(letters.firstIndex(of:))
+            let next: String
             switch direction {
-            case .increment: pick(letters[i.map { min($0 + 1, letters.count - 1) } ?? 0])
-            case .decrement: pick(letters[i.map { max($0 - 1, 0) } ?? 0])
-            @unknown default: break
+            case .increment: next = letters[i.map { min($0 + 1, letters.count - 1) } ?? 0]
+            case .decrement: next = letters[i.map { max($0 - 1, 0) } ?? 0]
+            @unknown default: return
             }
-            if let current { onSettle?(current) }
+            adjusted = next
+            onSelect(next)
         }
         .accessibilityIdentifier("letter-index")
         #if DEBUG
@@ -120,22 +138,14 @@ struct LetterIndexBar: View {
     /// A finger at `y` in the bar's frame: its letter, a tick and the bubble.
     private func touch(atBarY y: CGFloat) {
         guard let letter = Self.letter(atBarY: y, slot: slot) else { return }
-        // Round 44 L1 (D696): a touch that starts on the chosen letter waits: lifting there clears the filter, moving
-        // on picks the other letter.
-        if current == nil { pendingClear = letter == selected }
-        else if letter != current { pendingClear = false }
-        if pendingClear { current = letter } else { pick(letter) }
+        pick(letter)
         bubble?.dragged(to: letter)
     }
 
     private func lift() {
-        let settled = current
-        let clearing = pendingClear
-        pendingClear = false
+        if let current { adjusted = current }
         current = nil
         bubble?.released()
-        guard let settled else { return }
-        if clearing { onClear?() } else { onSettle?(settled) }
     }
 
     private func pick(_ letter: String) {
@@ -179,7 +189,7 @@ struct LetterIndexBar: View {
         lift = nil
     }
 
-    /// Round 44 L1 (D696): a finger dragged through `ys` in the bar's frame, then lifted: each letter replaces the last.
+    /// A finger dragged through `ys` in the bar's frame, then lifted: each letter replaces the last (the latest wins).
     func drag(atBarYs ys: [CGFloat]) {
         for y in ys { touch?(y) }
         lift?()
@@ -208,68 +218,84 @@ extension EnvironmentValues {
 }
 
 extension View {
-    /// The letter index along the right edge, over this scroll view, which keeps its rows clear of it.
-    ///
-    /// Round 44 L1 (owner, 2026-12-21; D696): with `filter`, a letter shows only that letter: `selected` marks it on the
-    /// bar, the "Showing B · Show all" bar sits above the list, and tapping the chosen letter again, or Show all, clears.
-    func letterIndex(available: Set<String>, hidden: Bool = false, selected: String? = nil,
-                     filter: LetterFilterConfig? = nil,
-                     onSelect: @escaping (String) -> Void) -> some View {
-        modifier(LetterIndexOverlay(available: available, hidden: hidden, selected: selected, filter: filter,
-                                    onSelect: onSelect))
+    /// The letter index along the right edge, over this scroll view, which keeps its rows clear of it. `onSelect` takes
+    /// each letter the finger reaches (a server-paged list jumps its window, `LetterWindow`).
+    func letterIndex(available: Set<String>, hidden: Bool = false, onSelect: @escaping (String) -> Void) -> some View {
+        modifier(LetterIndexOverlay(available: available, hidden: hidden, jump: nil, onSelect: onSelect))
+    }
+
+    /// Round 47 A2 (owner, 2026-12-29; D722, D725): the letter index over a list held whole in memory (`sections` of its
+    /// rows in order, `id(i)` the scroll id of row `i`). A letter scrolls to `LetterIndex.target`'s header (or row, with
+    /// no headers; `headed: false` for a list that never has them) and checks it landed (`LetterLanding`). Nothing is
+    /// filtered.
+    func letterIndex(sections: [LetterIndex.Section], hidden: Bool = false, headed: Bool = true,
+                     id: @escaping (Int) -> String) -> some View {
+        modifier(LetterIndexOverlay(available: Set(sections.map(\.key)), hidden: hidden || sections.isEmpty,
+                                    jump: LetterMemoryJump(sections: sections, headed: headed, id: id), onSelect: { _ in }))
+    }
+}
+
+/// Round 47 A2 (D722): what an in-memory list's letter jump needs.
+struct LetterMemoryJump {
+    let sections: [LetterIndex.Section]
+    let headed: Bool
+    let id: (Int) -> String
+
+    /// Where `letter` goes: its target run's header (when headers show), else the run's first row; nil when the list has
+    /// nothing to go to.
+    func destination(_ letter: String, barShown: Bool) -> (target: String, header: String?)? {
+        guard let target = LetterIndex.target(letter, in: sections), let count = sections.last?.range.upperBound,
+              (0..<count).contains(target.range.lowerBound) else { return nil }
+        let runs = headed ? LetterSectionHeader.runs(sections, itemCount: count, barShown: barShown) : []
+        switch LetterSectionHeader.scrollTarget(index: target.range.lowerBound, runs: runs) {
+        case .header(let header): return (header, header)
+        case .item(let i): return (id(i), nil)
+        }
     }
 }
 
 struct LetterIndexOverlay: ViewModifier {
     let available: Set<String>
     let hidden: Bool
-    let selected: String?
-    let filter: LetterFilterConfig?
+    let jump: LetterMemoryJump?
     let onSelect: (String) -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.letterIndexCovered) private var covered
-    /// Round 44 L1 fix round 1 (I1; D696): every tab's stack stays alive, so leaving for another tab ends the filter here.
-    /// Optional: a screen hosted without the tabs (tests) has none.
-    @Environment(TabNavigator.self) private var navigator: TabNavigator?
     @State private var size = CGSize(width: 0, height: CGFloat.infinity)
     @State private var bubble = LetterBubbleState()
+    /// Round 47 A2 (D722): where the headers and their first rows are, so a jump can check it landed.
+    @State private var landing = LetterLanding()
 
     /// D427: the bar's width and its trailing padding, so the scroll indicator runs beside the bar.
     static let indicatorInset: CGFloat = 24 + 2
 
-    /// The letter the finger settled on: said once, with the count when it is known (D696).
-    private func settle(_ letter: String) {
-        guard let filter else { return }
-        AccessibilityNotification.Announcement(
-            LetterFilterCopy.announcement(noun: filter.noun, letter: letter, count: filter.count())).post()
-    }
-
     func body(content: Content) -> some View {
-        // Hidden at accessibility sizes and when 27 letters don't fit (D15); then rows keep their full width too.
+        // Hidden at accessibility sizes and when the 28 marks don't fit (D15); then rows keep their full width too.
         // Round 32 I1 (D446): a tall regular-width list gives each letter a bigger slot; a phone keeps 13 pt.
         let slot = LetterIndexBar.slot(width: size.width, height: size.height)
         let shown = !hidden && !typeSize.isAccessibilitySize && size.height >= LetterIndexBar.barHeight(slot: slot)
-        content
-            .environment(\.letterIndexShown, shown)   // D225: the rows' letter headers follow the bar
-            .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
-            .contentMargins(.trailing, shown ? 14 : 0, for: .scrollContent)
-            // Round 30 F (owner, 2026-11-30; D427): the list's own scroll indicator, which thickens under a finger and
-            // drags the list fast, runs just left of the bar instead of under it, so both can be used.
-            .contentMargins(.trailing, shown ? Self.indicatorInset : 0, for: .scrollIndicators)
-            // Round 44 L1 (D696): over the list, never a row in it. A search covering the list ends the filter (D224). Set
-            // before the bar's overlay, so the bar keeps its place when this appears (a finger dragging on it must not
-            // find it moved).
-            .safeAreaInset(edge: .top, spacing: 0) {
-                if let filter, let selected, !covered { LetterFilterBar(letter: selected, config: filter) }
-            }
-            .overlay(alignment: .trailing) {
-                if shown, !covered {
-                    LetterIndexBar(available: available, onSelect: onSelect, bubble: bubble, slot: slot, selected: selected,
-                                   onClear: filter?.clear, onSettle: settle).padding(.trailing, 2)
+        ScrollViewReader { proxy in
+            content
+                .environment(\.letterIndexShown, shown)   // D225: the rows' letter headers follow the bar
+                .environment(\.letterLanding, landing)
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+                .contentMargins(.trailing, shown ? 14 : 0, for: .scrollContent)
+                // Round 30 F (owner, 2026-11-30; D427): the list's own scroll indicator, which thickens under a finger
+                // and drags the list fast, runs just left of the bar instead of under it, so both can be used.
+                .contentMargins(.trailing, shown ? Self.indicatorInset : 0, for: .scrollIndicators)
+                .overlay(alignment: .trailing) {
+                    if shown, !covered {
+                        LetterIndexBar(available: available, onSelect: { letter in
+                            if let jump {
+                                guard let place = jump.destination(letter, barShown: shown) else { return }
+                                landing.land(on: place.target, header: place.header, proxy: proxy)
+                            } else {
+                                onSelect(letter)
+                            }
+                        }, bubble: bubble, slot: slot).padding(.trailing, 2)
+                    }
                 }
-            }
-            .overlay { LetterBubble(state: bubble) }
-            .onChange(of: navigator?.tab) { if selected != nil { filter?.clear() } }
-            .onChange(of: covered) { _, nowCovered in if nowCovered, selected != nil { filter?.clear() } }
+                .overlay { LetterBubble(state: bubble) }
+        }
     }
 }

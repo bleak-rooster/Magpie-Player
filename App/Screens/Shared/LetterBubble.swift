@@ -1,5 +1,6 @@
 import DesignSystem
 import Observation
+import Search
 import SwiftUI
 
 /// While a finger is on the A–Z bar, the letter under it, large in the middle of the screen (round 11 R2); it fades out
@@ -42,7 +43,14 @@ struct LetterBubble: View {
     var body: some View {
         ZStack {
             if let letter = state.shown {
-                Text(letter)
+                // Round 47 A2 (D724): the globe for names in other alphabets, as on the bar.
+                Group {
+                    if letter == LetterIndex.otherAlphabets {
+                        Image(systemName: LetterIndexBar.otherAlphabetsSymbol)
+                    } else {
+                        Text(letter)
+                    }
+                }
                     .font(.system(size: 56, weight: .bold, design: theme.usesSerifDisplay ? .serif : .rounded))
                     .foregroundStyle(themed.palette.accentInkColor)
                     .frame(width: 96, height: 96)

@@ -78,9 +78,10 @@ private let loginJSON = Data(#"""
         #expect(await shown(model, completeOnly: true) == ["al-part"], "the album has grown on the server: 2 of 5")
     }
 
-    /// Round 44 L1 fix round 1 (M5; D696): a letter over Downloads › Albums filters the list the switch shows, with the
-    /// runs of that same list: with "Only complete albums" on, "A" keeps only the complete albums and "B" has none.
-    @Test func letterFilterFollowsTheCompleteOnlySwitch() async throws {
+    /// Round 44 L1 fix round 1 (M5; D696), Round 47 A2 (D722, D725): the letter index over Downloads › Albums runs over
+    /// the list the switch shows: with "Only complete albums" on, "A" jumps to the one complete album's row, and a letter
+    /// with nothing ("B") goes to the nearest one there is. Nothing is filtered: every album shown stays in the list.
+    @Test func letterIndexFollowsTheCompleteOnlySwitch() async throws {
         let model = try await signedIn()
         let whole = (1...2).map { Self.song("w\($0)", album: "al-whole", track: $0) }
         model.download(whole, reason: .album("al-whole"))
@@ -89,12 +90,14 @@ private let loginJSON = Data(#"""
         let catalog = await model.offlineCatalog
         for completeOnly in [false, true] {
             let albums = model.downloadedAlbums(in: catalog, completeOnly: completeOnly)
-            let sections = LetterIndex.sections(albums) { $0.name }
-            let a = LetterFilteredList.shown(albums, letter: "A", sections: sections).map(\.id)
-            #expect(a.sorted() == albums.map(\.id).sorted(), "every name starts with A")
-            #expect(a.count == (completeOnly ? 1 : 2))
-            #expect(LetterFilteredList.shown(albums, letter: "B", sections: sections).isEmpty)
-            #expect(LetterFilteredList.shown(albums, letter: nil, sections: sections).count == albums.count)
+            let sections = LetterIndex.sections(albums, splitPastZ: true) { $0.name }
+            #expect(albums.count == (completeOnly ? 1 : 2))
+            #expect(Set(sections.map(\.key)) == ["A"], "every name starts with A")
+            let jump = LetterMemoryJump(sections: sections, headed: true) { albums[$0].id }
+            // Under 25 albums there are no headers: the jump goes to the row itself.
+            #expect(jump.destination("A", barShown: true)?.target == albums.first?.id)
+            #expect(jump.destination("B", barShown: true)?.target == albums.first?.id, "the nearest letter there is")
+            #expect(sections.last?.range.upperBound == albums.count, "the whole list, nothing filtered")
         }
     }
 

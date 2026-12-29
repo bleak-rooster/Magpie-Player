@@ -54,6 +54,10 @@ import Observation
 
     public let pageSize: Int
     public let articles: [String]
+    /// Round 47 A2 fix round 1 (controller ruling I1; D721's fallback): a jump opens its window one page before the
+    /// letter (the phone's lists), so the letter's row has a page above it and nothing is read above the rows on screen
+    /// straight after a jump. Off by default (the Apple TV's window, D729–D731, is unchanged).
+    public let leadPage: Bool
     @ObservationIgnored private let cache: LetterPositionCache
     @ObservationIgnored private let name: (Item) -> String
     @ObservationIgnored private let id: (Item) -> String
@@ -68,14 +72,16 @@ import Observation
     /// Fix round 1 (I1): the first page read again by `resume`, kept apart from the jump so `load` never cancels itself.
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private var suspended = false
+    /// Round 47 A2: `recover` asked for a fresh read: the old window's rows don't count as holding any offset.
+    @ObservationIgnored private var mustRead = false
 
     /// A read before the window answered fewer rows than lie between it and the window (fix round 1, M1).
     public struct ShortRead: Error, Equatable, Sendable {}
 
     public init(pageSize: Int, articles: [String], cache: LetterPositionCache,
-                name: @escaping (Item) -> String, id: @escaping (Item) -> String,
+                name: @escaping (Item) -> String, id: @escaping (Item) -> String, leadPage: Bool = false,
                 read: @escaping (Int) async throws -> LetterPage<Item>) {
-        self.pageSize = max(1, pageSize); self.articles = articles; self.cache = cache
+        self.pageSize = max(1, pageSize); self.articles = articles; self.cache = cache; self.leadPage = leadPage
         self.name = name; self.id = id; self.read = read
         self.total = cache.key.total
     }
@@ -96,6 +102,7 @@ import Observation
         do {
             let page = try await read(0)
             guard gen == generation else { return }
+            mustRead = false
             apply(page, at: 0)
             phase = .loaded
             if !suspended { cache.scanAll() }
@@ -111,6 +118,11 @@ import Observation
     /// Jumps to `letter` ("#", "A"…"Z", "~"). A start already known and inside the window lands at once, with no read.
     @discardableResult
     public func jump(to letter: String) -> Task<Void, Never> {
+        mustRead = false   // A2 fix round 1 (M1): a newer jump replaces a recover's forced read
+        return jump(to: letter, forced: false)
+    }
+
+    private func jump(to letter: String, forced: Bool) -> Task<Void, Never> {
         token += 1
         let mine = token
         jumpTask?.cancel(); jumpTask = nil
@@ -121,7 +133,7 @@ import Observation
             return Task {}
         }
         let known = rank == 0 ? 0 : cache.starts[rank]
-        if let known, let index = held(known), !stale(index, rank: rank) {
+        if let known, let index = held(known), !stale(index, rank: rank), !tooNearTheTop(index) {
             jumping = nil
             land(on: index)
             return Task {}
@@ -130,6 +142,18 @@ import Observation
         let work = Task { await self.run(letter, rank: rank, mine) }
         jumpTask = work
         return work
+    }
+
+    /// Round 47 A2 (controller ruling, 2026-12-29): Try again after a read before the window came back short
+    /// (`ShortRead`: the list shrank under the window, so reading the same range again would come back short again, and a
+    /// plain jump to the top row's letter lands on the window's own row with no read). The letter's starts are found
+    /// again (once per cache, as D722) and the window restarts there with a read, so the list is never left stuck above
+    /// its first row.
+    @discardableResult
+    public func recover(at letter: String) -> Task<Void, Never> {
+        cache.forgetStarts(for: letter)
+        mustRead = true
+        return jump(to: letter, forced: true)
     }
 
     /// The next page forwards, when the last row appears. Not at the end, during a jump, or while one is reading.
@@ -196,6 +220,7 @@ import Observation
         jumpTask?.cancel(); jumpTask = nil
         loadTask?.cancel(); loadTask = nil
         jumping = nil
+        mustRead = false   // A2 fix round 1 (M1): a recover cut off by leaving forces nothing later
         loadingMore = false; loadingEarlier = false
         if phase == .loading { phase = .idle }
     }
@@ -218,11 +243,12 @@ import Observation
             let offset: Int?
             if rank == 0 { offset = 0 } else { offset = await cache.start(of: rank) }
             guard mine == token, !Task.isCancelled else { return }
-            guard let offset else { jumpFailure = URLError(.cannotFindHost); return }
+            guard let offset else { jumpFailure = URLError(.cannotFindHost); mustRead = false; return }
             let index: Int?
             do { index = try await reach(offset, mine) } catch {
                 guard mine == token, !Task.isCancelled else { return }
                 jumpFailure = error
+                mustRead = false   // A2 fix round 1 (M1): a failed recover forces nothing later
                 return
             }
             guard mine == token, !Task.isCancelled else { return }
@@ -242,8 +268,8 @@ import Observation
     private func reach(_ offset: Int, _ mine: Int) async throws -> Int? {
         let total = self.total
         if let total, offset >= total { return try await reachLast(total: total, mine) }
-        if let index = held(offset) { return index }
-        if atEnd, phase == .loaded, offset >= windowEnd, !items.isEmpty, total == nil || windowEnd >= (total ?? 0) {
+        if let index = held(offset), !tooNearTheTop(index) { return index }
+        if !mustRead, atEnd, phase == .loaded, offset >= windowEnd, !items.isEmpty, total == nil || windowEnd >= (total ?? 0) {
             return items.count - 1
         }
         let page = try await read(offset)
@@ -251,13 +277,33 @@ import Observation
         if page.items.isEmpty, offset > 0 {
             return try await reachLast(total: page.total ?? max(offset, 1), mine)
         }
-        restart(with: page, at: offset)
-        return items.isEmpty ? nil : 0
+        guard leadPage, offset > 0, let first = page.items.first else {
+            restart(with: page, at: offset)
+            return items.isEmpty ? nil : 0
+        }
+        // A2 fix round 1 (D721's fallback): the page before the letter too, so the window opens a page above it.
+        let leadStart = max(0, offset - pageSize)
+        let lead = try? await read(leadStart)
+        guard mine == token, !Task.isCancelled else { return nil }
+        let gap = offset - leadStart
+        guard let lead, lead.items.count >= gap else {   // it failed, or the list shrank: the letter's page alone
+            restart(with: page, at: offset)
+            return items.isEmpty ? nil : 0
+        }
+        restart(with: LetterPage(items: Array(lead.items.prefix(gap)) + page.items, next: page.next, end: page.end,
+                                 total: page.total ?? lead.total), at: leadStart)
+        return items.firstIndex { id($0) == id(first) } ?? 0
+    }
+
+    /// With the lead page, a held row in the window's first page (and the window not at the list's top) has too little
+    /// above it: the jump opens a fresh window a page above it instead, so nothing is read above the rows on screen.
+    private func tooNearTheTop(_ index: Int) -> Bool {
+        leadPage && !atStart && index < pageSize
     }
 
     /// The last page (the window already holds it when it reaches the end).
     private func reachLast(total: Int, _ mine: Int) async throws -> Int? {
-        if atEnd, phase == .loaded, !items.isEmpty, windowEnd >= total { return items.count - 1 }
+        if !mustRead, atEnd, phase == .loaded, !items.isEmpty, windowEnd >= total { return items.count - 1 }
         let start = max(0, total - pageSize)
         let page = try await read(start)
         guard mine == token, !Task.isCancelled else { return nil }
@@ -269,7 +315,7 @@ import Observation
 
     /// The index of `offset` among the held rows, when the window holds it.
     private func held(_ offset: Int) -> Int? {
-        guard phase == .loaded, offset >= windowStart, offset < windowEnd else { return nil }
+        guard !mustRead, phase == .loaded, offset >= windowStart, offset < windowEnd else { return nil }
         let index = offset - windowStart
         return index < items.count ? index : nil
     }
@@ -293,6 +339,7 @@ import Observation
 
     private func restart(with page: LetterPage<Item>, at offset: Int) {
         generation += 1
+        mustRead = false
         loadingMore = false; loadingEarlier = false
         moreFailure = nil; earlierFailure = nil
         prepended = nil
