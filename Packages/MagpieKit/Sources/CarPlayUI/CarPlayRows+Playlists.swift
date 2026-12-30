@@ -43,7 +43,7 @@ extension CarPlayRows {
 extension CarPlayRows {
     /// D300: the car's Playlists list with Settings › CarPlay › Flows with your playlists on: `playlists` (as All or
     /// Yours lists them) and `flows` (the Discover playlists Discover shows), each once, A to Z (ignoring case and
-    /// accents; `playlistBands` files them in D230's letter sections or groups). A flow's row names whose it is the way
+    /// accents; `playlistBands` files them in D745's letter sections). A flow's row names whose it is the way
     /// a playlist's does (`playlistBands`' `signedInUser` rule): its owner becomes `captions[id]` (another user's, as
     /// the app decided, D205) or else `signedInUser`, so the user's own flows name nobody whoever the server says made
     /// the playlist. A playlist that isn't a flow keeps its owner.

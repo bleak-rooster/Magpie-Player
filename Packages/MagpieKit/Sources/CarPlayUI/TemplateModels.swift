@@ -29,7 +29,7 @@ public enum CPDestination: Sendable, Hashable {
     case searchResults(query: String)
     /// The system search template (keyboard).
     case search
-    /// Round 12 (Y2): one group of a long list's letters screen ("A", "X–Z", "S (1 of 3)"), its rows built already.
+    /// Round 12 (Y2): one group of a long list's letters screen ("A", "X–Z"), its rows built already.
     case letterGroup(title: String, sections: [CPSectionModel])
     /// Round 13 (item 3): every song, on its five letter groups.
     case songs

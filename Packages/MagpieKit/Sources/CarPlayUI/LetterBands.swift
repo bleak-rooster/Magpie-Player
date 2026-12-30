@@ -7,7 +7,7 @@ import Search
 // list in letter sections, so CarPlay's letter scrubber still works inside it. A group over the car's item limit is split
 // into pages ("A–E (1 of 3)") on the same screen, so every song stays reachable within D12's depth. Round 48 (D746):
 // Artists and Albums no longer use the five groups (a whole list, or a row per letter, `lettered`); Songs keep them
-// because their letters are found by server seeks (D743's neighbours: the owner didn't name Songs).
+// because their letters are found by server seeks (the owner didn't name Songs).
 
 /// One of the five letter groups.
 public enum CPLetterBand: Int, CaseIterable, Sendable, Hashable {
