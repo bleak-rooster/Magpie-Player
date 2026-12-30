@@ -3,9 +3,9 @@ import MagpieCore
 import Testing
 @testable import CarPlayUI
 
-/// Round 13 items 3 and 4: Artists, Songs and Albums open on five letter groups (A–E, F–J, K–O, P–T, U–Z & #), each with
-/// its count; a group's list keeps CarPlay's letter scrubber. Albums start with Newest, and each letter's albums are
-/// newest first.
+/// Round 13 items 3 and 4: Songs open on five letter groups (A–E, F–J, K–O, P–T, U–Z & #), each with their count. Round 48
+/// (D746): Artists and Albums are a whole list, or a row per letter, instead (FullListsTests has the rules); Albums start
+/// with Newest, and each letter's albums are newest first.
 @Suite struct LetterBandsTests {
     static let bandTitles = ["A\u{2013}E", "F\u{2013}J", "K\u{2013}O", "P\u{2013}T", "U\u{2013}Z & #"]
 
@@ -24,28 +24,11 @@ import Testing
 
     // MARK: Item 3
 
-    /// Always five groups, even for a short list (the over-limit-only letters screen is gone), each with its count.
-    @Test func artistsOpenOnFiveGroupsWithCounts() throws {
-        let sections = CarPlayRows.artistBands(artists(["Abba", "Blur", "Cure", "Moby", "The Wombats", "2Pac"]))
-        #expect(sections.count == 1)
-        let rows = sections[0].rows
-        #expect(rows.map(\.title) == Self.bandTitles)
-        #expect(rows.map(\.detail) == ["3 artists", "No artists", "1 artist", "No artists", "2 artists"])
-        #expect(rows[1].action == .none, "an empty group can't be opened")
-        #expect(Set(rows.map(\.id)).count == 5)
-        let first = try #require(opened(rows[0]))
-        #expect(first.title == Self.bandTitles[0])
-        #expect(first.sections.map(\.header) == ["A", "B", "C"])
-        #expect(first.sections.map(\.indexTitle) == ["A", "B", "C"], "the group's list keeps the letter scrubber")
-        #expect(first.sections[0].rows[0].action == .open(.artist(id: "ar0", name: "Abba")))
-    }
-
-    /// "The Wombats" files under W (Navidrome's articles), and "#" comes last in U–Z & #.
-    @Test func theLastGroupHoldsUToZThenHash() throws {
-        let rows = CarPlayRows.artistBands(artists(["The Wombats", "2Pac", "Ultravox", "おやすみ"]))[0].rows
-        let last = try #require(opened(rows[4]))
-        #expect(last.sections.map(\.header) == ["U", "W", "#"])
-        #expect(last.sections[2].rows.map(\.title) == ["2Pac", "おやすみ"])
+    /// "The Wombats" files under W (Navidrome's articles), and "#" comes first, as the phone's index.
+    @Test func theWholeListFilesHashFirstAndTheArticleAway() {
+        let sections = CarPlayRows.artistBands(artists(["The Wombats", "2Pac", "Ultravox", "おやすみ"]))
+        #expect(sections.map(\.header) == ["#", "U", "W"])
+        #expect(sections[0].rows.map(\.title) == ["2Pac", "おやすみ"])
     }
 
     @Test func emptyListsSayNothingHere() {
@@ -54,38 +37,17 @@ import Testing
         #expect(CarPlayRows.songBands(CPSongIndex(total: 0, starts: [0, 0, 0, 0, 0, 0])) == CarPlayRows.state(.empty))
     }
 
-    /// A group over the car's item limit is split into pages ("A–E (1 of 3)", first to last), so every item stays
-    /// reachable within the depth (D12).
-    @Test func aGroupOverTheLimitIsPaged() throws {
-        let names = (0..<30).map { String(format: "B%02d", $0) } + ["Moby"]
-        let rows = CarPlayRows.artistBands(artists(names), maxItems: 12)[0].rows
-        #expect(rows.map(\.title) == ["A\u{2013}E (1 of 3)", "A\u{2013}E (2 of 3)", "A\u{2013}E (3 of 3)"] + Self.bandTitles.dropFirst())
-        #expect(rows[0].detail == "B00 to B11")
-        #expect(rows[2].detail == "B24 to B29")
-        let page = try #require(opened(rows[1]))
-        #expect(page.title == "A\u{2013}E (2 of 3)")
-        #expect(page.sections.flatMap(\.rows).count == 12)
-        #expect(Set(rows.map(\.id)).count == rows.count, "stable, distinct ids")
-    }
-
-    /// The group screen itself always fits the car's list: pages grow when there would be too many.
-    @Test func theGroupScreenNeverOverflows() {
-        let names = (0..<500).map { "Name \($0)" } + (0..<500).map { "Zed \($0)" }
-        let rows = CarPlayRows.artistBands(artists(names), maxItems: 6)[0].rows
-        #expect(rows.count <= 6)
-        #expect(rows.count >= 5)
-    }
-
     // MARK: Item 4: albums
 
-    /// Newest first: by year, then by when the server first listed it; every album, paged like a group.
+    /// Newest first: by year, then by when the server first listed it; every album, paged by the pager past the car's maximum.
     @Test func albumsStartWithNewest() throws {
         let day = Date(timeIntervalSince1970: 1_700_000_000)
         let albums = [album("a1", "Abbey Road", year: 1969), album("a2", "Blue", year: 2024, created: day),
                       album("a3", "Zen", year: 2024, created: day.addingTimeInterval(60)), album("a4", "Moon"),
                       album("a5", "Kid A", year: 2000)]
-        let rows = CarPlayRows.albumBands(albums)[0].rows
-        #expect(rows.map(\.title) == ["Newest"] + Self.bandTitles)
+        let sections = CarPlayRows.albumBands(albums)
+        let rows = sections[0].rows
+        #expect(sections[0].header == nil && rows.map(\.title) == ["Newest"], "whole: Newest leads, in a section of its own")
         #expect(rows[0].detail == "5 albums")
         let newest = try #require(opened(rows[0]))
         #expect(newest.title == "Newest")
@@ -95,19 +57,19 @@ import Testing
         #expect(newest.sections.flatMap(\.rows)[0].action == .open(.album(id: "a3", title: "Zen")))
     }
 
-    /// Inside a letter group the albums are still filed by letter, each letter newest first.
+    /// In the whole list the albums are still filed by letter, each letter newest first.
     @Test func eachLettersAlbumsAreNewestFirst() throws {
         let albums = [album("a1", "Abbey Road", year: 1969), album("a2", "Aja", year: 1977), album("a3", "Blue", year: 1971),
                       album("a4", "The Bends", year: 1995)]
-        let group = try #require(opened(CarPlayRows.albumBands(albums)[0].rows[1]))
-        #expect(group.sections.map(\.header) == ["A", "B"])
-        #expect(group.sections.map { $0.rows.map(\.title) } == [["Aja", "Abbey Road"], ["The Bends", "Blue"]])
+        let sections = Array(CarPlayRows.albumBands(albums).dropFirst())
+        #expect(sections.map(\.header) == ["A", "B"])
+        #expect(sections.map { $0.rows.map(\.title) } == [["Aja", "Abbey Road"], ["The Bends", "Blue"]])
     }
 
     /// Past 5000 albums the screen says how many it shows (fix round 1's note, kept).
     @Test func aCappedReadSaysHowManyItShows() {
         let albums = (0..<9).map { album("a\($0)", "Album \($0)") }
-        let rows = CarPlayRows.albumBands(albums, total: 12)[0].rows
+        let rows = CarPlayRows.albumBands(albums, total: 12).flatMap(\.rows)
         #expect(rows.last?.title == "Showing 9 of 12")
         #expect(rows.last?.action == RowAction.none)
     }

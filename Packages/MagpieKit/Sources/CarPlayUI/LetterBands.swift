@@ -2,13 +2,12 @@ import Foundation
 import MagpieCore
 import Search
 
-// Round 13 items 3 and 4: the car's Artists, Songs and Albums open on five letter groups (A–E, F–J, K–O, P–T, U–Z & #),
-// always, each with its count. CarPlay keeps the left edge for its own tab and app area, so the groups are rows, not a
-// side index. A group opens its list in letter sections, so CarPlay's letter scrubber still works inside it. A group
-// over the car's item limit is split into pages ("A–E (1 of 3)") on the same screen, so every item stays reachable
-// within D12's depth: tab → groups → group → page → Now Playing. Albums start with Newest (every album, newest first),
-// and inside a group each letter's albums are newest first. This replaces Y2's over-limit-only letters screen for these
-// three lists; Playlists keep Y2's.
+// Round 13 items 3 and 4: the car's Songs open on five letter groups (A–E, F–J, K–O, P–T, U–Z & #), each with its count.
+// CarPlay keeps the left edge for its own tab and app area, so the groups are rows, not a side index. A group opens its
+// list in letter sections, so CarPlay's letter scrubber still works inside it. A group over the car's item limit is split
+// into pages ("A–E (1 of 3)") on the same screen, so every song stays reachable within D12's depth. Round 48 (D746):
+// Artists and Albums no longer use the five groups (a whole list, or a row per letter, `lettered`); Songs keep them
+// because their letters are found by server seeks (D743's neighbours: the owner didn't name Songs).
 
 /// One of the five letter groups.
 public enum CPLetterBand: Int, CaseIterable, Sendable, Hashable {
@@ -134,7 +133,8 @@ extension CarPlayRows {
         var open: (_ range: Range<Int>, _ title: String) -> (destination: CPDestination, span: String?)
     }
 
-    /// Artists on their five groups; a group opens its artists in letter sections.
+    /// Artists: the whole list in letter sections when it fits the car's item maximum, otherwise one row per letter
+    /// (D746).
     public static func artistBands(_ artists: [Artist], maxItems: Int = .max, maxSections: Int = .max) -> [CPSectionModel] {
         let entries = unique(artists, \.id).map { artist in
             let name = display(artist.name, unknownArtist)
@@ -142,10 +142,11 @@ extension CarPlayRows {
                                  artworkKey: artist.coverArtId, action: .open(.artist(id: artist.id, name: name)))
             return letterEntry(name: artist.name, articles: LetterIndex.navidromeArticles, row: row)
         }
-        return bandScreen(entryColumns(entries, byName: true), kind: .artists, maxItems: maxItems)
+        return lettered(entries, kind: .artists, maxItems: maxItems, maxSections: maxSections)
     }
 
-    /// Albums: Newest (every album, newest first), then the five groups, each letter's albums newest first.
+    /// Albums: Newest (every album, newest first) leads, then the whole list in letter sections when it fits the car's
+    /// item maximum (Newest counted), otherwise one row per letter; each letter's albums newest first (D746).
     /// - Parameter total: how many albums the library has when only some were read ("Showing 5000 of N").
     public static func albumBands(_ albums: [Album], maxItems: Int = .max, maxSections: Int = .max,
                                   total: Int? = nil) -> [CPSectionModel] {
@@ -156,20 +157,20 @@ extension CarPlayRows {
             row.detail = [album.artist, album.year.map(String.init)].compactMap { $0 }.joined(separator: " \u{00B7} ")
             return row
         }
-        let newestColumn = BandColumn(id: "bands.newest", title: newestTitle, count: newestRows.count) { range, title in
-            let rows = Array(newestRows[range])
-            let years = [newest[range.lowerBound].year, newest[range.upperBound - 1].year]
-            let span = years.contains(nil) ? nil : years.map { String($0!) }.joined(separator: " to ")
-            return (.letterGroup(title: title, sections: [CPSectionModel(header: nil, rows: rows)]), span)
-        }
+        let lead = CPRowModel(id: "bands.newest", title: newestTitle, detail: letterAlbumCount(newestRows.count),
+                              action: .open(.letterGroup(title: newestTitle,
+                                                         sections: [CPSectionModel(header: nil, rows: newestRows)])))
         // Each letter's albums newest first: the entries go in newest order, and the sort by letter keeps it.
         let entries = newest.map { album in
             letterEntry(name: album.name, articles: LetterIndex.navidromeArticles, row: albumRow(album, id: "album.\(album.id)"))
         }
         let note = total.flatMap { $0 > shown.count ? "Showing \(shown.count) of \($0)" : nil }
-        return bandScreen([newestColumn] + entryColumns(entries, byName: false), kind: .albums, maxItems: maxItems,
-                          note: note)
+        return shown.isEmpty ? state(.empty)
+            : lettered(entries, kind: .albums, maxItems: maxItems, maxSections: maxSections, note: note, lead: lead,
+                       byName: false)
     }
+
+    private static func letterAlbumCount(_ n: Int) -> String { CPLetterKind.albums.count(n) }
 
     /// Songs on their five groups, from the server's title order; a group (or page) reads its songs when it opens.
     public static func songBands(_ index: CPSongIndex, maxItems: Int = .max) -> [CPSectionModel] {
@@ -204,28 +205,6 @@ extension CarPlayRows {
         if a.created != b.created { return (a.created ?? .distantPast) > (b.created ?? .distantPast) }
         let byName = a.name.localizedStandardCompare(b.name)
         return byName == .orderedSame ? l.offset < r.offset : byName == .orderedAscending
-    }
-
-    /// The five groups of in-memory entries: each group's entries by its letters' order, then by name (`byName`) or as
-    /// given.
-    static func entryColumns(_ entries: [CPLetterEntry], byName: Bool) -> [BandColumn] {
-        CPLetterBand.allCases.map { band in
-            let order = Dictionary(uniqueKeysWithValues: band.keys.enumerated().map { ($1, $0) })
-            let members = entries.enumerated().filter { order[$0.element.key] != nil }.sorted { l, r in
-                let (a, b) = (l.element, r.element)
-                if a.key != b.key { return order[a.key]! < order[b.key]! }
-                if byName {
-                    let byName = a.sortName.localizedStandardCompare(b.sortName)
-                    if byName != .orderedSame { return byName == .orderedAscending }
-                }
-                return l.offset < r.offset
-            }.map(\.element)
-            return BandColumn(id: "bands.\(band.rawValue)", title: band.title, count: members.count) { range, title in
-                let run = Array(members[range])
-                let span = "\(run.first?.row.title ?? "") to \(run.last?.row.title ?? "")"
-                return (.letterGroup(title: title, sections: letterSections(run)), span)
-            }
-        }
     }
 
     /// The group screen: one row per column, or one per page of a column over the page size; an empty letter group

@@ -245,7 +245,9 @@ import Testing
     }
 
     @Test func sectionMergeKeepsOrderAndHeadersRange() {
-        let sections = (["A", "B", "C", "D"]).map { CPSectionModel(header: $0, rows: [row("\($0)1")], indexTitle: $0) }
+        let sections = (["A", "B", "C", "D"]).map { letter in
+            CPSectionModel(header: letter, rows: [row(letter + "1")], indexTitle: letter)
+        }
         let merged = CarPlayRows.fitSections(sections, limit: 3)
         #expect(merged.map(\.header) == ["A\u{2013}B", "C", "D"])
         #expect(merged.map(\.indexTitle) == ["A", "C", "D"])
