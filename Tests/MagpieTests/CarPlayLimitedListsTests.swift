@@ -128,7 +128,7 @@ private func subsonic(_ body: String) -> Data {
         await reachEveryRow(car, count: 30, within: 10)
 
         changed(controller, [])
-        #expect(controller.listLimits().items == 24, "off: the long page by the existing rules")
+        #expect(await eventually { controller.listLimits().items == 24 }, "off: the long page by the existing rules")
         let list = try #require(car.topList)
         let binding = try #require(controller.bindings[ObjectIdentifier(list)])
         #expect(await eventually { binding.limits?.items == 24 || binding.pending != nil || rows(list).count > 10 })
