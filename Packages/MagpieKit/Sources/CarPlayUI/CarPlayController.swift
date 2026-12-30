@@ -70,7 +70,7 @@ public final class CarPlayController: NSObject {
     let player: Player
     private var sessionConfiguration: CPSessionConfiguration?
     var keyboardLimited = false
-    /// Round 47 (D735): the car limits lists now (`CPLimitableUserInterface.lists`); only logged, the ceiling is ten either way.
+    /// Round 47 (D735): the car limits lists now (`CPLimitableUserInterface.lists`); while it is set a page holds at most ten rows, buttons counted (D744, `ListCeiling`).
     var listsLimited = false
 
     private var availability: CarPlayAvailability?
@@ -104,9 +104,9 @@ public final class CarPlayController: NSObject {
     private var blankRecord: UIImage?
 
     /// The car's list limits now (read at runtime; tests set their own). Z3 review I2.
-    /// Round 47 (D732): the ceiling pages are laid out for, `ListCeiling` over what the car reports and whether it limits lists.
+    /// Round 48 (D744): the ceiling pages are laid out for, `ListCeiling` over what the car reports and whether it limits lists.
     var listLimits: () -> (items: Int, sections: Int) = { (12, 12) }
-    /// What the car reports for lists, before `.lists` caps it (tests set their own).
+    /// What the car reports for lists, before `ListCeiling` applies `.lists` (tests set their own).
     var reportedListLimits: () -> (items: Int, sections: Int) = {
         (Int(CPListTemplate.maximumItemCount), Int(CPListTemplate.maximumSectionCount))
     }
@@ -130,7 +130,7 @@ public final class CarPlayController: NSObject {
         sessionConfiguration = configuration
         keyboardLimited = configuration.limitedUserInterfaces.contains(.keyboard)
         listsLimited = configuration.limitedUserInterfaces.contains(.lists)
-        installListCeiling()   // Round 47 (D732), +Limits.swift
+        installListCeiling()   // Round 48 (D744), +Limits.swift
         configureNowPlaying()
         watchPlayer()
     }

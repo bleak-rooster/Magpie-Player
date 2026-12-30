@@ -148,6 +148,8 @@ extension CarPlayRows {
         return [CPSectionModel(header: nil, rows: rows + (noteRow.map { [$0] } ?? []))]
     }
 
+    static func fitSections(_ sections: [CPSectionModel], limit: Int) -> [CPSectionModel] { sections }
+
     /// One section per letter, headed and indexed by it.
     static func letterSections(_ entries: [CPLetterEntry]) -> [CPSectionModel] {
         var sections: [CPSectionModel] = []

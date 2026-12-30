@@ -135,7 +135,7 @@ extension CarPlayRows {
     }
 
     /// Artists on their five groups; a group opens its artists in letter sections.
-    public static func artistBands(_ artists: [Artist], maxItems: Int = .max) -> [CPSectionModel] {
+    public static func artistBands(_ artists: [Artist], maxItems: Int = .max, maxSections: Int = .max) -> [CPSectionModel] {
         let entries = unique(artists, \.id).map { artist in
             let name = display(artist.name, unknownArtist)
             let row = CPRowModel(id: "artist.\(artist.id)", title: name, detail: albumCount(artist.albumCount),
@@ -147,7 +147,8 @@ extension CarPlayRows {
 
     /// Albums: Newest (every album, newest first), then the five groups, each letter's albums newest first.
     /// - Parameter total: how many albums the library has when only some were read ("Showing 5000 of N").
-    public static func albumBands(_ albums: [Album], maxItems: Int = .max, total: Int? = nil) -> [CPSectionModel] {
+    public static func albumBands(_ albums: [Album], maxItems: Int = .max, maxSections: Int = .max,
+                                  total: Int? = nil) -> [CPSectionModel] {
         let shown = unique(albums, \.id)
         let newest = shown.enumerated().sorted { isNewer($0, $1) }.map(\.element)
         let newestRows = newest.map { album in

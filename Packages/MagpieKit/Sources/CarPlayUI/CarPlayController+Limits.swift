@@ -3,24 +3,27 @@ import CarPlay
 import MagpieCore
 
 // Round 47 (owner, 2026-12-29): "On some CarPlay setups you can't scroll more than 10 items. It should be that you
-// should always be able to scroll more, even in iOS 26." Three gaps (plan §2.3): the ceiling we read isn't always the
-// one the car shows while it limits lists (D732, `ListCeiling`, always ten at most); a list on screen kept its long page when driving
-// started (D733); the car's Search was cut with no way on (D734, in `searchTemplate`). CarPlayController.swift only
-// calls `installListCeiling` (init), `limitsChanged` (the session delegate) and reads `reshapeAtOnce` in `apply`.
+// should always be able to scroll more, even in iOS 26." Round 48 (owner, 2026-12-30): "Previously I could scroll the
+// full length of lists without any issues." The ceiling is what the car reports, at run time; only while the car
+// limits lists (`.lists`) is a page held to ten rows, buttons counted (D744, `ListCeiling`, superseding D732). A list on
+// screen is re-laid out when the car's limits change (D733); the car's Search ends with "More results…" (D734, in
+// `searchTemplate`). CarPlayController.swift only calls `installListCeiling` (init), `limitsChanged` (the session
+// delegate) and reads `reshapeAtOnce` in `apply`.
 extension CarPlayController {
-    /// `listLimits` is the car's reported maximums under `ListCeiling` (ten at most, whether or not `.lists` is set).
+    /// `listLimits` is the car's reported maximums under `ListCeiling` (ten rows at most only while `.lists` is set).
     func installListCeiling() {
         listLimits = { [weak self] in
             guard let self else { return (12, 12) }
             let reported = self.reportedListLimits()
-            return ListCeiling.effective(reportedItems: reported.items, reportedSections: reported.sections)
+            return ListCeiling.effective(reportedItems: reported.items, reportedSections: reported.sections,
+                                         listsLimited: self.listsLimited)
         }
         logLimits("connect", keyboardLimited: keyboardLimited)
     }
 
     /// The car's limits changed (either flag, or the numbers it reports). Lists are laid out again for the new ceiling:
     /// every A–Z list and page as before (`reloadAZLists`), and a list on screen that the ceiling would now cut is
-    /// rebuilt at once around its first row (D733); a list that still fits keeps its shape. Home is laid out again
+    /// rebuilt at once around its first row (D733), also when only the flag moved and the reported numbers didn't; a list that still fits keeps its shape. Home is laid out again
     /// when the ceiling it was sized for is no longer the one in force.
     func limitsChanged(listsLimited limited: Bool, keyboardLimited keyboard: Bool) {
         listsLimited = limited
@@ -36,7 +39,7 @@ extension CarPlayController {
         if home?.limits ?? (0, 0) != now { loadCustomHome() }
     }
 
-    /// Round 47 (D735): what the car reports and the ceiling used, so the owner's report shows what a real car does.
+    /// Round 47 (D735), round 48 (D744): what the car reports and the ceiling used, so the owner's report shows what a real car does.
     /// Numbers and two flags only.
     func logLimits(_ moment: String, keyboardLimited keyboard: Bool) {
         let reported = reportedListLimits(), used = listLimits()
