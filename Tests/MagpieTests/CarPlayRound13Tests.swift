@@ -96,6 +96,8 @@ private func subsonic(_ body: String) -> Data {
     }
 
     static let bands = ["A\u{2013}E", "F\u{2013}J", "K\u{2013}O", "P\u{2013}T", "U\u{2013}Z & #"]
+    /// Round 48 (D746): Albums whole when they fit the car: Newest, then each letter's albums newest first.
+    static let wholeAlbums = ["Newest", "Abbey Road", "Kid B", "Kid A"]
 
     // MARK: Item 10: the third tab
 
@@ -109,11 +111,8 @@ private func subsonic(_ body: String) -> Data {
 
         model.updatePreferences { $0.carPlay.thirdTab = .artists }
         #expect(await eventually { self.tabTitles(car) == ["Home", "Library", "Artists", "Search"] })
-        #expect(await eventually { FakeCarInterface.texts(car.tab(2)) == Self.bands })
-        car.tap(Self.bands[0], in: car.tab(2))
-        #expect(car.topList?.title == Self.bands[0])
-        #expect(await eventually { FakeCarInterface.texts(car.topList) == ["Abba"] })
-        #expect(controller.browseDepth == 2, "the third tab's root is depth 1")
+        #expect(await eventually { FakeCarInterface.texts(car.tab(2)) == ["Abba", "The Wombats"] }, "whole, round 48")
+        #expect(controller.browseDepth == 1, "the third tab's root is depth 1")
 
         // Discover without Aurral set up: Playlists.
         model.updatePreferences { $0.carPlay.thirdTab = .discover }
@@ -123,18 +122,22 @@ private func subsonic(_ body: String) -> Data {
 
     // MARK: Items 3 and 4
 
-    /// Library › Artists opens on the five groups with counts; a group keeps the letter scrubber.
-    @Test func artistsOpenOnLetterGroups() async throws {
+    /// Round 48 (D746): Library › Artists opens as the whole list in letter sections while it fits the car's rows; one row
+    /// per letter (never the five groups) when it doesn't.
+    @Test func artistsOpenWholeAndOtherwiseARowPerLetter() async throws {
         let model = try await signedInModel()
         let (car, controller) = car(model)
         defer { controller.disconnect() }
         car.tap("Artists", in: car.tab(1))
-        #expect(await eventually { FakeCarInterface.texts(car.topList) == Self.bands })
+        #expect(await eventually { FakeCarInterface.texts(car.topList) == ["Abba", "The Wombats"] })
+        #expect(car.topList?.sections.map(\.sectionIndexTitle) == ["A", "W"], "CarPlay's letter strip")
+        controller.listLimits = { (items: 1, sections: 12) }   // one row fits: a row per letter
+        controller.limitsChanged(listsLimited: false, keyboardLimited: false)
+        car.pop(to: car.tabs!, animated: false, completion: nil)
+        car.tap("Artists", in: car.tab(1))
+        #expect(await eventually { FakeCarInterface.texts(car.topList) == ["A\u{2013}W"] })
         let details = car.topList?.sections.flatMap(\.items).compactMap { ($0 as? CPListItem)?.detailText }
-        #expect(details == ["1 artist", "No artists", "No artists", "No artists", "1 artist"])
-        car.tap(Self.bands[4], in: car.topList)
-        #expect(await eventually { FakeCarInterface.texts(car.topList) == ["The Wombats"] })
-        #expect(car.topList?.sections.map(\.sectionIndexTitle) == ["W"])
+        #expect(details == ["2 artists"])
     }
 
     /// Library › Songs: the groups from seeks over the server's title order; a group reads its songs and plays them.
@@ -160,14 +163,13 @@ private func subsonic(_ body: String) -> Data {
         let (car, controller) = car(model)
         defer { controller.disconnect() }
         car.tap("Albums", in: car.tab(1))
-        #expect(await eventually { FakeCarInterface.texts(car.topList) == ["Newest"] + Self.bands })
+        #expect(await eventually { FakeCarInterface.texts(car.topList) == Self.wholeAlbums })
         car.tap("Newest", in: car.topList)
         #expect(await eventually { FakeCarInterface.texts(car.topList) == ["Kid B", "Kid A", "Abbey Road"] })
         car.pop(to: car.tabs!, animated: false, completion: nil)
         car.tap("Albums", in: car.tab(1))
-        #expect(await eventually { FakeCarInterface.texts(car.topList) == ["Newest"] + Self.bands })
-        car.tap(Self.bands[2], in: car.topList)
-        #expect(await eventually { FakeCarInterface.texts(car.topList) == ["Kid B", "Kid A"] })
+        #expect(await eventually { FakeCarInterface.texts(car.topList) == Self.wholeAlbums })
+        #expect(car.topList?.sections.first?.sectionIndexTitle == nil && car.topList?.sections.dropFirst().map(\.sectionIndexTitle) == ["A", "K"])
     }
 
     // MARK: Item 9: Up Next
@@ -214,7 +216,7 @@ private func subsonic(_ body: String) -> Data {
         model.updatePreferences { $0.carPlay.thirdTab = .albums }
         let (car, controller) = car(model)
         defer { controller.disconnect() }
-        #expect(await eventually { FakeCarInterface.texts(car.tab(2)) == ["Newest"] + Self.bands })
+        #expect(await eventually { FakeCarInterface.texts(car.tab(2)) == Self.wholeAlbums })
         func reads() -> Int {
             transport.inner.requests.filter { $0.url?.query?.contains("alphabeticalByName") == true }.count
         }
@@ -230,7 +232,7 @@ private func subsonic(_ body: String) -> Data {
         #expect(await eventually { controller.thirdRoot?.limits?.items == 6 }, "laid out again for the new limits")
         try await Task.sleep(for: .milliseconds(300))
         #expect(reads() == before, "from what was read already")
-        #expect(FakeCarInterface.texts(car.tab(2)) == ["Newest"] + Self.bands)
+        #expect(FakeCarInterface.texts(car.tab(2)) == Self.wholeAlbums)
     }
 
     /// M3: a page shortened by a missing file doesn't end its range: the rest of the range is still read.
