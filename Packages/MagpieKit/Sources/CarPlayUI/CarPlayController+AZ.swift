@@ -14,8 +14,8 @@ extension CarPlayController {
 
     /// Playlists, Artists, Albums, Songs and a letter group's list; nil for anything else. Each list is laid out once
     /// per read, off the main thread (M1: its rows don't depend on the song playing; a song group's do). The car's
-    /// limits are read now; `reloadAZLists` reads the lists again when they change. Round 13: Artists, Albums and
-    /// Songs open on their five letter groups (LetterBands.swift); round 24 (D230): Playlists too, over the ceiling.
+    /// limits are read now; `reloadAZLists` reads the lists again when they change. Round 48 (D745, D746):
+    /// Playlists open whole, Artists and Albums whole or a row per letter, Songs on their five letter groups.
     /// Z3 review I2: `binding` keeps what was read, so new limits only lay it out again (`reloadAZLists`).
     func azFetcher(for destination: CPDestination, into binding: ListBinding? = nil)
         -> (@MainActor () async throws -> Content)? {
@@ -40,12 +40,14 @@ extension CarPlayController {
         case .artists:
             return {
                 let a = try await library.artists()
-                return await once { items, _ in CarPlayRows.artistBands(a, maxItems: items) }
+                return await once { items, sections in CarPlayRows.artistBands(a, maxItems: items, maxSections: sections) }
             }
         case .albums:
             return {
                 let (albums, total) = try await Self.readAlbums(library)
-                return await once { items, _ in CarPlayRows.albumBands(albums, maxItems: items, total: total) }
+                return await once { items, sections in
+                    CarPlayRows.albumBands(albums, maxItems: items, maxSections: sections, total: total)
+                }
             }
         case .songs:
             return {

@@ -62,11 +62,11 @@ import Testing
         #expect(groups.map(\.range) == [0..<4, 4..<8, 8..<11, 11..<13])
     }
 
-    @Test func aLetterOverTheLimitIsPaged() {
+    /// Round 48 (D746): a letter is never split; however long, it is one group (the pager cuts its list).
+    @Test func aLetterOverTheLimitIsNeverSplit() {
         let groups = CarPlayRows.letterGroups([("R", 2), ("S", 30), ("T", 3)], maxItems: 12)
-        #expect(groups.map(\.title) == ["R", "S (1 of 3)", "S (2 of 3)", "S (3 of 3)", "T"])
-        #expect(groups.map(\.range) == [0..<2, 2..<14, 14..<26, 26..<32, 32..<35])
-        #expect(groups.allSatisfy { $0.range.count <= 12 })
+        #expect(groups.map(\.title) == ["R", "S", "T"])
+        #expect(groups.map(\.range) == [0..<2, 2..<32, 32..<35])
     }
 
     /// The letters screen itself must fit the car's list: when pages alone would overflow it, groups grow instead.
@@ -99,20 +99,14 @@ import Testing
         #expect(cure.detail == "1 album")
     }
 
-    @Test func pagedLettersSayWhereTheyRun() {
-        let names = (0..<15).map { String(format: "S%02d", $0) }
-        let sections = CarPlayRows.artists(artists(names), maxItems: 12, maxSections: 12)
-        #expect(sections[0].rows.map(\.title) == ["S (1 of 2)", "S (2 of 2)"])
-        #expect(sections[0].rows.map(\.detail) == ["S00 to S11", "S12 to S14"])
-        #expect(Set(sections[0].rows.map(\.id)).count == 2, "stable, distinct ids")
-    }
-
-    @Test func tooManyLettersForTheSectionLimitAlsoUseTheLettersScreen() {
+    /// More letters than the car's sections allow merge their sections instead of opening a letters screen (D747).
+    @Test func tooManyLettersForTheSectionLimitMergeSections() {
         let sections = CarPlayRows.artists(artists(["Abba", "Blur", "Cure", "Doors"]), maxItems: 100, maxSections: 3)
-        #expect(sections.flatMap(\.rows).map(\.title) == ["A", "B", "C", "D"])
+        #expect(sections.map(\.header) == ["A\u{2013}B", "C", "D"])
+        #expect(sections.flatMap(\.rows).map(\.title) == ["Abba", "Blur", "Cure", "Doors"])
     }
 
-    @Test func albumAndPlaylistGroupsOpenTheirPages() {
+    @Test func albumLettersOpenTheirListAndPlaylistsStayWhole() {
         let albums = (0..<13).map { Album(id: "al\($0)", name: "Album \($0)", artist: "X", songCount: 1, duration: 1) }
         guard case .open(.letterGroup(_, let albumSections)) = CarPlayRows.albums(albums, maxItems: 12, maxSections: 12)[0]
             .rows[0].action else { Issue.record("albums group"); return }
@@ -120,10 +114,10 @@ import Testing
         #expect(albumSections[0].rows[0].detail == "X")
 
         let playlists = (0..<13).map { Playlist(id: "p\($0)", name: "Mix \($0)", songCount: 2, duration: 9) }
-        guard case .open(.letterGroup(_, let playlistSections)) = CarPlayRows.playlists(playlists, maxItems: 12,
-                                                                                         maxSections: 12)[0]
-            .rows[0].action else { Issue.record("playlists group"); return }
+        // Round 48 (D745): Playlists are always the whole list, whatever the maximum.
+        let playlistSections = CarPlayRows.playlists(playlists, maxItems: 12, maxSections: 12)
         #expect(playlistSections[0].rows[0].action == .open(.playlist(id: "p0", title: "Mix 0")))
+        #expect(playlistSections.flatMap(\.rows).count == 13)
     }
 
     /// Clamping keeps a section's index title (the scrubber stays).

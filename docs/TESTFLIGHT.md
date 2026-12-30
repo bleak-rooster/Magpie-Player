@@ -56,6 +56,14 @@ What the TV build carries (`scripts/check-release.sh` archives it unsigned and c
 
 Not certain: whether Xcode's automatic signing needs a registered Apple TV for the archive-time profile (it does for the phone's CarPlay build); `--sign-at-export` is the way round it. The TV app has no privacy manifest of its own yet (the phone's is `App/PrivacyInfo.xcprivacy`); if App Store Connect emails about required-reason APIs after the upload, it is that.
 
+## Build 47: what to try
+
+Round 48 (owner, 2026-12-30). CarPlay.
+- **Playlists open as the whole list**: open Playlists in the car and you go straight into every playlist, with the letter strip down the side to jump about. No more picking a group of letters first.
+- **Artists and Albums**: if your car can show them all, they open as one list with the letter strip. If there are too many, you pick a single letter first (S, with how many are in it), and a letter opens its whole list. Albums still start with Newest.
+- **Scroll the full length**: a song list, an album, an artist or a playlist scrolls as far as your car allows. If it is cut off, the last row is More…, and the next page starts with Previous….
+- **Cars that cut lists short**: if your car says it limits lists while driving, pages hold ten rows with More… and Previous… counted in the ten. Please tell us how it feels in your car, and how many rows you can see.
+
 ## Build 46, and Apple TV build 11: what to try
 
 Round 47 (owner, 2026-12-29). iPhone, iPad, CarPlay and Apple TV.

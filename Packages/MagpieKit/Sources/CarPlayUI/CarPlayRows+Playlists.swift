@@ -3,13 +3,14 @@ import MagpieCore
 import Search
 
 // Round 24 item 8 (owner, 2026-11-08): the car's Playlists stopped at the head unit's ceiling ("half the playlists").
-// Over the ceiling they now open on D64's five letter groups (A–E, F–J, K–O, P–T, U–Z & #), each with its count, like
-// Artists; within it, letter sections as before (D230). Item 3: when everyone's playlists show (All, D179), a playlist
-// someone else made says whose in its detail line, by E's rule (D223): never your own, never an unknown owner.
+// Round 48 (owner, 2026-12-30; D745, superseding D230): Playlists always open as the whole list in letter sections with
+// CarPlay's letter strip, never on a letters screen; past the car's item maximum it is paged (D231). Item 3: when
+// everyone's playlists show (All, D179), a playlist someone else made says whose in its detail line, by E's rule
+// (D223): never your own, never an unknown owner.
 
 extension CarPlayRows {
-    /// Playlists in letter sections within the car's limits, otherwise on the five letter groups (a group's list is
-    /// paged with "More…" past the ceiling, D231). Playlists keep leading articles, as the phone's Playlists.
+    /// Playlists as one whole list in letter sections (paged with "More…" past the car's item maximum, D231; sections
+    /// merged when the car allows fewer than the letters, D747). Playlists keep leading articles, as the phone's Playlists.
     /// - Parameter signedInUser: who is signed in when everyone's playlists show (All); nil for Yours, so no row names
     ///   an owner.
     public static func playlistBands(_ playlists: [Playlist], maxItems: Int = .max, maxSections: Int = .max,
@@ -22,11 +23,7 @@ extension CarPlayRows {
                                  artworkKey: playlist.coverArtId, action: .open(.playlist(id: playlist.id, title: name)))
             return letterEntry(name: playlist.name, articles: [], row: row)
         }
-        let letters = Set(entries.map(\.key)).count
-        if entries.count <= maxItems, letters <= maxSections {
-            return lettered(entries, kind: .playlists, maxItems: .max, maxSections: .max)
-        }
-        return bandScreen(entryColumns(entries, byName: true), kind: .playlists, maxItems: maxItems)
+        return lettered(entries, kind: .playlists, maxItems: maxItems, maxSections: maxSections, whole: true)
     }
 
     /// Round 24 (D223's rule, the car's text form): the owner's name when it is known and isn't the signed-in user's
@@ -46,7 +43,7 @@ extension CarPlayRows {
 extension CarPlayRows {
     /// D300: the car's Playlists list with Settings › CarPlay › Flows with your playlists on: `playlists` (as All or
     /// Yours lists them) and `flows` (the Discover playlists Discover shows), each once, A to Z (ignoring case and
-    /// accents; `playlistBands` files them in D230's letter sections or groups). A flow's row names whose it is the way
+    /// accents; `playlistBands` files them in D745's letter sections). A flow's row names whose it is the way
     /// a playlist's does (`playlistBands`' `signedInUser` rule): its owner becomes `captions[id]` (another user's, as
     /// the app decided, D205) or else `signedInUser`, so the user's own flows name nobody whoever the server says made
     /// the playlist. A playlist that isn't a flow keeps its owner.

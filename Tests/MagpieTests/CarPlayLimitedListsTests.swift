@@ -68,17 +68,19 @@ private func subsonic(_ body: String) -> Data {
     }
 
     /// A car whose reported maximum is `reported()` (the tests move it, then tell the controller the limits changed).
-    func car(_ model: AppModel, reported: @escaping () -> (items: Int, sections: Int))
+    /// `limited`: the car says it limits lists (`.lists`), so pages hold ten rows at most (D744); most tests drive that case.
+    func car(_ model: AppModel, limited: Bool = true, reported: @escaping () -> (items: Int, sections: Int))
         -> (FakeCarInterface, CarPlayController) {
         let car = FakeCarInterface()
         let controller = CarPlayController(interfaceController: car, library: CarPlayLibraryAdapter(model: model),
                                            player: model.player)
         controller.reportedListLimits = reported
+        controller.listsLimited = limited
         controller.setAvailability(.ready(account: "one"))
         return (car, controller)
     }
 
-    func changed(_ controller: CarPlayController, _ limited: CPLimitableUserInterface = []) {
+    func changed(_ controller: CarPlayController, _ limited: CPLimitableUserInterface = [.lists]) {
         controller.sessionConfiguration(CPSessionConfiguration(delegate: controller), limitedUserInterfacesChanged: limited)
     }
 
@@ -86,19 +88,50 @@ private func subsonic(_ body: String) -> Data {
 
     func rows(_ list: CPListTemplate?) -> [String] { FakeCarInterface.texts(list) }
 
-    // MARK: D732
+    // MARK: D744 (supersedes D732)
 
-    @Test func theCeilingIsTenWhateverTheFlag() async throws {
+    /// Owner, 2026-12-30: "For the risk, make the limit at 10, but in your calculations, include the next and previous
+    /// buttons." Ten only while the car says it limits lists; otherwise exactly what it reports.
+    @Test func theCeilingIsTenOnlyWhileTheCarLimitsLists() async throws {
         let model = try await signedInModel()
         var reported = (items: 24, sections: 12)
-        let (_, controller) = car(model) { reported }
+        let (_, controller) = car(model, limited: false) { reported }
         defer { controller.disconnect() }
-        #expect(controller.listLimits().items == 10, "no flag, a larger report: still ten")
+        #expect(controller.listLimits() == (items: 24, sections: 12), "no flag: exactly what the car reports")
+        reported = (items: 500, sections: 12)
+        #expect(controller.listLimits().items == 500)
         changed(controller, [.lists])
         #expect(await eventually { controller.listsLimited })
-        #expect(controller.listLimits().items == 10)
+        #expect(controller.listLimits() == (items: 10, sections: 12), "limited and 500: ten; sections as reported")
         reported = (items: 6, sections: 3)
-        #expect(controller.listLimits() == (items: 6, sections: 3), "a smaller report wins")
+        #expect(controller.listLimits() == (items: 6, sections: 3), "limited and 6: six")
+        changed(controller, [])
+        #expect(await eventually { !controller.listsLimited })
+        #expect(controller.listLimits() == (items: 6, sections: 3))
+    }
+
+    /// The flag turning on re-pages a list on screen to ten with More… last, though the reported numbers don't move; and
+    /// turning it off lays the list out for the long page again (a list on screen keeps its shape, D733's rule, so the
+    /// longer page shows when it is laid out again, here by the next change).
+    @Test func theFlagTurningOnRepagesTheListOnScreenAndOffRestoresIt() async throws {
+        let model = try await signedInModel()
+        let (car, controller) = car(model, limited: false) { (items: 24, sections: 12) }
+        defer { controller.disconnect() }
+        controller.perform(.open(.letterGroup(title: "Mix", sections: group(30))))
+        #expect(await eventually { rows(car.topList).count == 24 && rows(car.topList).last == "More\u{2026}" })
+        let depth = car.templates.count
+
+        changed(controller, [.lists])
+        #expect(await eventually { rows(car.topList).count == 10 }, "re-paged at once: \(rows(car.topList).count)")
+        #expect(rows(car.topList).last == "More\u{2026}")
+        #expect(car.templates.count == depth)
+        await reachEveryRow(car, count: 30, within: 10)
+
+        changed(controller, [])
+        #expect(await eventually { controller.listLimits().items == 24 }, "off: the long page by the existing rules")
+        let list = try #require(car.topList)
+        let binding = try #require(controller.bindings[ObjectIdentifier(list)])
+        #expect(await eventually { binding.limits?.items == 24 })
     }
 
     // MARK: D733
@@ -111,7 +144,7 @@ private func subsonic(_ body: String) -> Data {
         let (car, controller) = car(model) { reported }
         defer { controller.disconnect() }
         controller.perform(.open(.letterGroup(title: "Mix", sections: group(30))))
-        #expect(await eventually { rows(car.topList).count == 10 }, "ten, though the car reports 24")
+        #expect(await eventually { rows(car.topList).count == 10 }, "ten while limited, though the car reports 24")
         reported = (items: 8, sections: 12)
         let depth = car.templates.count
 
@@ -236,7 +269,7 @@ private func subsonic(_ body: String) -> Data {
         func homeReads() -> Int {
             transport.inner.requests.filter { $0.url?.path.hasSuffix("getAlbumList2") == true }.count
         }
-        #expect(await eventually { controller.home?.limits?.items == 10 }, "Home is laid out for ten at load")
+        #expect(await eventually { controller.home?.limits?.items == 10 }, "Home is laid out for ten at load (limited)")
         let before = homeReads()
 
         reported = (items: 6, sections: 12)

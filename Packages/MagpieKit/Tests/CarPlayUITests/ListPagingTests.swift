@@ -4,8 +4,7 @@ import Testing
 @testable import CarPlayUI
 
 /// Round 24 item 8 (owner, 2026-11-08): the car's lists stopped at the head unit's item ceiling ("Showing N of M").
-/// Now every list reaches its end within Apple's limits: Playlists over the ceiling open on the five letter groups
-/// (D230), any list still longer than the ceiling is paged with a "More…" row (D231), and a page replaces the one before
+/// Now every list reaches its end within Apple's limits: Playlists stay one whole list (D745, round 48), any list still longer than the ceiling is paged with a "More…" row (D231), and a page replaces the one before
 /// it, so CarPlay's depth never grows (D232).
 @Suite struct ListPagingTests {
     static let bandTitles = ["A\u{2013}E", "F\u{2013}J", "K\u{2013}O", "P\u{2013}T", "U\u{2013}Z & #"]
@@ -38,19 +37,17 @@ import Testing
 
     // MARK: D230: Playlists get the letter groups over the ceiling
 
-    @Test func carList_playlistsOverCeiling_groupsByLetter() throws {
+    /// Round 48 (D745, superseding D230): over the ceiling Playlists are still the whole list in letter sections with
+    /// the letter strip, paged by D231, never a letters screen.
+    @Test func carList_playlistsOverCeiling_stayWholeInLetters() throws {
         let names = (0..<30).map { "\(["Abba", "Blur", "Moby", "Pulp", "Zola"][$0 % 5]) mix \($0)" }
         let lists = names.enumerated().map { playlist("p\($0.offset)", $0.element) }
         let sections = CarPlayRows.playlistBands(lists, maxItems: 12, maxSections: 12)
-        #expect(sections.count == 1)
-        let rows = sections[0].rows
-        #expect(rows.map(\.title) == Self.bandTitles)
-        #expect(rows.map(\.detail) == ["12 playlists", "No playlists", "6 playlists", "6 playlists", "6 playlists"])
-        guard case .open(.letterGroup(let title, let group)) = rows[0].action else { Issue.record("A–E opens"); return }
-        #expect(title == Self.bandTitles[0])
-        #expect(group.map(\.header) == ["A", "B"])
-        #expect(group.map(\.indexTitle) == ["A", "B"], "the group keeps CarPlay's letter scrubber")
-        #expect(group.flatMap(\.rows).count == 12)
+        #expect(sections.map(\.header) == ["A", "B", "M", "P", "Z"])
+        #expect(sections.map(\.indexTitle) == ["A", "B", "M", "P", "Z"], "CarPlay's letter strip")
+        #expect(sections.flatMap(\.rows).count == 30)
+        let page = clamp(sections, maxItems: 12, maxSections: 12, link: link).flatMap(\.rows)
+        #expect(page.count == 12 && page.last?.id == "page.more")
     }
 
     @Test func carList_playlistsUnderCeiling_keepLetterSections() {

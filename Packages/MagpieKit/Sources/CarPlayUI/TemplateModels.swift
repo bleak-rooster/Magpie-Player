@@ -29,7 +29,7 @@ public enum CPDestination: Sendable, Hashable {
     case searchResults(query: String)
     /// The system search template (keyboard).
     case search
-    /// Round 12 (Y2): one group of a long list's letters screen ("A", "X–Z", "S (1 of 3)"), its rows built already.
+    /// Round 12 (Y2): one group of a long list's letters screen ("A", "X–Z"), its rows built already.
     case letterGroup(title: String, sections: [CPSectionModel])
     /// Round 13 (item 3): every song, on its five letter groups.
     case songs
@@ -262,8 +262,9 @@ public enum CarPlayRows {
 
     // MARK: Lists (depth 2)
 
-    /// Y2: Playlists, Artists and Albums are A–Z (`lettered`): letter sections within the car's limits, otherwise a
-    /// letters screen. Without limits (the defaults) always letter sections. Playlists keep leading articles, as the
+    /// Y2: Playlists, Artists and Albums are A–Z (`lettered`): letter sections (Playlists always, D745; Artists and
+    /// Albums while they fit the car's item maximum), otherwise a letter per row (D746). Without limits (the defaults)
+    /// always letter sections. Playlists keep leading articles, as the
     /// phone's Playlists; artists and albums drop Navidrome's, as the phone's A–Z does.
     public static func playlists(_ playlists: [Playlist], maxItems: Int = .max, maxSections: Int = .max) -> [CPSectionModel] {
         lettered(unique(playlists, \.id).map {
@@ -271,7 +272,7 @@ public enum CarPlayRows {
             let row = CPRowModel(id: "playlist.\($0.id)", title: name, detail: songCount($0.songCount),
                                  artworkKey: $0.coverArtId, action: .open(.playlist(id: $0.id, title: name)))
             return letterEntry(name: $0.name, articles: [], row: row)
-        }, kind: .playlists, maxItems: maxItems, maxSections: maxSections)
+        }, kind: .playlists, maxItems: maxItems, maxSections: maxSections, whole: true)
     }
 
     public static func artists(_ artists: [Artist], maxItems: Int = .max, maxSections: Int = .max) -> [CPSectionModel] {

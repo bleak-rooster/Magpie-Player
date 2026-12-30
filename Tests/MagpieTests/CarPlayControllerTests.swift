@@ -411,10 +411,9 @@ final class FakeCarInterface: CarPlayInterface {
         controller.setAvailability(.ready(account: "one"))
         let playlists = [Playlist(id: "p1", name: "Road", songCount: 1, duration: 9),
                          Playlist(id: "p2", name: "Beach", songCount: 1, duration: 9)]
-        let letters = CarPlayRows.playlists(playlists, maxItems: 2, maxSections: 1)
-        #expect(letters.flatMap(\.rows).map(\.title) == ["B", "R"])
-        let group = try #require(letters.first?.rows.first)
-        controller.perform(group.action)
+        // Round 48 (D745): Playlists are whole, so the group is built as an artists list's letter row would be.
+        let beach = CarPlayRows.playlists(Array(playlists.dropFirst()))
+        controller.perform(.open(.letterGroup(title: "B", sections: beach)))
         #expect(car.topList?.title == "B")
         #expect(await eventually { FakeCarInterface.texts(car.topList) == ["Beach"] })
         #expect(car.topList?.sections.map(\.sectionIndexTitle) == ["B"])
@@ -426,9 +425,9 @@ final class FakeCarInterface: CarPlayInterface {
         #expect(await eventually { model.player.queue.current?.song.id == "b1" })
     }
 
-    /// Albums are read past Navidrome's 500-per-page answer, so a big library reaches its last album (it was cut at 500
-    /// before, exactly the car's item limit, so albums after it were never shown). Round 13: through the letter groups,
-    /// a group over the car's limit split into pages.
+    /// Albums are read past Navidrome's 500-per-page answer, so a big library reaches its last album. Round 48 (D746):
+    /// over the car's rows the screen is a row per letter, Newest first; the letter opens its whole list, paged by D231
+    /// down to the last album.
     @Test func albumsPastTheFirstPageReachTheLettersScreen() async throws {
         azAlbums.withLock { $0 = 1200 }
         let model = try await signedInModel()
@@ -438,16 +437,12 @@ final class FakeCarInterface: CarPlayInterface {
         defer { controller.disconnect() }
         controller.setAvailability(.ready(account: "one"))
         car.tap("Albums", in: car.tab(1))
-        // Round 47 (D732): a page holds ten rows at most. The group screen sizes its pages to fit itself (`bandPageSize`),
-        // so a group page is longer than the car's ceiling and is itself paged with More… (D231) down to the last album.
-        let limit = ListCeiling.effective(reportedItems: Int(CPListTemplate.maximumItemCount), reportedSections: 12).items
+        let limit = controller.listLimits().items
         try #require(limit < 1200, "this simulator's limit is \(limit)")
-        #expect(await eventually { FakeCarInterface.texts(car.topList).contains { $0.hasPrefix("A\u{2013}E (1 of ") } })
-        let pages = FakeCarInterface.texts(car.topList).filter { $0.hasPrefix("A\u{2013}E (") }
-        let total = try #require(pages.first.flatMap { $0.components(separatedBy: " of ").last?.dropLast() }.flatMap { Int($0) })
-        #expect(pages.count == total && total >= 1200 / 500, "\(pages.count) entries, \(total) pages")
-        car.tap(try #require(pages.last), in: car.topList)
-        #expect(await eventually { FakeCarInterface.texts(car.topList).last == "More\u{2026}" }, "the group's first page")
+        #expect(await eventually { FakeCarInterface.texts(car.topList).first == "Newest" })
+        #expect(FakeCarInterface.texts(car.topList) == ["Newest", "A"], "a row per letter, no (1 of n) rows")
+        car.tap("A", in: car.topList)
+        #expect(await eventually { FakeCarInterface.texts(car.topList).last == "More\u{2026}" }, "the letter's first page")
         for _ in 0..<400 where FakeCarInterface.texts(car.topList).last == "More\u{2026}" {
             let before = FakeCarInterface.texts(car.topList)
             car.tap("More\u{2026}", in: car.topList)
