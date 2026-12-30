@@ -570,8 +570,11 @@ Code: `Packages/MagpieKit/Sources/CarPlayUI/*`, `App/CarPlay/CarPlaySceneDelegat
 
 Round 24: a list longer than the head unit's ceiling ends with "More…" ("12 more, F to J"), and each later page
 starts with "Previous…"; a page replaces the one before it, so the template depth never grows (D231–D232).
-Playlists over the ceiling open on letter groups; Genres, Favourites, Discover and Downloads page in their own order
-(D230). With All on, someone else's playlist shows their name in its detail (D233).
+Round 48 (D745, D746): Playlists always open as the whole list in letter sections with CarPlay's letter strip (paged
+past the car's maximum); Artists and Albums open that way too while they fit the maximum (Albums start with Newest),
+and otherwise on one row per letter ("S", "312 artists"; a letter opens its whole list, paged past the maximum, and
+neighbouring small letters merge only when the letters don't fit); letter sections beyond the car's section limit merge
+too (D747). Songs keep their five groups (D748). Genres, Favourites, Discover and Downloads page in their own order. With All on, someone else's playlist shows their name in its detail (D233).
 
 Round 27 (D297, D299, D300): the car's Discover shelf on Home lists flows by when you last played them (newest first),
 then the rest A to Z. A play counts when a flow starts from its page on the phone, from Home's quick grid (Play or
@@ -580,7 +583,7 @@ shelf is read alongside Home's other shelves, so a slow Aurral holds nothing els
 look at it: a flow you just played moves up the next time Home is read (when you come back to the tab). With
 **Settings › CarPlay › Flows with your playlists** on (off by default; shown only with Aurral; footer "Your flows and
 Aurral playlists also appear in the car’s Playlists list, A to Z."), the car's Playlists list (Library › Playlists and
-the Playlists tab) mixes in the flows and Aurral playlists Discover shows, each once, A to Z in the usual letter groups
+the Playlists tab) mixes in the flows and Aurral playlists Discover shows, each once, A to Z in the whole letter list
 and pages, and the Library › Discover row goes; the Discover tab, if you chose it, stays, and car Home is the same either
 way. Offline, the flows on the phone join the phone's playlists (round 28, D347). Switching it rebuilds the car's tabs at once. With
 everyone's flows shown, another person's flow ends " · sam" in the car's Discover rows and in the mixed Playlists list,
@@ -590,9 +593,11 @@ never your own or one with no known owner. The car opens a flow from Discover's 
 Round 30 (D399): the car's Now Playing buttons, left to right: shuffle, Favourite (Keep, for a find), repeat. Seeks
 from the car's scrubber hold until they land, as on the phone (§3c).
 
-Round 47 (owner, 2026-12-29; D732–D743, D740a): **every car list reaches its end.** A page holds at most ten rows,
-whatever the car reports (some cars report more and then won't scroll past ten), and ends with "More…"; a list already
-on screen is laid out again when the car's limits change. Search ends with "More results…" when its results don't fit.
+Round 47 (owner, 2026-12-29; D732–D743, D740a), corrected in round 48 (owner, 2026-12-30; D744–D749): **every car list
+reaches its end.** A page holds what the car reports (read at run time), and ends with "More…" only when the list is
+longer than that; while the car says it limits lists a page holds at most ten rows, the "More…" and "Previous…" rows
+counted among them (a middle page is eight songs and two buttons); a list already on screen is laid out again when the
+car's limits change, or when that flag turns on or off. Search ends with "More results…" when its results don't fit.
 **Jump back in comes first on the car's Home** while switched on (Settings › CarPlay, a row at the top of the list that
 scrolls with it), up to 6 items, each shown as it was played: a playlist, a flow or an Aurral playlist played from a
 playlist shows as that playlist, not the albums in it; an album played as an album shows as the album. The phone's Jump
